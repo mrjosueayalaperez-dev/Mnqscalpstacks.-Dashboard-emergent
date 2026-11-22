@@ -1,5 +1,7 @@
 # MNQ Live Feed — Symbol & Architecture Notes
 
+> **Correction — Nov 22, 2026 (Zelator-inspection correction):** Earlier revisions of this document described the embedded TradingView chart as the official Advanced Chart widget pointing at `CME_MINI:MNQ1!` and called it "visual ground truth." That described an earlier/intended configuration, **not the shipped default**. The shipped embed (`frontend/src/lib/tvEmbedUrl.js`) defaults to **`CAPITALCOM:US100`** — a Nasdaq-100 **CFD proxy**, labeled in code as "Proxy: US100 CFD (not MNQ futures)" — because TradingView blocks CME futures symbols in anonymous embeds. The embedded chart is a **display proxy only**: it is not MNQ futures market data and is never a ground-truth source for prices, fills, or validation. Changing the default symbol is a **pending founder decision** (the founder's own TradingView layout uses the real MNQ feed). The sections below have been reconciled to the implementation.
+
 ## The Desync You Hit (and the Fix)
 
 **Before:** The cockpit price was `18,500` while TradingView showed `~29,520`.
@@ -12,7 +14,7 @@
 
 **After (Feb 2026 fix):**
 1. `/api/futures/mnq` now hits **Yahoo Finance NQ=F** in real time (CME continuous front month — NQ and MNQ trade at the *same price*; MNQ is just 1/10th contract size).
-2. The chart panel is the **official TradingView Advanced Chart widget** pointing at `CME_MINI:MNQ1!`. This is the same data you see on tradingview.com — desync is mathematically impossible because it's the same data source rendered by TradingView themselves.
+2. The chart panel is a **TradingView `widgetembed` iframe** whose shipped default symbol is `CAPITALCOM:US100` — a real-time Nasdaq-100 **CFD proxy** that tracks the index, labeled in code as "Proxy: US100 CFD (not MNQ futures)". TradingView blocks CME futures symbols (`CME_MINI:MNQ1!`) in anonymous embeds, so the true MNQ contract cannot be the anonymous-embed default; `CME_MINI:MNQ1!` remains available only via the `REACT_APP_TV_SYMBOL` override with a licensed/authenticated embed. The proxy chart is **display context only** — it is not MNQ futures data, and small CFD-vs-futures differences are possible, so it is never a ground-truth source.
 3. WebSocket `/api/ws/mnq` broadcasts new ticks ~every 3s to all connected operator cockpits (single fetcher, many subscribers).
 4. Operator order fills now use the **live cached price**, so journal entries, P&L, and bracket SL/TP calculations all align with the real market.
 
@@ -20,7 +22,8 @@
 
 | Surface         | Symbol             | Notes                                              |
 | --------------- | ------------------ | -------------------------------------------------- |
-| TradingView     | `CME_MINI:MNQ1!`   | Continuous front-month, auto-rolls each quarter    |
+| TradingView embed (shipped default) | `CAPITALCOM:US100` | Nasdaq-100 CFD proxy — display only, NOT MNQ futures data |
+| TradingView (intended / override)   | `CME_MINI:MNQ1!`   | True continuous front-month; blocked in anonymous embeds — requires `REACT_APP_TV_SYMBOL` + licensed embed; default-symbol change is a pending founder decision |
 | NinjaTrader ATI | `MNQ 03-26`        | Quarterly format: `MMM YY`. March 2026 = MNQH26    |
 | Yahoo Finance   | `NQ=F`             | E-mini front month; same price as MNQ              |
 | Our backend     | `MNQ`              | Logical symbol; mapped to NQ=F upstream            |
@@ -37,12 +40,12 @@ A safe rule: when the cockpit detects today's date is within 5 trading days of e
 ┌──────────────────────────────────────────────────────────────────┐
 │ Browser (React)                                                  │
 │ ┌──────────────────────────────┐  ┌──────────────────────────┐   │
-│ │ TradingView Advanced Widget  │  │ useMnqLive() hook        │   │
-│ │  symbol: CME_MINI:MNQ1!      │  │  - WebSocket primary     │   │
+│ │ TradingView embed widget     │  │ useMnqLive() hook        │   │
+│ │  symbol: CAPITALCOM:US100    │  │  - WebSocket primary     │   │
 │ │  studies: EMA9 EMA21 VWAP    │  │  - REST fallback every 8s│   │
-│ │  Real-time CME feed          │  │  - Exponential reconnect │   │
+│ │  CFD proxy feed (display)    │  │  - Exponential reconnect │   │
 │ └──────────────────────────────┘  └────────────┬─────────────┘   │
-│        (visual ground truth)                   │                 │
+│        (display proxy — NOT ground truth)      │                 │
 └────────────────────────────────────────────────┼─────────────────┘
                                                  │ wss://…/api/ws/mnq
 ┌────────────────────────────────────────────────▼─────────────────┐
@@ -67,7 +70,7 @@ A safe rule: when the cockpit detects today's date is within 5 trading days of e
 
 1. **Single source of truth:** Yahoo fetcher is the *only* writer of `_last_tick`. Order fills, REST snapshot, and WebSocket frames all read from the same cache.
 2. **Stale-tick refusal:** If `get_last()` returns no price *and* a fresh fetch fails, `/api/operator/order` returns **503** instead of filling at a fake price.
-3. **Visual ground truth:** TradingView widget bypasses our backend entirely for the chart — there is no scenario where the chart can lie.
+3. **Chart is display only:** The TradingView embed bypasses our backend entirely and renders the `CAPITALCOM:US100` CFD proxy — it can differ slightly from MNQ futures and must never be treated as ground truth. The operative price record is the backend's own feed (Yahoo `NQ=F` cache and TradingView webhook prices), never the embedded chart.
 4. **WS dropouts:** Frontend hook auto-reconnects with exponential backoff; REST poll every 8s keeps the panels alive even with no WebSocket.
 5. **Cache freshness:** Each tick stamped with `fetched_at`; `stale: true` flag flips when Yahoo errors so the UI can warn the operator.
 
@@ -86,6 +89,8 @@ When you wire the ATI bridge:
 4. Until ATI is live, the cockpit's `position` field is the simulator's belief — broker truth wins when the bridge connects.
 
 ## Optional: Pine Script for True Chart Drawings
+
+> **Note (Nov 22, 2026):** This section predates the shipped embed. The shipped `widgetembed` iframe displays the `CAPITALCOM:US100` proxy symbol, and per-symbol persistence applies to whatever symbol the chart shows — so references below to persistence for `CME_MINI:MNQ1!` describe the intended MNQ configuration, not the shipped proxy default. Custom Pine also cannot load inside the anonymous embed itself; use the founder's own TradingView layout (real MNQ feed) for drawn levels.
 
 The Advanced Chart **embed widget** can't draw shapes via JS (no programmatic API — that's the paid Charting Library). But the widget itself has a Pine editor button. Paste the script below into it once and TradingView will save the indicator per-symbol so it persists for you across sessions:
 
