@@ -605,6 +605,15 @@ def _build_ops(block: str, step: StepSpec,
 
     ops: List[Op] = []
     last_defined: Optional[str] = None
+    # Expectations severed from their presentation op by cue
+    # segmentation: a bare-reference DEFINE cue skipped inside this
+    # step can carry the step's stated outcome in its segment (the
+    # expectation sentence follows the parenthetical signal_id —
+    # Fixtures F.2 P2-S8's shape). They are kept and merged into a
+    # still-expectation-less re-presentation op below, instead of
+    # being discarded with the skipped cue.
+    severed_exps: List[PresentExpectation] = []
+    represent_ops: List[Op] = []
     for i, (_pos, kind, payload) in enumerate(cues):
         seg = segment(i)
         if kind == "DEFINE":
@@ -615,6 +624,13 @@ def _build_ops(block: str, step: StepSpec,
                     # earlier step (e.g. Fixtures F.2 P2-S8 names
                     # the P2-S1 record it re-presents) — not a new
                     # definition or presentation.
+                    sev = _parse_present_exp(seg)
+                    if any(getattr(sev, f) is not None for f in (
+                            "disposition", "outcome", "reason",
+                            "risk_outcome", "planned_total",
+                            "planned_stop_ticks",
+                            "planned_breakdown")):
+                        severed_exps.append(sev)
                     continue
             last_defined = payload
             op = Op(kind="PRESENT", signal_id=payload,
@@ -626,22 +642,19 @@ def _build_ops(block: str, step: StepSpec,
         elif kind == "REPRESENT":
             op = Op(kind="PRESENT", signal_id=payload,
                     present_exp=_parse_present_exp(seg))
-            if op.present_exp.outcome is None:
-                op.present_exp.outcome = "EXECUTED"
             ops.append(op)
+            represent_ops.append(op)
         elif kind == "REPRESENT_STEP":
             op = Op(kind="PRESENT",
                     signal_id=step_name_to_signal.get(payload),
                     present_exp=_parse_present_exp(seg))
-            if op.present_exp.outcome is None:
-                op.present_exp.outcome = "EXECUTED"
             ops.append(op)
+            represent_ops.append(op)
         elif kind == "REPRESENT_LAST":
             op = Op(kind="PRESENT", signal_id=last_defined,
                     present_exp=_parse_present_exp(seg))
-            if op.present_exp.outcome is None:
-                op.present_exp.outcome = "EXECUTED"
             ops.append(op)
+            represent_ops.append(op)
         elif kind == "PRICE":
             price, ts = payload
             ops.append(Op(kind="PRICE", price=price, ts_raw=ts,
@@ -664,6 +677,34 @@ def _build_ops(block: str, step: StepSpec,
                           status_exp=_parse_status_exp(seg)))
         elif kind in ("PAUSE", "RESUME_ACT", "COOLDOWN_RESET"):
             ops.append(Op(kind=kind, status_exp=_parse_status_exp(seg)))
+
+    # Re-presentation expectations: merge a severed expectation
+    # (above) into a re-presentation op whose own segment stated
+    # none, then fail loud on any that still cannot bind. A
+    # re-presentation outcome is never defaulted silently — the
+    # P1-S3 round's principle: an extraction shortfall stops the
+    # parse instead of manufacturing an expectation.
+    for op in represent_ops:
+        if op.present_exp.outcome is not None:
+            continue
+        for sev in severed_exps:
+            if sev.outcome is None:
+                continue
+            for f in ("disposition", "outcome", "reason",
+                      "risk_outcome", "planned_total",
+                      "planned_stop_ticks", "planned_breakdown"):
+                if getattr(op.present_exp, f) is None:
+                    setattr(op.present_exp, f, getattr(sev, f))
+            severed_exps.remove(sev)
+            break
+    for op in represent_ops:
+        if op.present_exp.outcome is None:
+            raise FixtureParseError(
+                f"{step.step_id}: re-presentation of "
+                f"{op.signal_id} states no outcome the parser can "
+                "bind — neither its own segment nor any severed "
+                "bare-reference segment carries one; refusing to "
+                "default to EXECUTED silently")
 
     # Closure expectations are sometimes stated in the step's
     # record paragraph (ahead of the price cues); they belong to

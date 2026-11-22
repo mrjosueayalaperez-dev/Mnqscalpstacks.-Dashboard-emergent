@@ -384,13 +384,21 @@ class SessionRunner:
         ev.write_json("tape-export.json", {"segments": tape_export})
         journal_sha = _sha256_file(str(session_dir / "journal-export.json"))
 
-        verdict = self._derive_verdict()
-        # The discrepancy record and verdict are flushed BEFORE the
-        # reconciliation worksheet (design section 5, rule 3).
-        ev.write_text("verdict.md", self._verdict_text(
-            session_id, pack_no, verdict))
+        # Reconciliation runs BEFORE the verdict is derived: it
+        # appends its own discrepancies to the same list the
+        # verdict derives from, so the verdict, verdict.md, the
+        # worksheet, and the register line all read the final
+        # list — a reconciliation-phase discrepancy must be able
+        # to fail a session (protocol section 5.1). The files
+        # keep their narrative order (verdict.md is still written
+        # before reconciliation.md; design section 5, rule 3
+        # governs the record's order of authorship, not a
+        # requirement to verdict from an incomplete list).
         worksheet = self._reconcile(spec, pack, seg_state,
                                       journal_export, journal_sha)
+        verdict = self._derive_verdict()
+        ev.write_text("verdict.md", self._verdict_text(
+            session_id, pack_no, verdict))
         ev.write_text("reconciliation.md", worksheet)
         run_ended = datetime.now(timezone.utc)
         ev.append_header(
@@ -533,7 +541,14 @@ class SessionRunner:
               "db_path": str(seg_dir / "bridge.db"),
               "bridge": None, "store": store, "crash_stack": [],
               "snapshots": [], "cumulative": 0.0, "tape_prices": [],
-              "open_record": None, "presented": []}
+              "open_record": None, "presented": [],
+              # The segment's operator paused state, tracked by the
+              # harness (Step R and PAUSE/RESUME ops update it) and
+              # re-applied to every bridge a restart constructs —
+              # a constructed bridge always comes back paused, so
+              # without this the state would silently reset at
+              # every in-session restart.
+              "paused": True}
         seg_state[seg_idx] = st
         ev.append_action_log(
             f"\n## Segment {label} — fresh journal "
@@ -585,6 +600,7 @@ class SessionRunner:
 
         # ---- Step R (resume) -----------------------------------------
         bridge.set_automation_paused(False)
+        st["paused"] = False
         rel, snap_r = self._snapshot(ev, st, f"{label}-stepR", "Step R")
         ev.append_action_log(
             f"- Step R: set_automation_paused(False) — the explicit "
@@ -658,12 +674,14 @@ class SessionRunner:
                 bridge = st["bridge"]
             elif op.kind == "PAUSE":
                 bridge.set_automation_paused(True)
+                st["paused"] = True
                 obs.detail = "set_automation_paused(True)"
                 ev.append_action_log(
                     f"- {step.step_id} op{idx}: PAUSE via "
                     f"set_automation_paused(True)\n")
             elif op.kind == "RESUME_ACT":
                 bridge.set_automation_paused(False)
+                st["paused"] = False
                 obs.detail = "set_automation_paused(False)"
                 ev.append_action_log(
                     f"- {step.step_id} op{idx}: RESUME via "
@@ -824,6 +842,18 @@ class SessionRunner:
             db_path=st["db_path"],
             signal_store_path=str(st["dir"] / "signals.db"),
             now_fn=self.clock.now_fn)
+        # A constructed bridge always comes back paused — the
+        # bridge's deliberate fail-closed design (the flag is
+        # persisted nowhere, so it is restored in neither
+        # direction). The segment's operator state is continuous
+        # across an in-session restart (harness design sections
+        # 3.0/3.4; the bridge's own suites re-apply it the same
+        # way before presenting), so re-apply the tracked state
+        # here, in both directions, as a disclosed harness action
+        # of the same class as Step R.
+        st["bridge"].set_automation_paused(st["paused"])
+        obs.detail += ("; operator paused state re-applied: "
+                       f"{st['paused']}")
         ev.append_action_log(
             f"- {obs.step_id} op{obs.op_index}: {obs.detail} "
             f"(SIMULATED TIME)\n")

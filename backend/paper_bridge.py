@@ -818,8 +818,14 @@ class PaperBridge:
 
     def _reject(self, record, review, risk_decision, reason, detail=None):
         risk_decision = dict(risk_decision or {})
-        risk_decision.update({"outcome": "REJECTED", "reason": reason,
-                              "detail": detail,
+        # A caller-specified outcome is preserved: the pre-risk
+        # gates (qualification, Analyst) hand in NOT_EVALUATED
+        # because risk validation was never reached for those
+        # records (protocol section 1.6, chain steps 2-3). Every
+        # later caller passes no outcome and records REJECTED,
+        # exactly as before.
+        risk_decision.setdefault("outcome", "REJECTED")
+        risk_decision.update({"reason": reason, "detail": detail,
                               "risk_approval_status": sc.RISK_UNAPPROVED})
         entry = self._base_entry(record, review, risk_decision, "REJECTED",
                                  reason=reason)
