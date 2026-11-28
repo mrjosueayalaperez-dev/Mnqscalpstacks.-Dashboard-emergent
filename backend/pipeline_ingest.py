@@ -1,0 +1,94 @@
+"""Production pipeline ingest — the wire from the TradingView webhook
+route to the Phase 2 chain (SignalPipeline -> Analyst -> PaperBridge).
+
+Built Nov 28, 2026 as the deployment phase's integration task
+(Production Integration Assessment, Nov 28, 2026): the paper bridge
+was already server-mounted, but the webhook route's signal actions
+never called the SignalPipeline, so the validated chain governed no
+production traffic.
+
+Contract with the route (server.py `signals_tradingview`):
+
+- **Env-flagged, default OFF.** ``PIPELINE_INGEST_ENABLED`` must be
+  set to a truthy value for this module to engage. With the flag off,
+  or when the alert payload carries no canonical ``pipeline`` event,
+  the route behaves exactly as before — this module changes no live
+  behavior until the deployment window turns it on.
+- **Canonical payloads only.** A Phase 2 alert template carries the
+  pipeline event verbatim under the payload's ``pipeline`` key (the
+  Vercel receiver passes unknown fields through). Legacy action-only
+  alerts are NOT translated: a thin alert lacks the gate/range
+  evidence the pipeline contract requires, and inventing it here
+  would falsify the record.
+- **Receipt-time authority.** The pipeline singleton is constructed
+  with its default clock — the server's own UTC clock. Receipt is
+  never read from the payload (see signal_pipeline.process_event).
+- **Downstream gates are the bridge's.** A recorded record is handed
+  to ``PaperBridge.execute_record`` — the same call the acceptance
+  harness makes — where qualification, the Analyst gate, the kill
+  switch, and the automation-paused default (True) all apply. With
+  the bridge at its defaults, an ingested qualified record is
+  journaled and rejected AUTOMATION_PAUSED: the wire can carry
+  traffic long before it can move the engine.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from typing import Any, Dict, Optional
+
+import signal_contract as sc
+import signal_pipeline as sp
+
+_lock = threading.Lock()
+_pipeline: Optional[sp.SignalPipeline] = None
+
+
+def ingest_enabled() -> bool:
+    """True only when the deployment window has turned the wire on."""
+    return os.environ.get(
+        "PIPELINE_INGEST_ENABLED", "").strip().lower() in (
+            "1", "true", "yes", "on")
+
+
+def get_pipeline() -> sp.SignalPipeline:
+    """The process-wide pipeline singleton over the shared store path
+    (the same signal_records.db the bridge reads)."""
+    global _pipeline
+    if _pipeline is None:
+        with _lock:
+            if _pipeline is None:
+                _pipeline = sp.SignalPipeline(
+                    sp.SignalStore(sp.default_store_path()))
+    return _pipeline
+
+
+def ingest_pipeline_event(event: Any, bridge,
+                          pipeline: Optional[sp.SignalPipeline] = None
+                          ) -> Dict[str, Any]:
+    """Run one canonical pipeline event through the Phase 2 chain.
+
+    Returns a small outcome dict; never raises for malformed input —
+    a malformed canonical event is an INVALID outcome, journaled
+    nowhere (validation errors persist nothing, by contract).
+    """
+    if not isinstance(event, dict) or event.get("event_kind") not in (
+            "strategy_a", "strategy_b"):
+        return {"status": "NOT_APPLICABLE"}
+    pipe = pipeline or get_pipeline()
+    try:
+        out = pipe.process_event(event)
+    except sc.SignalValidationError as e:
+        return {"status": "INVALID", "detail": str(e)}
+    result: Dict[str, Any] = {"status": out["status"]}
+    rec = out.get("record") or {}
+    result["signal_id"] = rec.get("signal_id")
+    if out["status"] == "RECORDED":
+        res = bridge.execute_record(rec)
+        result["bridge_status"] = res.get("status")
+        result["reason"] = res.get("reason")
+    else:
+        cls = rec.get("classification") or {}
+        result["rejection_status"] = cls.get("rejection_status")
+    return result
