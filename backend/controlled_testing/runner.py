@@ -241,6 +241,37 @@ def _fmt_money(v: float) -> str:
 # ---------------------------------------------------------------------------
 
 
+#: Pre-registered expected injected artifacts — D2 Option C CANDIDATE
+#: (Pack 5 completion proposal, Nov 21, 2026, section 3.4; founder
+#: ruling and Zelator's review PENDING — this table is the drafted
+#: amendment, built so it can be reviewed and regression-tested; it
+#: takes effect for a session only when the protocol amendment is
+#: adopted). Keyed by (pack_no, segment label). For a registered
+#: construction, the reconciliation EXPECTATION is the frozen signature
+#: below — not the generic count-equality rule: the reconciler compares
+#: the observed signature element by element, an exact match is
+#: reconciled and displayed under "Expected injected artifacts", and
+#: ANY deviation is a discrepancy, exactly as before. The fail rule is
+#: unchanged; the expectation is what is pre-registered. Prospective
+#: only: this table is never applied to a session that already ran.
+EXPECTED_INJECTED_ORPHANS = {
+    (5, "A"): {
+        "signal_id": "CT-FX-P5-S1",
+        "follow_on_signal_id": "CT-FX-P5-S1B",
+        "follow_on_reason": "ENGINE_BRIDGE_INCONSISTENCY",
+        "exec_journal": 1,
+        "booked": 0,
+    },
+}
+
+
+def _entry_signal_id(journal_item) -> Optional[str]:
+    """The signal a journal item is attributed to: the entry's bridge
+    attribution, falling back to the journal row's own signal_id."""
+    return ((journal_item["entry"].get("bridge") or {}).get("signal_id")
+            or journal_item.get("signal_id"))
+
+
 class SessionRunner:
     def __init__(self, config: RunnerConfig):
         self.cfg = config
@@ -251,6 +282,7 @@ class SessionRunner:
         self.stop_reason: Optional[str] = None
         self.observations: List[OpObservation] = []
         self.trace_notes: List[str] = []
+        self.expected_artifacts: List[str] = []
 
     # -- pre-flight ---------------------------------------------------
 
@@ -1202,6 +1234,55 @@ class SessionRunner:
 
     # -- reconciliation (protocol section 5.1) ----------------------------
 
+    def _orphan_signature(self, pack, label, rows, journal,
+                          final_status):
+        """Evaluate the D2 Option C pre-registered signature for one
+        segment. Returns (registered, ok, elements): ``registered``
+        says a signature is on file for (pack, segment); ``ok`` says
+        the observed construction matches it EXACTLY, element by
+        element; ``elements`` carries each element's observed state
+        for the worksheet. Any deviation leaves ``ok`` False and the
+        ordinary discrepancy rules apply untouched."""
+        reg = EXPECTED_INJECTED_ORPHANS.get((pack.pack_no, label))
+        if reg is None:
+            return False, False, {}
+        exec_entries = [j for j in journal if j["kind"] == "EXECUTION"]
+        booked = sum(1 for r in rows
+                     if r["status"] in ("OPEN", "CLOSED"))
+        closed_pnl = round(sum(
+            (r["exit_entry"].get("exit_pnl") or 0.0)
+            for r in rows
+            if r["status"] == "CLOSED" and r["exit_entry"] is not None),
+            2)
+        status_pnl = None
+        block_present = False
+        no_position = False
+        if final_status is not None:
+            status_pnl = round(
+                float(final_status["risk"]["daily_pnl"]), 2)
+            block_present = \
+                final_status["risk"].get("consistency_block") is not None
+            no_position = \
+                final_status["paper"]["position"]["side"] is None
+        elements = {
+            "exec_journal_count": len(exec_entries) == reg["exec_journal"],
+            "booked_rows": booked == reg["booked"],
+            "sole_entry_identity": (
+                len(exec_entries) == 1
+                and _entry_signal_id(exec_entries[0]) == reg["signal_id"]),
+            "inconsistency_journaled": any(
+                j["kind"] == "ENGINE_BRIDGE_INCONSISTENCY"
+                for j in journal),
+            "consistency_block_present": block_present,
+            "follow_on_rejected": any(
+                r["signal_id"] == reg["follow_on_signal_id"]
+                and r["reason"] == reg["follow_on_reason"]
+                for r in rows),
+            "no_orphan_position": no_position,
+            "money_zero": closed_pnl == 0.0 and status_pnl == 0.0,
+        }
+        return True, all(elements.values()), elements
+
     def _reconcile(self, spec, pack, seg_state, journal_export,
                    journal_sha) -> str:
         lines = ["# Reconciliation worksheet", "",
@@ -1216,6 +1297,17 @@ class SessionRunner:
             data = journal_export[label]
             rows = data["executions"]
             journal = data["journal"]
+            # D2 Option C: evaluate any pre-registered injected-orphan
+            # signature for this segment BEFORE the trace rules run,
+            # so the two sites it governs (the untraceable-entry rule
+            # and the count-equality rule) can consult the verdict.
+            seg_final_status = st["snapshots"][-1][1] \
+                if st["snapshots"] else None
+            orphan_registered, orphan_ok, orphan_elements = \
+                self._orphan_signature(pack, label, rows, journal,
+                                       seg_final_status)
+            orphan_reg = EXPECTED_INJECTED_ORPHANS.get(
+                (pack.pack_no, label)) if orphan_registered else None
             lines.append(f"## Segment {label} — the trace")
             lines.append("")
             booked = 0
@@ -1288,6 +1380,14 @@ class SessionRunner:
             known = {"RECOVERY_BLOCK", "ENGINE_BRIDGE_INCONSISTENCY",
                      "PRICE_TIME_GAP", "SCHEDULED_EXIT_NO_PRICE"}
             for j in journal:
+                if orphan_ok and j["kind"] == "EXECUTION" \
+                        and _entry_signal_id(j) \
+                        == orphan_reg["signal_id"]:
+                    # The pre-registered orphan's own EXECUTION entry:
+                    # reconciled under "Expected injected artifacts"
+                    # below — not an untraceable item. This skip is
+                    # reachable only when the FULL signature matched.
+                    continue
                 if j["kind"] not in known and not any(
                         (j["entry"].get("bridge") or {})
                         .get("signal_id") == r["signal_id"]
@@ -1309,10 +1409,20 @@ class SessionRunner:
                          f"total {len(journal)} · status executions "
                          f"{len(final_status['paper']['executions']) if final_status else 'n/a'}")
             if exec_journal != booked:
-                self._disc(
-                    f"segment {label}: journal EXECUTION entries "
-                    f"({exec_journal}) != booked execution rows "
-                    f"({booked})")
+                if orphan_ok:
+                    # The registered signature's own count pair
+                    # (1 != 0 by construction): reconciled under
+                    # "Expected injected artifacts", not a discrepancy.
+                    lines.append(
+                        f"Counts note (segment {label}): the "
+                        f"{exec_journal} != {booked} pair is the "
+                        f"pre-registered injected-orphan signature — "
+                        f"see \"Expected injected artifacts\" below.")
+                else:
+                    self._disc(
+                        f"segment {label}: journal EXECUTION entries "
+                        f"({exec_journal}) != booked execution rows "
+                        f"({booked})")
             if final_status is not None:
                 if final_status["paper"]["journal_entries"] \
                         != len(journal):
@@ -1338,6 +1448,40 @@ class SessionRunner:
                              f"closures {_fmt_money(closed_pnl)} · "
                              f"status daily_pnl "
                              f"{_fmt_money(status_pnl)}")
+            # Expected injected artifacts (D2 Option C): when a
+            # signature is registered for this segment, the worksheet
+            # shows the raw counts, the expected counts, and the
+            # element-by-element comparison — matched or deviated.
+            if orphan_registered:
+                lines.append("")
+                lines.append(
+                    f"## Expected injected artifacts (segment {label})")
+                lines.append(
+                    f"- Pre-registered signature (D2 Option C): "
+                    f"journal EXECUTION entries "
+                    f"{orphan_reg['exec_journal']} · booked rows "
+                    f"{orphan_reg['booked']} · sole EXECUTION entry "
+                    f"{orphan_reg['signal_id']} · "
+                    f"{orphan_reg['follow_on_signal_id']} rejected "
+                    f"{orphan_reg['follow_on_reason']} · money "
+                    f"+0.00 / +0.00")
+                for name, ok in orphan_elements.items():
+                    lines.append(
+                        f"- {name}: {'✓' if ok else '✗ DEVIATION'}")
+                if orphan_ok:
+                    lines.append(
+                        "- Comparison: EXACT MATCH — reconciled as an "
+                        "expected injected artifact, not a discrepancy.")
+                    self.expected_artifacts.append(
+                        f"segment {label}: {orphan_reg['signal_id']} "
+                        f"injected-orphan signature matched exactly "
+                        f"(journal EXECUTION {exec_journal} · booked "
+                        f"rows {booked})")
+                else:
+                    lines.append(
+                        "- Comparison: DEVIATION — the ordinary "
+                        "discrepancy rules above apply in full; "
+                        "nothing is excused by the registration.")
             # Tape check (Fixtures F.5, P5-S3): a price taped
             # without a source timestamp.
             for step in pack.steps:
