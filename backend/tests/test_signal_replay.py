@@ -118,6 +118,17 @@ def _pipeline(tmp_path, now):
     return sp.SignalPipeline(store, now_fn=lambda: now), store
 
 
+def _clock_pipeline(tmp_path, start):
+    # A replay harness advances the pipeline's own clock (operator-side)
+    # to each delivery's receipt instant as it re-presents the stream.
+    # Receipt time is never read from the event payload (receipt-time
+    # authority, Nov 28, 2026), so simulated receipt lives here.
+    clock = {"now": start}
+    store = sp.SignalStore(str(tmp_path / "signals.db"))
+    pipe = sp.SignalPipeline(store, now_fn=lambda: clock["now"])
+    return pipe, store, clock
+
+
 # --- Group A: replay / idempotency / out-of-order delivery -----------------
 
 def test_group_a_replay_same_b_event_three_times_journals_once(tmp_path):
@@ -140,7 +151,8 @@ def test_group_a_replay_same_b_event_three_times_journals_once(tmp_path):
 
 def test_group_a_replay_out_of_order_then_newer_latest_never_regresses(tmp_path):
     bars_new = _long_fixture()
-    pipe, store = _pipeline(tmp_path, _last_bar_dt(bars_new) + timedelta(seconds=30))
+    pipe, store, clock = _clock_pipeline(
+        tmp_path, _last_bar_dt(bars_new) + timedelta(seconds=30))
 
     first = pipe.process_event(_b_event(bars_new))
     assert first["status"] == "RECORDED"
@@ -154,9 +166,8 @@ def test_group_a_replay_out_of_order_then_newer_latest_never_regresses(tmp_path)
     # An older event arriving late: audit trail, never the journal, and
     # the latest-qualified read does not regress.
     bars_old = _flat_fixture()
-    out_old = pipe.process_event(
-        _b_event(bars_old, received_at=_iso(_last_bar_dt(bars_old) + timedelta(seconds=30)))
-    )
+    clock["now"] = _last_bar_dt(bars_old) + timedelta(seconds=30)
+    out_old = pipe.process_event(_b_event(bars_old))
     assert out_old["status"] == "REJECTED"
     assert out_old["record"]["classification"]["rejection_status"] == "OUT_OF_ORDER"
     assert store.count() == 1
@@ -166,9 +177,8 @@ def test_group_a_replay_out_of_order_then_newer_latest_never_regresses(tmp_path)
 
     # A newer event advances the state — to the newer record, only.
     bars_newer = _shift(_long_fixture(), 7200)  # +2h, still 15m-aligned
-    out_newer = pipe.process_event(
-        _b_event(bars_newer, received_at=_iso(_last_bar_dt(bars_newer) + timedelta(seconds=30)))
-    )
+    clock["now"] = _last_bar_dt(bars_newer) + timedelta(seconds=30)
+    out_newer = pipe.process_event(_b_event(bars_newer))
     assert out_newer["status"] == "RECORDED"
     assert out_newer["record"]["classification"]["qualification_status"] == "qualified"
     sid_newer = out_newer["record"]["signal_id"]
@@ -195,13 +205,12 @@ def test_group_a_replay_same_a_alert_twice_journals_once(tmp_path):
 # --- F-1 refinement: watermark key is (strategy, instrument, timeframe) ---
 
 def test_f1r_watermark_enforced_independently_per_timeframe(tmp_path):
-    pipe, store = _pipeline(tmp_path, datetime.fromtimestamp(T0, tz=timezone.utc))
+    pipe, store, clock = _clock_pipeline(
+        tmp_path, datetime.fromtimestamp(T0, tz=timezone.utc))
 
     def a_at(bar_ts, timeframe):
-        return _a_event(
-            {"bar_time": bar_ts, "timeframe": timeframe},
-            received_at=_iso(datetime.fromtimestamp(bar_ts, tz=timezone.utc) + timedelta(seconds=30)),
-        )
+        clock["now"] = datetime.fromtimestamp(bar_ts, tz=timezone.utc) + timedelta(seconds=30)
+        return _a_event({"bar_time": bar_ts, "timeframe": timeframe})
 
     # A newer 5m record is journaled first.
     out_5m = pipe.process_event(a_at(T0 + 3600, "5m"))
@@ -242,9 +251,7 @@ def test_f1r_watermark_enforced_independently_per_strategy(tmp_path):
     assert out_b["status"] == "RECORDED"  # 1m watermark now at the B candle
     # A Strategy A alert OLDER than the Strategy B candle still journals:
     # the watermark key includes the strategy.
-    out_a = pipe.process_event(
-        _a_event(received_at=_iso(datetime.fromtimestamp(T0 + 3600, tz=timezone.utc) + timedelta(seconds=30)))
-    )
+    out_a = pipe.process_event(_a_event())
     assert out_a["status"] == "RECORDED"
     assert store.count() == 2
     assert store.rejection_count() == 0
@@ -305,22 +312,23 @@ def _subset(rec):
 def test_group_b_shared_store_no_cross_contamination(tmp_path):
     bars = _long_fixture()
     b_ev = _b_event(bars)
-    a_ev = _a_event(
-        received_at=_iso(datetime.fromtimestamp(T0 + 3600, tz=timezone.utc) + timedelta(seconds=30))
-    )
+    a_ev = _a_event()
     now_b = _last_bar_dt(bars) + timedelta(seconds=30)
+    now_a = datetime.fromtimestamp(T0 + 3600, tz=timezone.utc) + timedelta(seconds=30)
 
     # Each event alone in its own store.
     store_b = sp.SignalStore(str(tmp_path / "only_b.db"))
     rec_b_solo = sp.SignalPipeline(store_b, now_fn=lambda: now_b).process_event(b_ev)["record"]
     store_a = sp.SignalStore(str(tmp_path / "only_a.db"))
-    now_a = datetime.fromtimestamp(T0 + 3600, tz=timezone.utc) + timedelta(seconds=30)
     rec_a_solo = sp.SignalPipeline(store_a, now_fn=lambda: now_a).process_event(a_ev)["record"]
 
-    # Both events in one shared store.
+    # Both events in one shared store; the shared clock advances to
+    # each delivery's receipt instant, as a live ingress clock would.
     store = sp.SignalStore(str(tmp_path / "shared.db"))
-    pipe = sp.SignalPipeline(store, now_fn=lambda: now_b)
+    clock = {"now": now_b}
+    pipe = sp.SignalPipeline(store, now_fn=lambda: clock["now"])
     rec_b_shared = pipe.process_event(b_ev)["record"]
+    clock["now"] = now_a
     rec_a_shared = pipe.process_event(a_ev)["record"]
     assert store.count() == 2
 

@@ -76,6 +76,20 @@ ET = ZoneInfo("America/New_York")
 
 DEFAULT_MAX_DATA_AGE_SECONDS = 300
 
+#: DR-27 (Nov 28, 2026): maximum tolerated FUTURE skew — how far a
+#: data timestamp may run ahead of receipt before the event is
+#: rejected as future-dated. Derivation: the finest timeframe the
+#: pipeline orders is 1m; a closed-candle alert stamped at the
+#: candle's close can legitimately lead receipt by at most one bar
+#: interval under close-time stamping conventions, and synchronized
+#: clocks skew by seconds at most. 120 s is two full 1m intervals —
+#: twice the largest legitimate lead. A named, injectable parameter.
+#: **Value FOUNDER-ADOPTED Nov 28, 2026** (Josue Ayala-Perez, on
+#: Zelator's independent finding that the tolerance must be explicitly
+#: decided, not guessed): 120 s is the standing tolerance; tests pin
+#: both sides (+120 proceeds, +121 rejected as FUTURE_DATA).
+DEFAULT_MAX_FUTURE_SKEW_SECONDS = 120
+
 #: Strategy A gate keys, in Six Gates order (University lesson l7).
 STRATEGY_A_GATES = ("G1", "G2", "G3", "G4", "G5", "G6")
 
@@ -425,10 +439,12 @@ class SignalPipeline:
         store: SignalStore,
         *,
         max_data_age_seconds: float = DEFAULT_MAX_DATA_AGE_SECONDS,
+        max_future_skew_seconds: float = DEFAULT_MAX_FUTURE_SKEW_SECONDS,
         now_fn: Optional[Callable[[], datetime]] = None,
     ):
         self.store = store
         self.max_data_age_seconds = max_data_age_seconds
+        self.max_future_skew_seconds = max_future_skew_seconds
         self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
 
     # -- public entry point ------------------------------------------------
@@ -481,6 +497,30 @@ class SignalPipeline:
                     stale=False,
                 )
                 return self._persist_rejection(rec)
+
+        # Future-timestamp gate (DR-27, Nov 28, 2026): data stamped
+        # ahead of receipt beyond the skew allowance is impossible
+        # data. The pre-DR-27 freshness check compared only age, so a
+        # future timestamp produced a NEGATIVE age, passed as "fresh",
+        # and — once journaled — advanced the ordering watermark,
+        # making later honest events read as out-of-order. The
+        # rejection is therefore preserved in the AUDIT table (never
+        # the journal), exactly like an out-of-order rejection: the
+        # event is on record, but it cannot feed the watermark.
+        skew = (ctx["data_dt"] - ctx["received_dt"]).total_seconds()
+        if skew > self.max_future_skew_seconds:
+            rec = self._rejection_record(
+                ctx,
+                gate="DATA_FRESHNESS",
+                rejection_status="FUTURE_DATA",
+                reason=(
+                    f"data timestamp is {skew:.0f}s ahead of receipt; "
+                    f"allowance is {self.max_future_skew_seconds:.0f}s "
+                    "— future-dated data never produces a valid signal"
+                ),
+                stale=False,
+            )
+            return self._persist_rejection(rec)
 
         # Freshness gate: stale data -> persisted NO_TRADE rejection.
         age = (ctx["received_dt"] - ctx["data_dt"]).total_seconds()
@@ -570,7 +610,16 @@ class SignalPipeline:
             )
 
         strategy_id = sc.STRATEGY_B if kind == "strategy_b" else sc.STRATEGY_A
-        received_dt = _parse_ts(event["received_at"]) if event.get("received_at") else self._now_fn()
+        # Receipt-time authority (Zelator's verification finding,
+        # Nov 28, 2026): the receipt instant is ALWAYS this pipeline's
+        # own clock — server-side, operator-controlled. A `received_at`
+        # field carried by the event payload is sender-supplied and is
+        # NEVER used for freshness, future-skew, or ordering math:
+        # trusting it would let a sender launder a future-dated event
+        # through a forged receipt time, defeating the DR-27 gate.
+        # Simulated-time harnesses pin the receipt instant through the
+        # constructor's now_fn, which is operator-side, not payload.
+        received_dt = self._now_fn()
 
         if kind == "strategy_b":
             bars = event.get("bars_1m") or []
