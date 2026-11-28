@@ -83,9 +83,11 @@ DEFAULT_MAX_DATA_AGE_SECONDS = 300
 #: candle's close can legitimately lead receipt by at most one bar
 #: interval under close-time stamping conventions, and synchronized
 #: clocks skew by seconds at most. 120 s is two full 1m intervals —
-#: twice the largest legitimate lead. A named, injectable parameter:
-#: a founder/Zelator ruling can set a different value without
-#: touching the gate's logic.
+#: twice the largest legitimate lead. A named, injectable parameter.
+#: **Value FOUNDER-ADOPTED Nov 28, 2026** (Josue Ayala-Perez, on
+#: Zelator's independent finding that the tolerance must be explicitly
+#: decided, not guessed): 120 s is the standing tolerance; tests pin
+#: both sides (+120 proceeds, +121 rejected as FUTURE_DATA).
 DEFAULT_MAX_FUTURE_SKEW_SECONDS = 120
 
 #: Strategy A gate keys, in Six Gates order (University lesson l7).
