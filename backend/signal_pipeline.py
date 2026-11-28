@@ -610,7 +610,16 @@ class SignalPipeline:
             )
 
         strategy_id = sc.STRATEGY_B if kind == "strategy_b" else sc.STRATEGY_A
-        received_dt = _parse_ts(event["received_at"]) if event.get("received_at") else self._now_fn()
+        # Receipt-time authority (Zelator's verification finding,
+        # Nov 28, 2026): the receipt instant is ALWAYS this pipeline's
+        # own clock — server-side, operator-controlled. A `received_at`
+        # field carried by the event payload is sender-supplied and is
+        # NEVER used for freshness, future-skew, or ordering math:
+        # trusting it would let a sender launder a future-dated event
+        # through a forged receipt time, defeating the DR-27 gate.
+        # Simulated-time harnesses pin the receipt instant through the
+        # constructor's now_fn, which is operator-side, not payload.
+        received_dt = self._now_fn()
 
         if kind == "strategy_b":
             bars = event.get("bars_1m") or []
