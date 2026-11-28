@@ -357,6 +357,33 @@ def _session_for(dt_utc: datetime) -> str:
 # Deterministic explanation (order §9 fallback label; built AFTER verdict)
 # --------------------------------------------------------------------------
 
+def _classify_candle_close(value: Any):
+    """Protocol v1.3 strict Boolean candle-close contract
+    (founder-adopted Nov 27, 2026).
+
+    Returns ``(candle_closed, assertion, raw)``:
+
+    - ``value is True``  -> ``(True, "CONFIRMED_CLOSED", value)``
+    - ``value is False`` -> ``(False, "CONFIRMED_OPEN", value)``
+    - anything else — missing (None from .get), explicit null, a
+      string such as "false"/"true", an integer such as 0/1, or any
+      other type -> ``(False, "INVALID", value)``
+
+    Identity, never truthiness: the pre-v1.3 code coerced with
+    ``bool()``, under which the string "false" and the integer 1
+    asserted a CLOSED candle. There is no default and no fallback;
+    each dialect reads exactly one authoritative location before
+    calling this. ``candle_closed`` in the result is True only for a
+    confirmed closed candle, so a journaled record can never stamp an
+    unconfirmed assertion as closed.
+    """
+    if value is True:
+        return True, "CONFIRMED_CLOSED", value
+    if value is False:
+        return False, "CONFIRMED_OPEN", value
+    return False, "INVALID", value
+
+
 def _deterministic_explanation(
     rec: Dict[str, Any], *, data_limitations: list
 ) -> Dict[str, Any]:
@@ -470,6 +497,28 @@ class SignalPipeline:
             )
             return self._persist(rec)
 
+        # Candle-close gate (Protocol v1.3 strict Boolean contract):
+        # an INVALID or unconfirmed assertion is rejected on its own
+        # reason — it never reaches strategy evaluation and can never
+        # produce a qualified record; the rejection is journaled as a
+        # canonical NO_TRADE record, as every pipeline rejection is.
+        if ctx["candle_close_assertion"] == "INVALID":
+            location = ("the alert payload" if ctx["strategy_id"] == sc.STRATEGY_A
+                        else "the event")
+            rec = self._rejection_record(
+                ctx,
+                gate="CANDLE_CLOSED",
+                rejection_status="INVALID_CANDLE_CLOSE_ASSERTION",
+                reason=(
+                    f"candle_closed in {location} must be exactly Boolean "
+                    f"true or false; got {ctx['candle_close_raw']!r} — an "
+                    "invalid or unconfirmed candle-close assertion never "
+                    "qualifies a signal"
+                ),
+                stale=False,
+            )
+            return self._persist(rec)
+
         # Closed-candle gate: an open candle is not a confirmation.
         if not ctx["candle_closed"]:
             rec = self._rejection_record(
@@ -568,7 +617,12 @@ class SignalPipeline:
                 candle_ts = _iso(data_dt)
             else:
                 raise sc.SignalValidationError("strategy_b event carries no bars and no data_timestamp")
-            candle_closed = bool(event.get("candle_closed", True))
+            # Protocol v1.3 (founder-adopted Nov 27, 2026): the strict
+            # Boolean candle-close contract. The event is the ONE
+            # authoritative location for Strategy B. No coercion, no
+            # default, no fallback — see _classify_candle_close.
+            candle_closed, candle_close_assertion, candle_close_raw = (
+                _classify_candle_close(event.get("candle_closed")))
             timeframe = "1m"  # the Strategy B record's stamped timeframe
         else:
             alert = event.get("alert") or {}
@@ -595,7 +649,13 @@ class SignalPipeline:
                 )
             data_dt = _parse_ts(alert.get("bar_time", event.get("data_timestamp")))
             candle_ts = _iso(data_dt)
-            candle_closed = bool(alert.get("candle_closed", event.get("candle_closed", True)))
+            # Protocol v1.3: the nested alert payload is the ONE
+            # authoritative location for Strategy A. The pre-v1.3 chain
+            # fell back to the event-level field; that rescue is removed
+            # — an assertion absent or invalid in the alert is never
+            # rescued by a value elsewhere in the payload.
+            candle_closed, candle_close_assertion, candle_close_raw = (
+                _classify_candle_close(alert.get("candle_closed")))
             # Must match the timeframe the Strategy A adapter stamps on
             # the record, so the ordering watermark groups consistently.
             timeframe = alert.get("timeframe") or "1m"
@@ -613,6 +673,8 @@ class SignalPipeline:
             "received_dt": received_dt,
             "candle_timestamp": candle_ts,
             "candle_closed": candle_closed,
+            "candle_close_assertion": candle_close_assertion,
+            "candle_close_raw": candle_close_raw,
             "session": _session_for(data_dt),
             "idempotency_key": event.get("idempotency_key")
             or sc.derive_idempotency_key(strategy_id, candle_ts, event.get("source_event_id")),

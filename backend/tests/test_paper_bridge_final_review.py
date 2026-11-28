@@ -16,11 +16,13 @@ Item E is a record distinction, stated in the round's report).
              verified current market price: every tape-priced exit
              now carries ``price_basis: "SUPPLIED_TAPE"``.
     Item B — timezone and session boundaries: ET conversion, DST
-             transition days, weekends, a market holiday (the bridge
-             has NO holiday calendar — a holiday is treated as a
-             session day; pinned as the characterized behavior),
-             prior sessions, and the 15:59:59 / 16:00:01 restart
-             boundary.
+             transition days, weekends, a market holiday (originally
+             pinned as the characterized behavior "no holiday
+             calendar — a holiday is treated as a session day";
+             SUPERSEDED by the founder-authorized J5 correction
+             round, Nov 25, 2026 — the test now pins the corrected
+             HOLIDAY_SESSION_CLOSED refusal), prior sessions, and
+             the 15:59:59 / 16:00:01 restart boundary.
     Item D — engine→bridge crash consistency: the engine books an
              execution and the process dies before the bridge
              mirrors it. Before this round the next startup silently
@@ -299,19 +301,30 @@ def test_item_b_weekend_scheduler_stands_down_recovery_owns(harness):
 
 
 def test_item_b_market_holiday_treated_as_session_day(harness):
-    # CHARACTERIZED LIMITATION, pinned as the actual behavior: the
-    # bridge has no market-holiday calendar. Thanksgiving (Thu
-    # Nov 26, 2026) is treated exactly like any other session day —
-    # the scheduler fires at 16:00 ET. (Whether holidays should
-    # suppress the exit is a founder decision, not an assumption
-    # this round may bake in.)
-    _execute_b_on(harness, "2026-11-26T15:00:00+00:00")  # 10:00 EST
-    assert harness.bridge.on_price(
-        110.0, ts=datetime(2026, 11, 26, 15, 30, tzinfo=ET)) is None
-    exit_entry = harness.bridge.tick_time_exit(
-        datetime(2026, 11, 26, 16, 0, tzinfo=ET))
-    assert exit_entry["exit_reason"] == "TIME_EXIT"
-    assert exit_entry["time_exit"]["session_date"] == "2026-11-26"
+    # SUPERSEDED PIN — J5 CORRECTION ROUND (Nov 25, 2026). As
+    # originally written in the final review round, this test
+    # pinned the CHARACTERIZED LIMITATION that the bridge had no
+    # market-holiday calendar: Thanksgiving (Thu Nov 26, 2026) was
+    # treated exactly like any other session day and the scheduler
+    # fired at 16:00 ET. The founder has since decided the question
+    # this test's original text left to him, and authorized the J5
+    # correction: the bridge now consults a CME full-day holiday
+    # calendar (``market_calendar``). This test now pins the
+    # CORRECTED behavior at the same boundary: a Strategy B record
+    # whose session date is Thanksgiving is refused at entry with
+    # HOLIDAY_SESSION_CLOSED — no position is opened, so there is
+    # nothing for the scheduler to fire on. (The scheduler's own
+    # stand-down for a legacy position whose stored session date
+    # is a holiday is pinned in the J5/J6 correction test file.)
+    out = harness.b_record()
+    rec = copy.deepcopy(out["record"])
+    rec["data_timestamp"] = "2026-11-26T15:00:00+00:00"  # 10:00 EST
+    harness.bridge.set_automation_paused(False)
+    res = harness.bridge.execute_record(rec)
+    assert res["status"] == "REJECTED"
+    assert res["reason"] == pb.R_HOLIDAY_SESSION_CLOSED
+    assert harness.bridge.open_execution() is None
+    assert harness.bridge.status()["paper"]["position"]["side"] is None
 
 
 def test_item_b_prior_session_position_not_schedulers_case(harness):

@@ -77,18 +77,26 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   owned by recovery, and its closures route through it). The two
   outcomes carry distinct evidence keys (``time_exit`` vs
   ``late_exit_exception``).
-- GATE 2A PARAMETERS ARE NOT DECIDED (founder/Zelator decision
-  outstanding): the price-staleness threshold (P-A1-1) and the
-  recovery window width (P-A1-2) are constructor parameters whose
-  shipped default is UNSET (``None``). With the threshold unset, a
-  scheduled exit journals the price age as a plain fact and records
-  ``staleness_threshold: "NOT_SET"`` — no stale/not-stale verdict.
-  With the window unset, NO recorded price qualifies as a verifiable
-  deadline price, so recovery always takes the
-  ``LATE_EXIT_EXCEPTION`` path (``recovery_failure_reason =
-  "RECOVERY_WINDOW_NOT_SET"``). Tests may inject values to prove the
-  parameterized branches; an injected value is a test fixture, never
-  a product default.
+- GATE 2A PARAMETERS — ADOPTED (founder decision, November 25,
+  2026; evidence standard only, no operational authorization): the
+  price-staleness threshold (P-A1-1) and the recovery window width
+  (P-A1-2) are both 15 minutes (900 s), recorded once as
+  ``GATE2A_STALENESS_THRESHOLD_SECONDS`` /
+  ``GATE2A_RECOVERY_WINDOW_SECONDS`` and applied at the product
+  construction seam — ``paper_bridge_api.get_bridge``, the singleton
+  the server runs — so the product bridge's exit evidence now
+  carries the adopted threshold with a stale/not-stale verdict
+  computed from the actual price age, and its recovery pass searches
+  the adopted window for a verifiable deadline price. The
+  constructor parameters keep their UNSET (``None``) defaults: an
+  uninjected bridge journals the price age as a plain fact with
+  ``staleness_threshold: "NOT_SET"`` and no verdict, and NO recorded
+  price qualifies for its recovery (always the
+  ``LATE_EXIT_EXCEPTION`` path, ``recovery_failure_reason =
+  "RECOVERY_WINDOW_NOT_SET"``). That uninjected state is the seam
+  the test suites and the controlled-testing harness construct
+  against; protocol v1.2 pins it, and amending the protocol to the
+  adopted values is a separate founder/Zelator item — not done here.
 - FINAL REVIEW ROUND (Nov 21, 2026) — evidence and consistency
   corrections, no doctrine or Gate 2A change: (1) every tape-priced
   exit evidence block now carries ``price_basis: "SUPPLIED_TAPE"`` —
@@ -107,6 +115,34 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   ``ENGINE_BRIDGE_INCONSISTENCY`` and blocks new automated entries
   for the life of the bridge — detected and recorded, never silently
   absorbed, never silently double-executed.
+- J5/J6 CORRECTION ROUND (Nov 25, 2026) — the two characterized
+  gaps of the final review round, corrected under founder
+  authorization; both corrections are LOCAL, pending Zelator's
+  independent verdict. (J5) The bridge now consults a data-driven
+  CME full-day holiday calendar (``market_calendar``): a Strategy B
+  record whose session date is a listed full-day closure is
+  REJECTED with ``HOLIDAY_SESSION_CLOSED`` (no session exists that
+  day), and the session-keyed time-exit routes (Mechanism 1's
+  scheduler and the supplied-price evaluator) stand down for a
+  position whose session date is a listed holiday — the position
+  remains open and visible, owned by restart recovery like any
+  other past-deadline position. Early-close days are NOT in the
+  table and no early-close behavior is invented. (J6) The
+  consistency design gains an exit-mirror reconciliation surface:
+  the Stage 2 engine journal is compared against the bridge's open
+  execution — an engine-booked exit (bracket or booked close) with
+  no completed bridge mirror (no EXIT journal entry, execution row
+  still OPEN) is the exit-mirror crash variant the final review
+  round recorded as undetected, because the booked row and the
+  rehydrated position are stale together and agree with each
+  other. The reconciliation runs at startup (against the engine
+  journal found at construction) and before new entries (against
+  this process's engine journal); a divergence is journaled as
+  ``ENGINE_BRIDGE_INCONSISTENCY`` and blocks entries under the
+  Item D posture — detected and recorded, never silently repaired:
+  the missing mirror entry is NOT fabricated and the stale row is
+  NOT quietly closed. Where the engine journal cannot be read, the
+  surface renders no verdict rather than inventing one.
 - STRATEGY A IS ATTENDED-ONLY (founder decision, Nov 21, 2026): an A
   record that qualifies and passes the Analyst gate is reviewed and
   journaled as ``HELD_ATTENDED_ONLY`` — the bridge never auto-executes
@@ -174,6 +210,7 @@ import asyncio
 import copy
 import importlib.util
 import json
+import math
 import os
 import sqlite3
 import threading
@@ -183,6 +220,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from zoneinfo import ZoneInfo
 
+import market_calendar as mc
 import signal_contract as sc
 
 # ---------------------------------------------------------------------------
@@ -196,6 +234,37 @@ PAPER_PROFILE_QTY = 1
 PAPER_PROFILE_TARGET_R = 1.0
 #: MNQ tick size in points (Stage 2 bracket math uses the same 0.25).
 TICK_POINTS = 0.25
+
+#: PRICE deviation band (G1 completion, founder green light Nov 27,
+#: 2026). A supplied tape price farther than this from the last
+#: ACCEPTED tape price is rejected and journaled
+#: (PRICE_DEVIATION_REJECTED): never recorded on the tape, never shown
+#: as the live price, never run through exit evaluation. A deviation
+#: exactly AT the limit is accepted; only a deviation that EXCEEDS it
+#: is rejected. The first price after startup has no reference and is
+#: accepted (the finite-positive rules still apply) — it becomes the
+#: reference.
+#:
+#: Derivation, from the system's own numbers — not an invented round
+#: figure: the Stage 2 engine's largest contemplated bracket is
+#: MAX_BRACKET_TICKS = 400 ticks (100 points); the largest documented
+#: structural stops are 301 ticks (Strategy B, Nov 11, 2026) and 418
+#: ticks (Strategy A, Nov 5, 2026); the most violent session in the
+#: verified record (Nov 5, 2026) moved 669.50 points over a full 30
+#: minutes, and a continuous tape prints through the book level by
+#: level, so no legitimate print-to-print step approaches 250 points
+#: even in a crash. The error classes this band exists to catch sit
+#: orders of magnitude beyond it: an extra-digit typo (10x) is
+#: ~954,000 ticks away, and a wrong-instrument print (ES vs MNQ) is
+#: ~78,800 ticks away. 1,000 ticks = 2.5x the engine's maximum bracket
+#: and ~2.4x the largest documented stop: wide enough never to reject
+#: a legitimate print in any session in the record, tight enough to
+#: catch every error class by orders of magnitude. The band is
+#: print-to-print and session-independent (Globex hours widen spreads;
+#: prints still step continuously).
+MAX_PRICE_DEVIATION_TICKS = 1000
+#: The band in points: 1,000 ticks x 0.25 = 250.00 points.
+MAX_PRICE_DEVIATION_POINTS = MAX_PRICE_DEVIATION_TICKS * TICK_POINTS
 
 # ---------------------------------------------------------------------------
 # Founder-approved Strategy B paper profile (founder decision,
@@ -227,6 +296,21 @@ B_PAPER_EST_SLIPPAGE_DOLLARS = B_PAPER_EST_SLIPPAGE_TICKS * B_PAPER_TICK_DOLLARS
 B_PAPER_TIME_EXIT_ET = dt_time(16, 0)
 #: Session-date and deadline arithmetic is done in exchange-local time.
 ET_ZONE = ZoneInfo("America/New_York")
+
+#: Gate 2A — ADOPTED by founder decision, November 25, 2026 (the
+#: Amendment A1 §A1.5 candidates, taken as proposed): P-A1-1, the
+#: price-staleness threshold, and P-A1-2, the recovery window width,
+#: are both 15 minutes. Adoption is an EVIDENCE STANDARD ONLY — it
+#: authorizes no deployment, migration, provider connection, or
+#: activation. The values live here, once, and are applied at the
+#: product construction seam (``paper_bridge_api.get_bridge``, the
+#: singleton the server actually runs). The constructor parameters
+#: themselves keep their UNSET (``None``) defaults: that uninjected
+#: state is the seam the test suites and the controlled-testing
+#: harness construct against, and protocol v1.2 pins it — an
+#: uninjected bridge still renders no verdict, exactly as before.
+GATE2A_STALENESS_THRESHOLD_SECONDS = 900.0
+GATE2A_RECOVERY_WINDOW_SECONDS = 900.0
 
 
 def strategy_b_paper_profile_block() -> Dict[str, Any]:
@@ -321,6 +405,13 @@ R_RECOVERY_BLOCK = "RECOVERY_BLOCK"
 #: (Item D) — new automated entries are blocked until the divergence
 #: is resolved or founder-reviewed.
 R_CONSISTENCY_BLOCK = "ENGINE_BRIDGE_INCONSISTENCY"
+#: J5 correction round (Nov 25, 2026): the record's session date is
+#: a listed CME full-day holiday (``market_calendar``) — no session
+#: exists on that date, so a Strategy B entry is refused fail-closed
+#: and journaled. Deterministic for the record (its session date
+#: never changes), so it is NOT in STATE_DEPENDENT_REASONS: a
+#: re-presentation returns the existing rejection as a duplicate.
+R_HOLIDAY_SESSION_CLOSED = "HOLIDAY_SESSION_CLOSED"
 
 #: Exit reason for a post-deadline closure that is NOT a Mechanism 1
 #: scheduled exit and NOT a qualified deadline-window recovery
@@ -493,12 +584,16 @@ class PaperBridge:
         recovery_window_seconds: Optional[float] = None,
         now_fn: Optional[Callable[[], datetime]] = None,
     ):
-        # Gate 2A parameters (Amendment A1 §A1.5) — PROPOSED values,
-        # NOT decided. Both ship UNSET (None): no staleness verdict is
-        # ever journaled, and no recorded price qualifies as a
-        # verifiable deadline price for recovery. A caller (in
-        # practice, a test) may inject a value to exercise the
-        # parameterized branch; injection is not adoption.
+        # Gate 2A parameters (Amendment A1 §A1.5) — ADOPTED by
+        # founder decision, Nov 25, 2026, at 900 s each (see the
+        # GATE2A_* constants). The constructor defaults stay UNSET
+        # (None): no staleness verdict is journaled, and no recorded
+        # price qualifies as a verifiable deadline price for recovery.
+        # The product bridge (paper_bridge_api's singleton) is
+        # constructed WITH the adopted values; tests and the
+        # controlled-testing harness construct uninjected bridges, or
+        # inject a value explicitly to exercise a parameterized
+        # branch.
         self._staleness_threshold_seconds = staleness_threshold_seconds
         self._recovery_window_seconds = recovery_window_seconds
         # Clock seam for the startup recovery pass (the pipeline's
@@ -729,8 +824,10 @@ class PaperBridge:
         deadline price (Amendment A1 §A1.3.2a: recorded by this bridge,
         with its source timestamp, in the durable journal).
 
-        Gate 2A: W (P-A1-2) ships UNSET — with no window adopted, NO
-        price qualifies, and this returns None unconditionally."""
+        Gate 2A: W (P-A1-2) was ADOPTED at 900 s (founder decision,
+        Nov 25, 2026) and is carried by the product bridge; on an
+        uninjected bridge (window None) NO price qualifies, and this
+        returns None unconditionally."""
         window = self._recovery_window_seconds
         if window is None:
             return None
@@ -976,6 +1073,41 @@ class PaperBridge:
                 risk["planned_risk"] = _b_planned_risk(
                     int(round(abs(_entry_peek - _stop_peek)
                               / TICK_POINTS)))
+        if is_b and self._consistency_block is None:
+            # J6 correction (Nov 25, 2026): exit-mirror
+            # reconciliation at the entry seam. The startup check
+            # (Item D + surface (d)) covers the previous process;
+            # this pass covers THIS process: an engine-booked exit
+            # whose bridge mirror failed mid-session leaves the
+            # execution row OPEN, and the divergence is detected
+            # here — journaled, with the consistency block raised —
+            # before any new entry is evaluated. A healthy state
+            # passes with no journal trace.
+            self._reconcile_exit_mirror_locked()
+        if is_b:
+            # J5 correction (Nov 25, 2026): the CME full-day
+            # holiday gate. The record's session date is derived by
+            # the bridge's own rule (its data timestamp, in ET).
+            # A listed full-day closure is not a session day — no
+            # session exists — so the entry is refused fail-closed
+            # and journaled. The reason is deterministic for the
+            # record (its session date never changes), so a
+            # re-presentation returns this rejection as a duplicate.
+            # A session date that cannot be derived cannot be
+            # proven a holiday and is not refused on this ground;
+            # every other gate still applies.
+            session_date = self._session_date_et({"record": record})
+            if session_date is not None and \
+                    mc.is_cme_full_day_holiday(session_date):
+                return self._reject(
+                    record, review, risk, R_HOLIDAY_SESSION_CLOSED,
+                    detail=(f"the record's session date"
+                            f" {session_date.isoformat()} is a CME"
+                            f" full-day holiday"
+                            f" ({mc.cme_holiday_name(session_date)});"
+                            f" no session exists on that date, so no"
+                            f" Strategy B entry is accepted"
+                            f" (market_calendar, J5 correction)"))
         if is_b and self._recovery_block is not None:
             # Amendment A1 Mechanism 2: a past-deadline Strategy B
             # position is unrecovered; new automated entries stay
@@ -1224,6 +1356,32 @@ class PaperBridge:
         unparseable is journaled as a PRICE_TIME_GAP (visible, never
         silent) and the price is then treated as timestamp-less.
         """
+        # Input validation (Nov 27, 2026), defense in depth: the HTTP
+        # route already rejects invalid prices with a 422; a price
+        # arriving here from any other caller that is not a finite
+        # positive number (zero, negative, NaN, +/-infinity) is not a
+        # real print — it is never recorded on the tape and never
+        # drives an exit evaluation. NaN needs the explicit isfinite
+        # check: every comparison against NaN is False, so a bare
+        # ``<= 0`` guard would wave it through.
+        _p = float(price)
+        if not math.isfinite(_p) or _p <= 0:
+            return None
+        # Deviation band (G1 completion, Nov 27, 2026): a finite,
+        # positive price can still be an implausible print — a typo, a
+        # feed spike, a wrong instrument. A price farther than
+        # MAX_PRICE_DEVIATION_POINTS from the last ACCEPTED tape price
+        # is rejected and journaled (PRICE_DEVIATION_REJECTED) before
+        # it can touch the tape, the live-price display, or any exit
+        # evaluation. The first price after startup has no reference
+        # and is accepted as the reference.
+        last = self._last_tape()
+        if last is not None:
+            reference = float(last["price"])
+            deviation = abs(_p - reference)
+            if deviation > MAX_PRICE_DEVIATION_POINTS:
+                self._journal_price_deviation(_p, reference, deviation)
+                return None
         srv = self.server
         srv.market_feed_set_live_price(float(price))
         with self._lock:
@@ -1309,6 +1467,39 @@ class PaperBridge:
             },
         }
         self._journal("PRICE_TIME_GAP", entry)
+
+    def _journal_price_deviation(self, price: float, reference: float,
+                                 deviation_points: float) -> None:
+        """An out-of-band supplied price, journaled visibly (G1: the
+        rejection is part of the record, never silent). The price was
+        NOT recorded on the tape and never evaluated; the last accepted
+        tape price remains the reference for the next update."""
+        open_exec = self.open_execution()
+        entry = {
+            "id": str(uuid.uuid4()),
+            "ts": _now_iso(),
+            "action": "PRICE_DEVIATION_REJECTED",
+            "symbol": "MNQ",
+            "phase": "SIM_LOG_ONLY",
+            "origin": "PAPER_BRIDGE",
+            "bridge": {
+                "signal_id": (open_exec or {}).get("signal_id"),
+                "strategy_id": (open_exec or {}).get("strategy_id"),
+                "rejected_price": price,
+                "reference_price": reference,
+                "deviation_points": round(deviation_points, 2),
+                "deviation_ticks": int(round(
+                    deviation_points / TICK_POINTS)),
+                "limit_ticks": MAX_PRICE_DEVIATION_TICKS,
+                "note": "a supplied price deviated from the last"
+                        " accepted tape price by more than the"
+                        " deviation band; it was rejected before the"
+                        " tape, the live-price display, or any exit"
+                        " evaluation",
+                "risk_approval_status": sc.RISK_UNAPPROVED,
+            },
+        }
+        self._journal("PRICE_DEVIATION_REJECTED", entry)
 
     def _session_date_et(self, exec_row) -> Optional[dt_date]:
         """The open position's session date in America/New_York,
@@ -1409,6 +1600,13 @@ class PaperBridge:
         session_date = self._session_date_et(open_exec)
         if update_et is None or session_date is None:
             return None
+        if mc.is_cme_full_day_holiday(session_date):
+            # J5 correction (Nov 25, 2026): the position's session
+            # date is a listed CME full-day closure — not a session
+            # day, so no session deadline exists for this route to
+            # fire on. The position remains open and visible; a
+            # past-deadline position is restart recovery's case.
+            return None
         deadline = datetime.combine(session_date, B_PAPER_TIME_EXIT_ET,
                                       tzinfo=ET_ZONE)
         if update_et < deadline:
@@ -1442,8 +1640,12 @@ class PaperBridge:
         Bracket exits keep priority: the engine's bracket check runs
         first at the most recent supplied price, exactly as in the
         supplied-price ordering. The exit executes regardless of the
-        last price's age; staleness is journaled as a data-quality
-        fact — with Gate 2A's P-A1-1 UNSET, the age is recorded with
+        last price's age — staleness never blocks it (Amendment A1
+        §A1.3.1); staleness is journaled as a data-quality fact: on
+        the product bridge, which carries the Gate 2A-adopted
+        threshold (900 s, Nov 25, 2026), the age is recorded with
+        ``staleness_threshold_seconds`` and a stale/not-stale
+        verdict; on an uninjected bridge, with
         ``staleness_threshold: "NOT_SET"`` and no verdict."""
         if self._recovery_block is not None:
             return None
@@ -1452,6 +1654,15 @@ class PaperBridge:
             return None
         session_date = self._session_date_et(open_exec)
         if session_date is None or session_date != now_et.date():
+            return None
+        if mc.is_cme_full_day_holiday(session_date):
+            # J5 correction (Nov 25, 2026): a listed CME full-day
+            # closure is not a session day — Mechanism 1 does not
+            # treat it as one and does not fire. (The entry gate
+            # refuses new holiday-session records, so this guards a
+            # position whose stored session date is a holiday —
+            # e.g. one opened before the calendar existed. It stays
+            # open and visible; restart recovery owns it.)
             return None
         deadline = datetime.combine(session_date, B_PAPER_TIME_EXIT_ET,
                                       tzinfo=ET_ZONE)
@@ -1762,15 +1973,35 @@ class PaperBridge:
         (c) an OPEN execution row whose position did not rehydrate
             into the engine (row present, engine flat).
 
+        (d) J6 correction (Nov 25, 2026) — the exit-mirror variant
+            the original three surfaces cannot see: the engine
+            booked an EXIT (bracket exit or booked close) that the
+            bridge never mirrored, so the execution row is still
+            OPEN and the position rehydrated from that stale row —
+            row and position agree with each other and both are
+            stale together. The only witness is the engine journal
+            itself, so this surface compares the exit entries of
+            the engine journal found at construction (the saved
+            ``server.db`` handle, read before this bridge rebound
+            it) against the bridge's open execution: an exit booked
+            at or after the open execution's order entry, while the
+            row is still OPEN, was never mirrored. The same
+            comparison runs before new entries against this
+            process's own engine journal
+            (:meth:`_reconcile_exit_mirror_locked`), so a mirror
+            failure created mid-session is also detected — at the
+            next entry at the latest — and not only at the next
+            startup. Where the engine journal cannot be read, this
+            surface renders no verdict rather than inventing one.
+
         Any divergence is journaled as an explicit
         ENGINE_BRIDGE_INCONSISTENCY fact and blocks new automated
         entries (the RECOVERY_BLOCK posture) for the life of this
         bridge. The block never lifts automatically: resolution is
         a founder-reviewed act, after which a fresh bridge re-runs
         this check against the corrected records. The check runs
-        only at construction — a divergence created mid-session by
-        a failed mirror is surfaced by the exception at the failure
-        point and detected here at the next startup."""
+        at construction — and, for the exit-mirror surface, again
+        before new automated entries."""
         divergences = []
 
         # (a) EXECUTION journal entries with no execution row.
@@ -1837,8 +2068,22 @@ class PaperBridge:
                               " rehydrate into the engine state",
                 })
 
+        # (d) J6: engine-journal exits the bridge never mirrored,
+        #     read from the engine journal found at construction.
+        divergences.extend(self._exit_mirror_divergences(
+            open_exec, self._saved_db))
+
         if not divergences:
             return
+        self._raise_consistency_block(divergences)
+
+    def _raise_consistency_block(self, divergences,
+                                 check_label: str = "startup consistency"
+                                                    " check") -> None:
+        """Journal an ENGINE_BRIDGE_INCONSISTENCY fact and raise the
+        consistency block (Item D posture): the divergence is
+        recorded, never silently absorbed, and the block never lifts
+        automatically for the life of this bridge."""
         self._consistency_block = {
             "raised_ts": _now_iso(),
             "divergences": divergences,
@@ -1855,7 +2100,7 @@ class PaperBridge:
                 "signal_id": None,
                 "strategy_id": None,
                 "divergences": divergences,
-                "note": "startup consistency check: the Stage 2"
+                "note": f"{check_label}: the Stage 2"
                         " engine's state and the bridge journal"
                         " disagree (see divergences); the divergence"
                         " is recorded, never silently absorbed, and"
@@ -1865,6 +2110,124 @@ class PaperBridge:
             },
         }
         self._journal("ENGINE_BRIDGE_INCONSISTENCY", entry)
+
+    # -- J6 correction (Nov 25, 2026): exit-mirror reconciliation -----
+
+    def _engine_journal_exit_entries(self, engine_db) -> Optional[list]:
+        """The exit entries recorded in an engine journal
+        (``operator_orders`` on the given ``server.db`` handle), or
+        None when the journal cannot be read.
+
+        An exit entry is one the engine booked for a position
+        closure: a bracket exit or a booked close — identified by a
+        truthy ``exit_reason`` or an ``EXIT_*`` action. The read is
+        time-bounded and every failure (an unreachable store, a
+        handle of an unexpected shape) yields None: an unreadable
+        journal renders NO verdict, never a fabricated one. The
+        in-process journals this bridge actually uses (the local
+        mongomock arrangement; a live Mongo in deployment) answer
+        immediately."""
+        if engine_db is None:
+            return None
+
+        async def _read():
+            cursor = engine_db.operator_orders.find({})
+            docs = await asyncio.wait_for(cursor.to_list(None),
+                                          timeout=5.0)
+            return docs
+
+        try:
+            docs = _run(_read())
+        except Exception:  # unreadable journal → no verdict
+            return None
+        exits = []
+        for doc in docs or []:
+            if not isinstance(doc, dict):
+                continue
+            action = doc.get("action")
+            if doc.get("exit_reason") or (
+                    isinstance(action, str)
+                    and action.startswith("EXIT_")):
+                exits.append(doc)
+        return exits
+
+    def _exit_mirror_divergences(self, open_exec, engine_db) -> list:
+        """Surface (d) of the consistency design: engine-booked
+        exits that the bridge never mirrored, for the bridge's one
+        open execution.
+
+        The mirror of an engine exit is atomic in the bridge's own
+        flow (``_mirror_exit_locked`` journals the EXIT entry and
+        marks the row CLOSED in the same locked call), so while the
+        row is OPEN no exit booked for this position can have been
+        mirrored. An engine exit therefore counts as unmirrored
+        when its timestamp is at or after the open execution's
+        order entry: an earlier exit belongs to a previous,
+        already-closed position and was mirrored in its time. An
+        exit whose ordering cannot be established (an unparseable
+        timestamp on either side) is NOT counted — no fabricated
+        verdict. Nothing here repairs anything: the missing mirror
+        entry is not fabricated and the stale row is not quietly
+        closed; the divergence is returned for journaling and
+        blocking, exactly as the other surfaces are handled."""
+        if open_exec is None:
+            return []
+        exits = self._engine_journal_exit_entries(engine_db)
+        if not exits:
+            return []
+        order_ts = _to_et((open_exec.get("order_entry") or {}).get("ts"))
+        if order_ts is None:
+            return []
+        divergences = []
+        for exit_entry in exits:
+            exit_ts = _to_et(exit_entry.get("ts"))
+            if exit_ts is None or exit_ts < order_ts:
+                continue
+            divergences.append({
+                "type": "ENGINE_EXIT_NOT_MIRRORED_IN_BRIDGE_JOURNAL",
+                "signal_id": open_exec["signal_id"],
+                "engine_exit": {
+                    "action": exit_entry.get("action"),
+                    "exit_reason": exit_entry.get("exit_reason"),
+                    "fill_price": exit_entry.get("fill_price"),
+                    "exit_pnl": exit_entry.get("exit_pnl"),
+                    "ts": exit_entry.get("ts"),
+                },
+                "detail": "the Stage 2 engine journal records an"
+                          " exit for the bridge's open position,"
+                          " but the bridge journal holds no mirrored"
+                          " EXIT entry and the execution row is"
+                          " still OPEN — the mirror was interrupted"
+                          " between the engine booking and the"
+                          " bridge mirror (the exit-mirror crash"
+                          " variant); the booked row and the"
+                          " rehydrated position are stale together."
+                          " The exit is NOT silently mirrored now"
+                          " and the position is NOT silently"
+                          " repaired; entries are blocked until the"
+                          " divergence is resolved or"
+                          " founder-reviewed",
+            })
+        return divergences
+
+    def _reconcile_exit_mirror_locked(self) -> None:
+        """The pre-entry seam of the exit-mirror reconciliation
+        (J6): run against THIS process's engine journal
+        (``server.db`` as currently bound) before a new entry is
+        evaluated, while the caller holds the bridge lock. Covers
+        the mirror failure created mid-session — the failure point
+        itself surfaces an exception, and this pass ensures the
+        divergence is also journaled and blocking before any
+        further entry, not only at the next startup. A healthy
+        state passes silently: no journal entry, no block."""
+        if self._consistency_block is not None:
+            return
+        divergences = self._exit_mirror_divergences(
+            self.open_execution(), self.server.db)
+        if divergences:
+            self._raise_consistency_block(
+                divergences,
+                check_label="pre-entry exit-mirror reconciliation")
 
     # -- status surface -----------------------------------------------------
 

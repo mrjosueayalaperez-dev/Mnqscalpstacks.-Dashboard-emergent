@@ -111,7 +111,7 @@ def _b_event(bars, **over):
         data_provider="FIXTURE — synthetic bars, no live feed",
         data_source="test_fixture", bars_1m=bars,
         range_high=130, range_low=85, risk_limit_dollars=500,
-        exit_conditions=EXITS, approved=True,
+        candle_closed=True, exit_conditions=EXITS, approved=True,
     )
     ev.update(over)
     return ev

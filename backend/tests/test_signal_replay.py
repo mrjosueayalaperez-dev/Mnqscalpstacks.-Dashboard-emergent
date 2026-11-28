@@ -89,7 +89,7 @@ def _b_event(bars, **over):
         range_high=130,
         range_low=85,
         risk_limit_dollars=500,
-        exit_conditions=EXITS,
+        candle_closed=True, exit_conditions=EXITS,
         approved=True,
     )
     ev.update(over)

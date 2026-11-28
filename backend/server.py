@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import math
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
@@ -1411,6 +1412,14 @@ async def signals_tradingview(request: Request):
             fp = float(a["price"])
         except (TypeError, ValueError):
             raise HTTPException(status_code=422, detail="PRICE action requires a numeric price")
+        if not math.isfinite(fp) or fp <= 0:
+            # Input validation (Nov 27, 2026): a tape price that is not a
+            # finite positive number (zero, negative, NaN, +/-infinity) is
+            # never a real MNQ print — reject it at the mouth so it cannot
+            # reach the tape, the live-price display, or the exit engine.
+            # NaN needs the explicit isfinite check: every comparison
+            # against NaN is False, so a bare ``<= 0`` guard waves it through.
+            raise HTTPException(status_code=422, detail="PRICE action requires a finite positive price")
         market_feed_set_live_price(fp)
         # Stage 2: the tape drives the bracket exit engine. When the
         # paper bridge exists in this process (the local integrated

@@ -93,7 +93,7 @@ def _b_event(bars, **over):
         range_high=130,
         range_low=85,
         risk_limit_dollars=500,
-        exit_conditions="PAPER: exit on close back through the boundary",
+        candle_closed=True, exit_conditions="PAPER: exit on close back through the boundary",
         approved=True,
     )
     ev.update(over)
