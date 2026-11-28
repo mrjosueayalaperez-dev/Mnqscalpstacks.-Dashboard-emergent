@@ -241,12 +241,13 @@ def _fmt_money(v: float) -> str:
 # ---------------------------------------------------------------------------
 
 
-#: Pre-registered expected injected artifacts — D2 Option C CANDIDATE
-#: (Pack 5 completion proposal, Nov 21, 2026, section 3.4; founder
-#: ruling and Zelator's review PENDING — this table is the drafted
-#: amendment, built so it can be reviewed and regression-tested; it
-#: takes effect for a session only when the protocol amendment is
-#: adopted). Keyed by (pack_no, segment label). For a registered
+#: Pre-registered expected injected artifacts — D2 Option C, ADOPTED
+#: by the founder Nov 28, 2026 (protocol amendment note D2, with §6
+#: applying literally: all packs' consecutive counts restarted at
+#: adoption). Origin: Pack 5 completion proposal, Nov 21, 2026,
+#: section 3.4. Zelator's source-and-test inspection of this
+#: implementation remains open as a verification step. Keyed by
+#: (pack_no, segment label). For a registered
 #: construction, the reconciliation EXPECTATION is the frozen signature
 #: below — not the generic count-equality rule: the reconciler compares
 #: the observed signature element by element, an exact match is
