@@ -153,9 +153,37 @@ class CloseExpectation:
 
 
 @dataclass
+class PipelineEventSpec:
+    """One frozen malformed pipeline event (Fixtures F.5, P5-S4,
+    v1.3 section 2.2): the assembled payload and the EXACT exception
+    class its presentation must raise. The class is stated exactly,
+    never as a family: SignalValidationError subclasses ValueError,
+    so a family assertion cannot distinguish the six
+    SignalValidationError probes from the two parser-ValueError
+    probes (E5, E8)."""
+    event_id: str                        # "E1".."E8"
+    event: object                        # dict, or a list for E1
+    expected_class: str                  # "SignalValidationError" |
+                                         # "ValueError"
+
+
+@dataclass
+class PipelineProbeSpec:
+    """The frozen P5-S4 verification probes (v1.3 section 2): the
+    eight malformed events plus the section 2.3 status-construction
+    expectations (error present, the three pipeline counts null,
+    the Batch 1 validator classifying the payload fresh)."""
+    events: List[PipelineEventSpec] = field(default_factory=list)
+    error_present: bool = False
+    null_fields: List[str] = field(default_factory=list)
+    validator_fresh: bool = False
+
+
+@dataclass
 class Op:
     kind: str                            # PRESENT | PRICE | TICK | RESTART |
-                                         # PAUSE | RESUME_ACT | COOLDOWN_RESET
+                                         # PAUSE | RESUME_ACT | COOLDOWN_RESET |
+                                         # PIPELINE_EVENTS | PIPELINE_STATUS
     signal_id: Optional[str] = None      # PRESENT
     price: Optional[float] = None        # PRICE
     ts_raw: Optional[str] = None         # PRICE/TICK/RESTART (ISO or raw)
@@ -175,6 +203,7 @@ class StepSpec:
     ops: List[Op] = field(default_factory=list)
     inject_mirror_crash: bool = False
     inject_tape_clear: bool = False
+    pipeline_probe: Optional[PipelineProbeSpec] = None
     recovery_events: List[str] = field(default_factory=list)
     no_price_journal_count: Optional[int] = None
     consistency_journal_expected: bool = False
@@ -738,6 +767,164 @@ def _build_ops(block: str, step: StepSpec,
 # Step / pack assembly
 # ---------------------------------------------------------------------------
 
+def _json_value(raw: str, context: str):
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise FixtureParseError(
+            f"{context}: value {raw!r} is not valid JSON: {exc}")
+
+
+def _parse_pipeline_probe(block: str, step_id: str) -> PipelineProbeSpec:
+    """Parse the v1.3 section 2 freeze in a P5-S4 step block: the
+    two event skeletons (section 2.1), the eight malformed events
+    with their exact expected exception classes (section 2.2), and
+    the status-construction expectations (section 2.3). Fail loud
+    on every shortfall — invalid JSON, a missing event, an unknown
+    mutation, or an unrecognized class raises FixtureParseError,
+    never a defaulted expectation (the P1-S3 principle, applied to
+    the Step-4 grammar the Nov 22 draft's section 4 scopes)."""
+    ctx = f"{step_id} (v1.3 section 2)"
+
+    # -- 2.1 skeletons -------------------------------------------------
+    skel_split = block.split("**2.1 Event skeletons.**", 1)
+    if len(skel_split) < 2:
+        raise FixtureParseError(f"{ctx}: section 2.1 heading not found")
+    skeletons = {}
+    for label, key in (("Strategy A skeleton:", "A"),
+                       ("Strategy B skeleton:", "B")):
+        seg = skel_split[1].split(label, 1)
+        if len(seg) < 2:
+            raise FixtureParseError(f"{ctx}: {label} not found")
+        jm = re.search(r"```json\s*(\{.*?\})\s*```", seg[1], re.S)
+        if not jm:
+            raise FixtureParseError(
+                f"{ctx}: {label} JSON fence not found")
+        try:
+            skeletons[key] = json.loads(jm.group(1))
+        except json.JSONDecodeError as exc:
+            raise FixtureParseError(
+                f"{ctx}: {label} is not valid JSON: {exc}")
+
+    # -- 2.2 the eight malformed events --------------------------------
+    ev_split = block.split("**2.2 The eight malformed events.**", 1)
+    if len(ev_split) < 2:
+        raise FixtureParseError(f"{ctx}: section 2.2 heading not found")
+    ev_region = ev_split[1].split("**Exception-class discipline", 1)[0]
+    bullets = []
+    current = None
+    for line in ev_region.split("\n"):
+        m = re.match(r"- \*\*(E\d+) —", line)
+        if m:
+            current = [m.group(1), line]
+            bullets.append(current)
+        elif current is not None:
+            current[1] += "\n" + line
+    found_ids = [b[0] for b in bullets]
+    if found_ids != [f"E{i}" for i in range(1, 9)]:
+        raise FixtureParseError(
+            f"{ctx}: expected the eight events E1..E8 in order, "
+            f"found {found_ids}")
+
+    events: List[PipelineEventSpec] = []
+    for event_id, text in bullets:
+        ectx = f"{ctx} {event_id}"
+        if "parser `ValueError`" in text:
+            expected = "ValueError"
+        elif "`SignalValidationError`" in text:
+            expected = "SignalValidationError"
+        else:
+            raise FixtureParseError(
+                f"{ectx}: no recognized expected exception class "
+                "is stated")
+        consumed: List[str] = []
+        lit = re.search(r"The event is the JSON array `(\[.*?\])`",
+                        text)
+        if lit:
+            event = _json_value(lit.group(1), ectx)
+            consumed.append(lit.group(1))
+        else:
+            if "Strategy A skeleton" in text:
+                event = copy.deepcopy(skeletons["A"])
+            elif "Strategy B skeleton" in text:
+                event = copy.deepcopy(skeletons["B"])
+            else:
+                raise FixtureParseError(
+                    f"{ectx}: no skeleton or literal event is stated")
+            for m in re.finditer(
+                    r"the `(\w+)` field \*\*absent\*\*", text):
+                fname = m.group(1)
+                if fname not in event:
+                    raise FixtureParseError(
+                        f"{ectx}: field {fname} declared absent is "
+                        "not in the skeleton")
+                del event[fname]
+                consumed.append(fname)
+            for m in re.finditer(
+                    r"`bars_1m` = one (?:valid )?bar `(\{.*?\})`",
+                    text):
+                event["bars_1m"] = [_json_value(m.group(1), ectx)]
+                consumed.append(m.group(1))
+            for m in re.finditer(
+                    r"`([\w.]+) = (\"[^\"]*\"|null|true|false|"
+                    r"-?\d+(?:\.\d+)?|\[\])`", text):
+                path, raw = m.group(1), m.group(2)
+                target = event
+                parts = path.split(".")
+                for part in parts[:-1]:
+                    if not isinstance(target, dict) \
+                            or part not in target:
+                        raise FixtureParseError(
+                            f"{ectx}: mutation path {path} does not "
+                            "resolve in the skeleton")
+                    target = target[part]
+                target[parts[-1]] = _json_value(raw, ectx)
+                consumed.append(m.group(0).strip("`"))
+            for m in re.finditer(
+                    r'`"(\w+)":\s*("[^"]*"|-?\d+(?:\.\d+)?|'
+                    r'true|false|null)`', text):
+                event[m.group(1)] = _json_value(m.group(2), ectx)
+                consumed.append(m.group(0).strip("`"))
+        # Strictness: a mutation-shaped backticked span the grammar
+        # did not consume is an unknown mutation — fail loud rather
+        # than presenting an event that differs from the document.
+        for span in re.findall(r"`([^`]+)`", text):
+            if span in consumed:
+                continue
+            if " = " in span or re.match(r'^"[^"]+"\s*:', span) \
+                    or span.startswith("{") or span == "[]":
+                raise FixtureParseError(
+                    f"{ectx}: stated mutation `{span}` is not "
+                    "recognized by the Step-4 grammar; refusing to "
+                    "default it")
+        events.append(PipelineEventSpec(
+            event_id=event_id, event=event, expected_class=expected))
+
+    # -- 2.3 status-construction expectations ---------------------------
+    probe = PipelineProbeSpec(events=events)
+    if not re.search(r"`pipeline\.error` \*\*present", block):
+        raise FixtureParseError(
+            f"{ctx}: the status cue does not state pipeline.error "
+            "present")
+    probe.error_present = True
+    null_fields = re.findall(r"`pipeline\.(\w+)` \*\*null\*\*", block)
+    if set(null_fields) != {"records_journaled",
+                            "rejections_journaled",
+                            "latest_signal_id"}:
+        raise FixtureParseError(
+            f"{ctx}: the status cue's null-count fields are "
+            f"{null_fields}, not the frozen three")
+    probe.null_fields = list(dict.fromkeys(null_fields))
+    if not re.search(
+            r"validator classifies the (?:captured )?payload "
+            r"\*\*fresh\*\*", block):
+        raise FixtureParseError(
+            f"{ctx}: the status cue does not state the validator "
+            "classifies the payload fresh")
+    probe.validator_fresh = True
+    return probe
+
+
 def _parse_step(step_id: str, title: str, block: str, pack_no: int,
                 common: dict, segment: int,
                 step_name_to_signal: Dict[str, str],
@@ -753,8 +940,16 @@ def _parse_step(step_id: str, title: str, block: str, pack_no: int,
     if re.search(r"`SCHEDULED_EXIT_NO_PRICE`\*\*\s+journaled\s+\*\*once\*\*",
                  block):
         step.no_price_journal_count = 1
-    if "`ENGINE_BRIDGE_INCONSISTENCY`" in block and \
-            re.search(r"consistency check journals", block):
+    # The expectation sentence bolds the journal kind ("consistency
+    # check journals **`ENGINE_BRIDGE_INCONSISTENCY`**"). The bolded
+    # form is required: fixtures v1.3 section 2.3 mentions the same
+    # journaling in explanatory prose ("the consistency check
+    # journals an `ENGINE_BRIDGE_INCONSISTENCY` entry") inside the
+    # P5-S4 block, where the expectation does not belong — matching
+    # the bare phrase set the flag there and failed every v1.3
+    # Pack 5 session on a journal entry Step 4 never produces.
+    if re.search(r"consistency check journals "
+                 r"\*\*`ENGINE_BRIDGE_INCONSISTENCY`\*\*", block):
         step.consistency_journal_expected = True
     if "`PRICE_TIME_UNPARSEABLE`" in block:
         step.price_time_gap_expected = True
@@ -794,6 +989,14 @@ def _parse_step(step_id: str, title: str, block: str, pack_no: int,
         step.records[spec.signal_id] = spec
     step.ops = _build_ops(block, step, step.records,
                           step_name_to_signal, defined_ids)
+    if "inputs frozen in v1.3" in title:
+        # The v1.3 P5-S4 freeze: the step's operations are the
+        # section 2 verification probes, parsed from the frozen
+        # text itself. A document whose title claims the freeze
+        # but whose block does not yield it stops the parse here.
+        step.pipeline_probe = _parse_pipeline_probe(block, step_id)
+        step.ops = [Op(kind="PIPELINE_EVENTS"),
+                    Op(kind="PIPELINE_STATUS")]
     return step
 
 

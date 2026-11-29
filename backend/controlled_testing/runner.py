@@ -36,13 +36,18 @@ Integrity rules (design section 5), structural in this code:
 
 * The runner opens the protocol/fixtures files read-only and has
   no write path to them.
-* The runner's only state-touching operations are the four the
-  protocol itself discloses: resume/pause
+* The runner's only state-touching operations are the ones the
+  protocol and fixtures themselves disclose: resume/pause
   (``set_automation_paused``), COOLDOWN-RESET
   (``_operator_state["last_order_at"] = 0.0`` — the acceptance
   suite's own fixture state control, applied only where the
   fixtures name it and logged at every use), INJECT-TAPE-CLEAR
-  (Pack 3 Step 4), and INJECT-MIRROR-CRASH (Pack 5 Step 1). There
+  (Pack 3 Step 4), INJECT-MIRROR-CRASH (Pack 5 Step 1), and the
+  P5-S4 status construction (Fixtures v1.3 section 2.3: a
+  temporary ``_signal_store_path`` override on the segment's
+  existing bridge instance, restored in a ``finally`` block,
+  with the six frozen before-and-after assertions evaluated
+  around it). There
   is NO code path here that writes ``daily_pnl``,
   ``max_daily_loss``, ``max_daily_trades``, or any other engine
   safety state; the daily-loss gate is part of the system under
@@ -63,8 +68,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, time as dt_time, timezone
 from pathlib import Path
@@ -126,8 +134,27 @@ def _load_backend():
     set before server is first imported; never contacted)."""
     os.environ.setdefault("MONGO_URL", "mongodb://localhost:1")
     import paper_bridge as pb
-    from signal_pipeline import SignalStore
-    return pb, SignalStore
+    from signal_contract import SignalValidationError
+    from signal_pipeline import SignalPipeline, SignalStore
+    return pb, SignalStore, SignalPipeline, SignalValidationError
+
+
+#: The panel suite's Node driver for the shipped Batch 1 status
+#: validator (``tests/test_paper_bridge_panel.py``), reused verbatim
+#: in shape: the runner requires the shipped
+#: ``paperBridgeStatusValidation.js`` and maps each case payload to
+#: its classification and violated rules.
+_NODE_DRIVER = """
+const fs = require("fs");
+const { validatePaperBridgeStatus } = require(process.argv[2]);
+const cases = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+const out = cases.map((c) => {
+  const v = validatePaperBridgeStatus(c.payload);
+  return { name: c.name, classification: v.classification,
+           rules: v.violations.map((x) => x.rule) };
+});
+console.log(JSON.stringify(out));
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -278,6 +305,8 @@ class SessionRunner:
         self.cfg = config
         self.pb = None                   # set in run_pack (post-gate)
         self.SignalStore = None
+        self.SignalPipeline = None
+        self.SignalValidationError = None
         self.clock: Optional[SessionClock] = None
         self.discrepancies: List[str] = []
         self.stop_reason: Optional[str] = None
@@ -357,7 +386,8 @@ class SessionRunner:
                 "supplied protocol document; a Pack 5 evidence pack "
                 "must quote it verbatim")
 
-        self.pb, self.SignalStore = _load_backend()
+        self.pb, self.SignalStore, self.SignalPipeline, \
+            self.SignalValidationError = _load_backend()
         self.clock = SessionClock(spec.session_date_iso)
 
         session_id = self._allocate_session_id(pack_no)
@@ -705,6 +735,10 @@ class SessionRunner:
             elif op.kind == "RESTART":
                 self._exec_restart(ev, spec, st, op, obs)
                 bridge = st["bridge"]
+            elif op.kind == "PIPELINE_EVENTS":
+                self._exec_pipeline_events(ev, step, st, obs)
+            elif op.kind == "PIPELINE_STATUS":
+                self._exec_pipeline_status(ev, step, st, obs)
             elif op.kind == "PAUSE":
                 bridge.set_automation_paused(True)
                 st["paused"] = True
@@ -890,6 +924,244 @@ class SessionRunner:
         ev.append_action_log(
             f"- {obs.step_id} op{obs.op_index}: {obs.detail} "
             f"(SIMULATED TIME)\n")
+
+    # -- P5-S4 verification probes (Fixtures v1.3 section 2) -----------
+
+    def _exec_pipeline_events(self, ev, step, st, obs):
+        """The eight frozen malformed events (v1.3 section 2.2),
+        presented once each, in order, to SignalPipeline over the
+        segment's own pipeline store. Every input must raise
+        EXACTLY its frozen exception class — SignalValidationError
+        itself for E1-E4/E6/E7, the raw parser ValueError for
+        E5/E8 (an exact-type comparison: SignalValidationError
+        subclasses ValueError, so an isinstance check could not
+        distinguish them) — and the store must read count() = 0
+        and rejection_count() = 0 after every input and after the
+        set. A wrong class, a missing raise, or a nonzero store
+        fact is a discrepancy, not an abort: the frozen text makes
+        each probe an assertion, and the remaining probes still
+        carry information."""
+        probe = step.pipeline_probe
+        store = st["store"]
+        pipe = self.SignalPipeline(store, now_fn=self.clock.now_fn)
+        lines = []
+        for evspec in probe.events:
+            raised_type = None
+            raised_msg = ""
+            try:
+                pipe.process_event(copy.deepcopy(evspec.event))
+            except Exception as exc:  # the class IS the observation
+                raised_type = type(exc)
+                raised_msg = str(exc)
+            if raised_type is None:
+                self._disc(
+                    f"{step.step_id}: {evspec.event_id} raised no "
+                    f"exception; the fixtures freeze exactly "
+                    f"{evspec.expected_class} — the malformed input "
+                    "was accepted")
+                lines.append(f"{evspec.event_id}: NO RAISE "
+                             f"(expected {evspec.expected_class})")
+            else:
+                expected_type = self.SignalValidationError \
+                    if evspec.expected_class == "SignalValidationError" \
+                    else ValueError
+                if raised_type is not expected_type:
+                    self._disc(
+                        f"{step.step_id}: {evspec.event_id} raised "
+                        f"{raised_type.__name__}, expected exactly "
+                        f"{evspec.expected_class}")
+                lines.append(f"{evspec.event_id}: "
+                             f"{raised_type.__name__} "
+                             f"(expected {evspec.expected_class})"
+                             + (f" — {raised_msg}" if raised_msg
+                                else ""))
+            count, rejections = store.count(), store.rejection_count()
+            if count != 0 or rejections != 0:
+                self._disc(
+                    f"{step.step_id}: after {evspec.event_id} the "
+                    f"pipeline store reads count()={count}, "
+                    f"rejection_count()={rejections}; the fixtures "
+                    "freeze 0/0 after every input")
+            lines[-1] += f"; store {count}/{rejections}"
+        count, rejections = store.count(), store.rejection_count()
+        if count != 0 or rejections != 0:
+            self._disc(
+                f"{step.step_id}: after the E1-E8 set the pipeline "
+                f"store reads count()={count}, "
+                f"rejection_count()={rejections}; the fixtures "
+                "freeze 0/0 after the set")
+        obs.detail = ("PIPELINE-EVENTS (v1.3 section 2.2): "
+                      + "; ".join(lines))
+        ev.append_action_log(
+            f"- {step.step_id} op{obs.op_index}: {obs.detail}\n")
+
+    def _validate_status_payload(self, payload):
+        """Run the shipped Batch 1 status validator over one
+        captured payload via the panel suite's Node-driver pattern.
+        Returns (classification, rules, error): on success error is
+        None; when the validator cannot run (no Node, missing
+        file, driver failure) or its output cannot be parsed,
+        classification is None and error
+        says why — the caller records a discrepancy, because a
+        validator that cannot run is never a silent pass (the
+        draft section 4 rule)."""
+        root = Path(__file__).resolve().parents[2]
+        validator = root / "frontend" / "src" / "components" \
+            / "operator" / "paperBridgeStatusValidation.js"
+        node = shutil.which("node")
+        if node is None:
+            return None, [], "Node is not available on PATH"
+        if not validator.exists():
+            return None, [], f"validator file not found: {validator}"
+        cases = [{"name": "p5-s4-status",
+                  "payload": json.loads(json.dumps(payload,
+                                                   default=str))}]
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                driver = Path(td) / "validator_driver.js"
+                driver.write_text(_NODE_DRIVER, encoding="utf-8")
+                cases_file = Path(td) / "validator_cases.json"
+                cases_file.write_text(json.dumps(cases),
+                                      encoding="utf-8")
+                proc = subprocess.run(
+                    [node, str(driver), str(validator),
+                     str(cases_file)],
+                    capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, [], f"validator driver failed: {exc}"
+        if proc.returncode != 0:
+            return None, [], (
+                f"validator driver exited {proc.returncode}: "
+                f"{proc.stderr.strip()[:200]}")
+        try:
+            rows = json.loads(proc.stdout)
+            return rows[0]["classification"], rows[0]["rules"], None
+        except (ValueError, IndexError, KeyError, TypeError) as exc:
+            # A driver that exits 0 but emits malformed, empty, or
+            # wrong-shaped output is a validator failure like any
+            # other: return the error so the caller records a
+            # discrepancy — never let a decode/shape exception
+            # escape the runner (JSONDecodeError is a ValueError).
+            return None, [], f"validator output unparsable: {exc}"
+
+    def _exec_pipeline_status(self, ev, step, st, obs):
+        """The section 2.3 status construction: on the segment's
+        EXISTING bridge instance, temporarily override the signal-
+        store path status() reads to the segment directory itself
+        (a directory, so the store open fails and the payload
+        honestly reports pipeline.error with null counts), capture
+        status(), and restore the original path in a finally block
+        — no second bridge is constructed (construction is not
+        read-only; see the v1.3 draft Revision 2 note). The six
+        frozen before-and-after assertions are evaluated here;
+        each failure is a discrepancy, not an abort."""
+        probe = step.pipeline_probe
+        bridge = st["bridge"]
+        before_journal = len(bridge.journal_entries())
+        before_rows = len(bridge.status()["paper"]["executions"])
+        before_state = copy.deepcopy(bridge.server._operator_state)
+        original_path = bridge._signal_store_path
+        payload = None
+        capture_error = None
+        try:
+            bridge._signal_store_path = str(st["dir"])
+            payload = bridge.status()
+        except Exception as exc:  # surfaced as a discrepancy below
+            capture_error = exc
+        finally:
+            bridge._signal_store_path = original_path
+        after_journal = len(bridge.journal_entries())
+        after_rows = len(bridge.status()["paper"]["executions"])
+        after_state = copy.deepcopy(bridge.server._operator_state)
+
+        checks = []
+        # 1-3: the construction changed nothing durable.
+        if after_journal != before_journal:
+            self._disc(
+                f"{step.step_id}: bridge journal entry count "
+                f"changed across the status construction: "
+                f"{before_journal} before, {after_journal} after; "
+                "the fixtures freeze it unchanged")
+        checks.append(f"journal {before_journal}->{after_journal}")
+        if after_rows != before_rows:
+            self._disc(
+                f"{step.step_id}: execution-row count changed "
+                f"across the status construction: {before_rows} "
+                f"before, {after_rows} after; the fixtures freeze "
+                "it unchanged")
+        checks.append(f"rows {before_rows}->{after_rows}")
+        if after_state != before_state:
+            self._disc(
+                f"{step.step_id}: engine operator state changed "
+                "across the status construction; the fixtures "
+                "freeze it deep-equal")
+        checks.append("operator state "
+                      + ("unchanged" if after_state == before_state
+                         else "CHANGED"))
+        if capture_error is not None:
+            self._disc(
+                f"{step.step_id}: the status construction capture "
+                f"itself raised {type(capture_error).__name__}: "
+                f"{capture_error}; no payload could be evaluated")
+            checks.append(f"capture RAISED "
+                          f"{type(capture_error).__name__}")
+        elif payload is not None:
+            pipe_info = payload.get("pipeline") or {}
+            # 4: pipeline.error present and non-empty.
+            error_val = pipe_info.get("error")
+            if probe.error_present and not error_val:
+                self._disc(
+                    f"{step.step_id}: pipeline.error is "
+                    f"{error_val!r} in the captured payload; the "
+                    "fixtures freeze it present and non-empty")
+            checks.append(f"pipeline.error "
+                          f"{'present' if error_val else 'ABSENT'}")
+            # 5: the three pipeline counts null.
+            non_null = [f for f in probe.null_fields
+                        if pipe_info.get(f) is not None]
+            if non_null:
+                self._disc(
+                    f"{step.step_id}: pipeline counts "
+                    f"{non_null} are not null in the captured "
+                    "payload; the fixtures freeze records_journaled, "
+                    "rejections_journaled and latest_signal_id null "
+                    "alongside the error")
+            checks.append("counts null: "
+                          + ("yes" if not non_null
+                             else f"NO ({non_null})"))
+            # 6: the Batch 1 validator classifies the payload fresh.
+            classification, rules, verr = \
+                self._validate_status_payload(payload)
+            if verr is not None:
+                self._disc(
+                    f"{step.step_id}: the Batch 1 validator could "
+                    f"not be run ({verr}); assertion 6 (validator "
+                    "classifies the payload fresh) is unevaluated "
+                    "and therefore unmet")
+                checks.append("validator UNRUNNABLE")
+            elif probe.validator_fresh and classification != "fresh":
+                self._disc(
+                    f"{step.step_id}: the Batch 1 validator "
+                    f"classifies the captured payload "
+                    f"{classification!r} (rules {rules}); the "
+                    "fixtures freeze 'fresh'")
+                checks.append(f"validator {classification} {rules}")
+            else:
+                checks.append(f"validator {classification}")
+            rel = ev.save_snapshot(
+                f"{st['label']}-{step.step_id}-pipeline-status", {
+                    "step": f"{step.step_id} status construction "
+                            "(v1.3 section 2.3)",
+                    "simulated_time": self.clock.iso(),
+                    "wall_clock_recording_metadata":
+                        datetime.now(timezone.utc).isoformat(),
+                    "payload": payload,
+                })
+            checks.append(f"payload snapshot {rel}")
+        obs.detail = ("PIPELINE-STATUS (v1.3 section 2.3): "
+                      + "; ".join(checks))
+        ev.append_action_log(
+            f"- {step.step_id} op{obs.op_index}: {obs.detail}\n")
 
     # -- checks ---------------------------------------------------------
 

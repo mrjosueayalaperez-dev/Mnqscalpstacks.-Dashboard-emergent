@@ -1391,6 +1391,31 @@ async def signals_tradingview(request: Request):
     except HTTPException as e:
         await _log_signal_event(False, e.status_code, "Bad or missing secret" if e.status_code == 401 else e.detail, action, source)
         raise
+    # Phase 2 pipeline ingest (Nov 28, 2026; env-flagged, default OFF —
+    # with the flag off, or when the payload carries no canonical
+    # `pipeline` event, this route behaves exactly as before). A
+    # canonical alert template carries the pipeline event verbatim
+    # under `pipeline`; when the flag is on, that event is the handler:
+    # it flows through the SignalPipeline (receipt stamped by the
+    # server clock — never the payload) and, if recorded, into the
+    # paper bridge's Analyst-gated execute path, whose own gates
+    # (qualification, kill switch, automation-paused default) govern
+    # everything downstream.
+    if _pipeline_ingest.ingest_enabled():
+        try:
+            _payload = json.loads(raw)
+        except ValueError:
+            _payload = None
+        if isinstance(_payload, dict) and isinstance(
+                _payload.get("pipeline"), dict):
+            _ing = await _asyncio.to_thread(
+                _pipeline_ingest.ingest_pipeline_event,
+                _payload["pipeline"], _paper_bridge_api.get_bridge())
+            await _log_signal_event(
+                _ing.get("status") not in ("INVALID",),
+                200, f"pipeline ingest: {_ing.get('status')}",
+                str(_payload["pipeline"].get("event_kind", "")), source)
+            return {"ok": True, "route": "pipeline", "ingest": _ing}
     try:
         alert_time = json.loads(raw).get("time") or None
     except (ValueError, AttributeError):
@@ -3331,6 +3356,10 @@ api_router.include_router(pnl_journal.build_pnl_journal_router(db, auth_module.g
 # this router here creates no import cycle.
 import paper_bridge_api as _paper_bridge_api  # noqa: E402
 api_router.include_router(_paper_bridge_api.build_paper_bridge_router())
+# Phase 2 pipeline ingest (Nov 28, 2026): the env-flagged wire from the
+# TradingView webhook route to the SignalPipeline -> Analyst -> bridge
+# chain. Default OFF; see pipeline_ingest.py for the contract.
+import pipeline_ingest as _pipeline_ingest  # noqa: E402
 @api_router.post("/signals/daily-recap", tags=["admin"])
 async def trigger_daily_recap(request: Request) -> Dict[str, Any]:
     actor = await auth_module.get_current_user(request, db)
