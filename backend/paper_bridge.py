@@ -185,6 +185,36 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   test authorization, operational approval, and simulated execution
   remain three distinct, auditable facts. The flag is never
   persisted and never transfers between bridge instances.
+- OPERATIONAL-APPROVAL MECHANISM (Dec 2, 2026 — candidate on
+  ``phase2/approval-mechanism-2026-12-02``, for founder review;
+  NOT deployed): the §2/Q2 finding above — no legitimate mechanism
+  could set the operator state's ``risk_approval_status`` — is
+  superseded by this candidate. ``server.py`` gains two operator
+  actions (``POST /operator/risk-approval/approve`` and
+  ``POST /operator/risk-approval/revoke``) on the existing operator
+  surface, authenticated by the same operator write key as every
+  other operator control (``X-API-Key`` vs ``RETOOL_API_KEY``,
+  constant-time compare, fail-closed) — the key check runs
+  in-handler so rejected attempts are journaled before the HTTP
+  error is raised. A grant writes ``risk_approval_status =
+  "APPROVED"`` plus a ``risk_approval`` record (actor, approved_at,
+  expires_at, scope, basis) into the operator state via
+  :func:`grant_risk_approval`; the scope is fixed by the mechanism
+  (PAPER · Strategy B · founder-approved Nov 21, 2026 paper profile
+  · single session) and the expiry is capped at the session's
+  16:00 ET end. Step 4c validates the record through
+  :func:`evaluate_risk_approval` whenever one is present — an
+  expired or out-of-scope approval rejects with
+  ``RISK_NOT_APPROVED`` and an ``APPROVAL_EXPIRED`` /
+  ``APPROVAL_SCOPE_MISMATCH`` check code, and an expired approval
+  is transitioned back to UNAPPROVED at the gate with a journaled
+  ``RISK_APPROVAL_EXPIRED`` entry. A bare ``APPROVED`` field with
+  no record keeps the §2A semantics (the field alone was the gate's
+  original contract, pinned by the §2A tests); the mechanism never
+  grants without a record. The record's ``actor`` is an
+  operator-supplied audit attestation: the write key authenticates
+  the key-holder, not a named person, and no stronger identity
+  claim is made anywhere in this mechanism.
 - Idempotency: a ``signal_id`` can produce at most one execution. A
   repeat of an EXECUTED signal returns the existing execution record and
   is journaled as a duplicate — never a second position. A repeat of a
@@ -464,6 +494,162 @@ STATE_DEPENDENT_REASONS = frozenset({
 })
 
 
+# ---------------------------------------------------------------------------
+# Operational risk approval — the mechanism (closes the §2/Q2 gap;
+# candidate on phase2/approval-mechanism-2026-12-02, Dec 2, 2026)
+# ---------------------------------------------------------------------------
+
+#: The one scope an operational risk approval can carry. It is fixed
+#: by the mechanism — a caller can never widen it; a stored approval
+#: whose scope differs in any field is out of scope, and the step-4c
+#: gate rejects it (check code APPROVAL_SCOPE_MISMATCH).
+RISK_APPROVAL_SCOPE: Dict[str, Any] = {
+    "environment": "PAPER",
+    "strategy": "STRATEGY_B",
+    "strategy_version": sc.STRATEGY_B_VERSION,
+    "profile": "STRATEGY_B_PAPER",
+    "profile_basis": "founder-approved Nov 21, 2026",
+    "sessions": "SINGLE",
+}
+
+#: Step-4c approval check codes, journaled on the risk decision as
+#: ``risk_approval_check``.
+APPROVAL_CHECK_OK = "APPROVED"
+APPROVAL_CHECK_FIELD_ONLY = "APPROVED_FIELD_ONLY"
+APPROVAL_CHECK_NOT_APPROVED = "NOT_APPROVED"
+APPROVAL_CHECK_RECORD_INVALID = "APPROVAL_RECORD_INVALID"
+APPROVAL_CHECK_SCOPE_MISMATCH = "APPROVAL_SCOPE_MISMATCH"
+APPROVAL_CHECK_EXPIRED = "APPROVAL_EXPIRED"
+
+
+def _approval_instant(value: Any) -> Optional[datetime]:
+    """Parse an ISO timestamp into an aware UTC datetime (naive
+    values are read as UTC); None when unparseable."""
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def risk_approval_session_end(now: datetime) -> datetime:
+    """The latest expiry the mechanism grants: 16:00 ET on ``now``'s
+    ET session date (the frozen profile's time-exit boundary)."""
+    now_utc = _approval_instant(now)
+    if now_utc is None:
+        raise ValueError("now must be a datetime or ISO timestamp")
+    et = now_utc.astimezone(ET_ZONE)
+    return datetime.combine(et.date(), dt_time(16, 0), tzinfo=ET_ZONE)
+
+
+def evaluate_risk_approval(state: Dict[str, Any], now: datetime) -> tuple:
+    """Validate the operator state's operational risk approval.
+
+    Returns ``(approved, check_code, record)``. The §2A contract is
+    preserved: a bare ``risk_approval_status == "APPROVED"`` field
+    with NO record is approved on the field alone
+    (``APPROVED_FIELD_ONLY``) — the mechanism never produces that
+    shape; it always writes a record, and whenever a record IS
+    present it is fully validated: actor and basis recorded,
+    ``approved_at`` parseable, scope exactly
+    :data:`RISK_APPROVAL_SCOPE`, and not expired at ``now``.
+    """
+    if state.get("risk_approval_status") != sc.RISK_APPROVED:
+        return False, APPROVAL_CHECK_NOT_APPROVED, None
+    record = state.get("risk_approval")
+    if record is None:
+        return True, APPROVAL_CHECK_FIELD_ONLY, None
+    if not isinstance(record, dict) \
+            or not str(record.get("actor") or "").strip() \
+            or not str(record.get("basis") or "").strip() \
+            or _approval_instant(record.get("approved_at")) is None:
+        return False, APPROVAL_CHECK_RECORD_INVALID, record
+    if record.get("scope") != RISK_APPROVAL_SCOPE:
+        return False, APPROVAL_CHECK_SCOPE_MISMATCH, record
+    expires = _approval_instant(record.get("expires_at"))
+    now_utc = _approval_instant(now)
+    if expires is None or now_utc is None:
+        return False, APPROVAL_CHECK_RECORD_INVALID, record
+    if now_utc >= expires:
+        return False, APPROVAL_CHECK_EXPIRED, record
+    return True, APPROVAL_CHECK_OK, record
+
+
+def grant_risk_approval(state: Dict[str, Any], *, actor: str,
+                        basis: str, now: datetime,
+                        expires_at: Any = None) -> Dict[str, Any]:
+    """Write an operational risk approval into the operator state.
+
+    The mechanism's only writer of ``risk_approval_status =
+    "APPROVED"``. Validates the operator-supplied fields BEFORE
+    mutating anything, fixes the scope to
+    :data:`RISK_APPROVAL_SCOPE`, and caps the expiry at the
+    session's 16:00 ET end. Returns the stored record. Raises
+    ValueError on any invalid input (callers journal the rejected
+    attempt; the state is left untouched).
+    """
+    if isinstance(actor, (dict, list)) or isinstance(basis, (dict, list)):
+        raise ValueError("actor and basis must be strings")
+    actor = str(actor or "").strip()
+    basis = str(basis or "").strip()
+    if not actor:
+        raise ValueError("actor is required")
+    if len(actor) > 128:
+        raise ValueError("actor is too long (max 128 chars)")
+    if not basis:
+        raise ValueError("basis is required (the authorization reference)")
+    if len(basis) > 512:
+        raise ValueError("basis is too long (max 512 chars)")
+    now_utc = _approval_instant(now)
+    if now_utc is None:
+        raise ValueError("now must be a datetime or ISO timestamp")
+    session_end = risk_approval_session_end(now_utc)
+    expiry = session_end
+    if expires_at is not None:
+        requested = _approval_instant(expires_at)
+        if requested is None:
+            raise ValueError("expires_at is not a valid ISO timestamp")
+        expiry = min(requested, session_end)
+    if expiry <= now_utc:
+        raise ValueError(
+            "approval would already be expired at grant time"
+            " (expiry is capped at the session's 16:00 ET end)")
+    record = {
+        "actor": actor,
+        "approved_at": now_utc.isoformat(),
+        "expires_at": expiry.astimezone(timezone.utc).isoformat(),
+        "scope": copy.deepcopy(RISK_APPROVAL_SCOPE),
+        "basis": basis,
+    }
+    state["risk_approval_status"] = sc.RISK_APPROVED
+    state["risk_approval"] = record
+    return record
+
+
+def revoke_risk_approval(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Return the operator state to UNAPPROVED; returns the approval
+    record that was in force (or None) so the caller can journal the
+    full transition."""
+    prior = state.get("risk_approval")
+    state["risk_approval_status"] = sc.RISK_UNAPPROVED
+    state["risk_approval"] = None
+    return prior if isinstance(prior, dict) else None
+
+
+def expire_risk_approval(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The gate's lazy expiry transition: the same state change as a
+    revoke; the gate journals it as an expiry, with the expired
+    record this returns."""
+    return revoke_risk_approval(state)
+
+
 def default_bridge_db_path() -> str:
     env = os.environ.get("PAPER_BRIDGE_DB")
     if env:
@@ -542,6 +728,8 @@ _PRISTINE_OPERATOR_STATE: Dict[str, Any] = {
     "session_started_at": "2026-11-16T00:00:00+00:00",
     "automation_paused": True,   # Stage 2 default: OFF until founder enables
     "kill_switch": False,
+    "risk_approval_status": "UNAPPROVED",   # §2A gate input (mechanism below)
+    "risk_approval": None,                  # approval record while APPROVED
     "last_order_at": 0.0,
     "journal_failures": 0,
     "persistence_ok": True,
@@ -1329,8 +1517,33 @@ class PaperBridge:
         #     production-constructed bridge rejects here even after an
         #     operator resume. The rejection is state-dependent: a
         #     re-presented record re-evaluates if the state changes.
-        operational_approval = \
-            state.get("risk_approval_status") == sc.RISK_APPROVED
+        #     Mechanism candidate (Dec 2, 2026): the approval is now
+        #     validated through evaluate_risk_approval — whenever an
+        #     approval RECORD is present it must be in scope and
+        #     unexpired; an expired approval is transitioned back to
+        #     UNAPPROVED here (lazy expiry) and the transition is
+        #     journaled. A bare APPROVED field with no record keeps
+        #     the §2A field-only semantics.
+        approval_ok, approval_check, _approval_record = \
+            evaluate_risk_approval(state, self._now_et())
+        if approval_check == APPROVAL_CHECK_EXPIRED:
+            expired = expire_risk_approval(state)
+            if expired is not None:
+                self._journal("RISK_APPROVAL_EXPIRED", {
+                    "ts": _now_iso(),
+                    "action": "RISK_APPROVAL_EXPIRED",
+                    "actor": expired.get("actor"),
+                    "approved_at": expired.get("approved_at"),
+                    "expires_at": expired.get("expires_at"),
+                    "scope": expired.get("scope"),
+                    "basis": expired.get("basis"),
+                    "detail": "operational risk approval expired;"
+                              " operator state returned to"
+                              " UNAPPROVED at the step-4c gate"
+                              " (lazy expiry transition)",
+                })
+        operational_approval = approval_ok
+        risk["risk_approval_check"] = approval_check
         if not operational_approval \
                 and not self._test_execution_authorization:
             risk["execution_authorization_basis"] = None
@@ -1340,7 +1553,8 @@ class PaperBridge:
                 record, review, risk, R_RISK_NOT_APPROVED,
                 detail=("operational risk approval is not APPROVED"
                         " (risk_approval_status="
-                        f"{risk['risk_approval_consulted']}); no"
+                        f"{risk['risk_approval_consulted']}; approval"
+                        f" check: {approval_check}); no"
                         " simulated execution may proceed on a"
                         " qualified record alone — qualification is"
                         " the Strategy B parameter approval, not an"
@@ -2393,6 +2607,15 @@ class PaperBridge:
         journal_count = self._db.execute(
             "SELECT COUNT(*) AS n FROM bridge_journal").fetchone()["n"]
 
+        # Mechanism candidate (Dec 2, 2026): the displayed
+        # authorization basis reflects the VALIDATED approval (the
+        # same evaluate_risk_approval the step-4c gate uses), so an
+        # expired or out-of-scope approval never displays as an
+        # operational basis. operational_risk_approval below remains
+        # the raw operator-state value, labeled as such.
+        _approval_ok, _approval_check, _approval_rec = \
+            evaluate_risk_approval(state, self._now_et())
+
         return {
             "surface": "paper_bridge_status",
             "environment": "PAPER",
@@ -2462,15 +2685,17 @@ class PaperBridge:
                 "risk_approval_status": sc.RISK_UNAPPROVED,
                 # §2A candidate correction: the execution gate's actual
                 # inputs, stated plainly. operational_risk_approval is
-                # the operator state's value (UNAPPROVED while unset —
-                # no production mechanism sets it).
+                # the operator state's raw value (UNAPPROVED while
+                # unset); risk_approval_check is the mechanism's
+                # validated verdict on it (Dec 2, 2026 candidate).
                 "operational_risk_approval":
                     state.get("risk_approval_status")
                     or sc.RISK_UNAPPROVED,
+                "risk_approval_check": _approval_check,
+                "risk_approval": _approval_rec,
                 "execution_authorization_basis":
                     "OPERATIONAL_RISK_APPROVAL"
-                    if state.get("risk_approval_status")
-                    == sc.RISK_APPROVED
+                    if _approval_ok
                     else "TEST_SCOPED"
                     if self._test_execution_authorization
                     else None,
