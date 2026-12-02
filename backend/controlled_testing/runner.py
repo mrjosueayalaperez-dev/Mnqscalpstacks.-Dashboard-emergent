@@ -590,7 +590,10 @@ class SessionRunner:
         bridge = self.pb.PaperBridge(
             db_path=str(seg_dir / "bridge.db"),
             signal_store_path=str(seg_dir / "signals.db"),
-            now_fn=self.clock.now_fn)
+            now_fn=self.clock.now_fn,
+            # Controlled testing is test-scoped by protocol: explicit
+            # §2A test authorization, bound to the segment's temp DBs.
+            test_execution_authorization=True)
         return bridge
 
     def _run_segment(self, ev, spec, pack, seg_idx, session_dir,
@@ -908,7 +911,8 @@ class SessionRunner:
         st["bridge"] = self.pb.PaperBridge(
             db_path=st["db_path"],
             signal_store_path=str(st["dir"] / "signals.db"),
-            now_fn=self.clock.now_fn)
+            now_fn=self.clock.now_fn,
+            test_execution_authorization=True)
         # A constructed bridge always comes back paused — the
         # bridge's deliberate fail-closed design (the flag is
         # persisted nowhere, so it is restored in neither

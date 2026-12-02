@@ -115,7 +115,10 @@ class Harness:
         self.store = sp.SignalStore(str(tmp_path / "signals.db"))
         self.bridge = pb.PaperBridge(
             db_path=str(tmp_path / "bridge.db"),
-            signal_store_path=str(tmp_path / "signals.db"))
+            signal_store_path=str(tmp_path / "signals.db"),
+            # §2A: test-scoped execution authorization (temp state only;
+            # NOT an operational risk approval — see paper_bridge).
+            test_execution_authorization=True)
 
     def pipeline_at(self, dt):
         return sp.SignalPipeline(self.store, now_fn=lambda: dt)

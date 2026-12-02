@@ -91,6 +91,7 @@ def _restart(h, **bridge_kw):
     db_path = h.bridge.db_path
     store_path = str(h.dir / "signals.db")
     h.bridge.close()
+    bridge_kw.setdefault("test_execution_authorization", True)
     h.bridge = pb.PaperBridge(db_path=db_path,
                               signal_store_path=store_path,
                               **bridge_kw)
@@ -406,7 +407,8 @@ def _crash_restart(h, patch_attr, patch_fn):
     assert h.bridge.server._operator_state["position"]["side"] == "LONG"
     assert h.bridge.open_execution() is None
     b2 = pb.PaperBridge(db_path=h.bridge.db_path,
-                        signal_store_path=str(h.dir / "signals.db"))
+                        signal_store_path=str(h.dir / "signals.db"),
+                        test_execution_authorization=True)
     h.bridge2 = b2
     return rec, b2
 

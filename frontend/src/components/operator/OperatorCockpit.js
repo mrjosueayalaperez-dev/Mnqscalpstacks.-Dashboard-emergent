@@ -10,6 +10,8 @@ import RiskPanel from "./RiskPanel";
 import SignalPanel from "./SignalPanel";
 import JournalPanel from "./JournalPanel";
 import PaperBridgePanel from "./PaperBridgePanel";
+import AnalystPanel from "@/components/analyst/AnalystPanel";
+import useAnalystPanelProps from "@/components/analyst/useAnalystPanelProps";
 import MasterControls from "./MasterControls";
 import MarketContext from "./MarketContext";
 import KeyLevels from "./KeyLevels";
@@ -38,6 +40,7 @@ const TOASTER_OPTIONS = {
 };
 
 export default function OperatorCockpit() {
+  const analystProps = useAnalystPanelProps();
   const [state, setState] = useState(null);
   const [journal, setJournal] = useState([]);
   const { tick: mnq, connected: wsConnected } = useMnqLive();
@@ -280,6 +283,20 @@ export default function OperatorCockpit() {
             /api/paper-bridge/status payload. */}
         <div className="col-span-12">
           <PaperBridgePanel />
+        </div>
+
+        {/* ANALYST INTELLIGENCE — display-only. Renders the Analyst
+            service's assessment beside the bridge state it refers to.
+            Until an Analyst endpoint is reviewed and wired, the hook
+            supplies analysis=null and the panel shows its unavailable
+            state for intelligence; its risk-gate and paper-bridge
+            sections render the live status payload. No order controls
+            exist in this surface. */}
+        <div className="col-span-12">
+          <AnalystPanel
+            analysis={analystProps.analysis}
+            bridgeStatus={analystProps.bridgeStatus}
+          />
         </div>
 
         <div className="col-span-12 mt-1">
