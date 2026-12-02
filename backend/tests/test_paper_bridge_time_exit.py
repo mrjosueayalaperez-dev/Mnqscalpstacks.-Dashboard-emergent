@@ -66,6 +66,7 @@ def _restart(h, **bridge_kw):
     db_path = h.bridge.db_path
     store_path = str(h.dir / "signals.db")
     h.bridge.close()
+    bridge_kw.setdefault("test_execution_authorization", True)
     h.bridge = pb.PaperBridge(db_path=db_path,
                               signal_store_path=store_path,
                               **bridge_kw)

@@ -123,7 +123,8 @@ class Harness:
         self.store = sp.SignalStore(str(tmp_path / "signals.db"))
         self.bridge = pb.PaperBridge(
             db_path=str(tmp_path / "bridge.db"),
-            signal_store_path=str(tmp_path / "signals.db"))
+            signal_store_path=str(tmp_path / "signals.db"),
+            test_execution_authorization=True)
 
     def pipeline_at(self, dt):
         return sp.SignalPipeline(self.store, now_fn=lambda: dt)
@@ -497,7 +498,8 @@ def engine_state_guard(tmp_path):
     restore close() performs, applied at the test boundary."""
     probe = pb.PaperBridge(
         db_path=str(tmp_path / "probe.db"),
-        signal_store_path=str(tmp_path / "probe-signals.db"))
+        signal_store_path=str(tmp_path / "probe-signals.db"),
+        test_execution_authorization=True)
     srv = probe.server
     saved = copy.deepcopy(srv._operator_state)
     probe.close()

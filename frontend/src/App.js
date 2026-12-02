@@ -3,6 +3,7 @@ import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import LandingPage from "@/components/LandingPage";
 import PerformancePage from "@/components/PerformancePage";
+import AnalystLocalTestPage from "@/components/analyst/AnalystLocalTestPage";
 import AdminPanel from "@/components/AdminPanel";
 import OperatorCockpit from "@/components/operator/OperatorCockpit";
 import Dashboard from "@/pages/Dashboard";
@@ -46,6 +47,7 @@ function AppRoutes() {
       <Route path="/community-lab" element={<CommunityLab />} />
       <Route path="/auth" element={<AuthPage />} />
       <Route path="/performance" element={<PerformancePage />} />
+      <Route path="/analyst-local-test" element={<AnalystLocalTestPage />} />
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
       <Route path="/operator" element={<ProtectedRoute adminOnly><OperatorCockpit /></ProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute adminOnly><AdminPanel /></ProtectedRoute>} />

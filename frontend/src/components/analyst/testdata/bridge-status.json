@@ -1,0 +1,264 @@
+{
+ "surface": "paper_bridge_status",
+ "environment": "PAPER",
+ "data_label": "PAPER",
+ "pipeline": {
+  "records_journaled": 48,
+  "rejections_journaled": 0,
+  "latest_signal_id": null,
+  "latest_qualified_signal_id": {
+   "STRATEGY_A": null,
+   "STRATEGY_B": null
+  }
+ },
+ "paper": {
+  "position": {
+   "side": null,
+   "qty": 0,
+   "avg_entry": 0.0,
+   "unrealized_pnl": 0.0,
+   "sl_price": null,
+   "tp_price": null
+  },
+  "executions": [
+   {
+    "signal_id": "2a6257fa2ef14dd4b3c715f2b7c91b98",
+    "strategy_id": "STRATEGY_B",
+    "status": "REJECTED",
+    "reason": "NOT_QUALIFIED",
+    "order": {
+     "id": "3d0c8cb4-d3c8-4084-923f-eb133df3ac45",
+     "ts": "2026-12-02T08:45:02.975567+00:00",
+     "action": "REJECTED",
+     "symbol": "MNQ",
+     "qty": null,
+     "order_type": null,
+     "limit_price": null,
+     "fill_price": null,
+     "fill_price_source": null,
+     "sl_ticks": null,
+     "tp_ticks": null,
+     "preset": null,
+     "sl_price": null,
+     "tp_price": null,
+     "resulting_position": {
+      "side": null,
+      "qty": 0,
+      "avg_entry": 0.0,
+      "unrealized_pnl": 0.0,
+      "sl_price": null,
+      "tp_price": null
+     },
+     "daily_pnl": 0.0,
+     "phase": "SIM_LOG_ONLY",
+     "origin": "PAPER_BRIDGE",
+     "source_alert": {
+      "signal_id": "2a6257fa2ef14dd4b3c715f2b7c91b98",
+      "strategy_id": "STRATEGY_B"
+     },
+     "bridge": {
+      "signal_id": "2a6257fa2ef14dd4b3c715f2b7c91b98",
+      "strategy_id": "STRATEGY_B",
+      "strategy_version": "MQU-SB-001 v1.0",
+      "analyst_disposition": null,
+      "explanation_source": "DETERMINISTIC_FALLBACK \u2014 PROVIDER_NOT_CONNECTED",
+      "risk_decision": {
+       "outcome": "NOT_EVALUATED",
+       "reason": "NOT_QUALIFIED",
+       "detail": "qualification_status='pending_parameters_or_confirmation', classification='NO_TRADE'; this bridge only executes records qualified under their own strategy's logic (expected 'qualified' for 'STRATEGY_B')",
+       "risk_approval_status": "UNAPPROVED"
+      },
+      "risk_approval_status": "UNAPPROVED",
+      "paper_profile": {
+       "profile": "STRATEGY_B_PAPER",
+       "qty": 1,
+       "risk_cap_dollars": 200.0,
+       "tick_value_dollars": 0.5,
+       "est_fees_round_trip_dollars": 4.0,
+       "est_slippage_ticks": 2,
+       "est_slippage_dollars": 1.0,
+       "target_rule": "opposite 15-minute range boundary, taken from the record's own range fields",
+       "stop_rule": "the record's structural stop, used exactly as recorded; never widened to fit the cap",
+       "over_cap_rule": "reject and journal (RISK_CAP_EXCEEDED)",
+       "time_exit": "16:00 ET on the position's session date \u2014 scheduled exit (Amendment A1 Mechanism 1); restart recovery labels an unrecoverable deadline exit LATE_EXIT_EXCEPTION (Mechanism 2)"
+      },
+      "reason": "NOT_QUALIFIED"
+     }
+    },
+    "exit": null
+   },
+   {
+    "signal_id": "d2b486c7b6654c0b93a02ebdb402da2a",
+    "strategy_id": "STRATEGY_B",
+    "status": "REJECTED",
+    "reason": "NOT_QUALIFIED",
+    "order": {
+     "id": "f72e4429-96bc-47d6-a9bb-bbb69f1d269d",
+     "ts": "2026-12-02T08:46:03.105469+00:00",
+     "action": "REJECTED",
+     "symbol": "MNQ",
+     "qty": null,
+     "order_type": null,
+     "limit_price": null,
+     "fill_price": null,
+     "fill_price_source": null,
+     "sl_ticks": null,
+     "tp_ticks": null,
+     "preset": null,
+     "sl_price": null,
+     "tp_price": null,
+     "resulting_position": {
+      "side": null,
+      "qty": 0,
+      "avg_entry": 0.0,
+      "unrealized_pnl": 0.0,
+      "sl_price": null,
+      "tp_price": null
+     },
+     "daily_pnl": 0.0,
+     "phase": "SIM_LOG_ONLY",
+     "origin": "PAPER_BRIDGE",
+     "source_alert": {
+      "signal_id": "d2b486c7b6654c0b93a02ebdb402da2a",
+      "strategy_id": "STRATEGY_B"
+     },
+     "bridge": {
+      "signal_id": "d2b486c7b6654c0b93a02ebdb402da2a",
+      "strategy_id": "STRATEGY_B",
+      "strategy_version": "MQU-SB-001 v1.0",
+      "analyst_disposition": null,
+      "explanation_source": "DETERMINISTIC_FALLBACK \u2014 PROVIDER_NOT_CONNECTED",
+      "risk_decision": {
+       "outcome": "NOT_EVALUATED",
+       "reason": "NOT_QUALIFIED",
+       "detail": "qualification_status='pending_parameters_or_confirmation', classification='NO_TRADE'; this bridge only executes records qualified under their own strategy's logic (expected 'qualified' for 'STRATEGY_B')",
+       "risk_approval_status": "UNAPPROVED"
+      },
+      "risk_approval_status": "UNAPPROVED",
+      "paper_profile": {
+       "profile": "STRATEGY_B_PAPER",
+       "qty": 1,
+       "risk_cap_dollars": 200.0,
+       "tick_value_dollars": 0.5,
+       "est_fees_round_trip_dollars": 4.0,
+       "est_slippage_ticks": 2,
+       "est_slippage_dollars": 1.0,
+       "target_rule": "opposite 15-minute range boundary, taken from the record's own range fields",
+       "stop_rule": "the record's structural stop, used exactly as recorded; never widened to fit the cap",
+       "over_cap_rule": "reject and journal (RISK_CAP_EXCEEDED)",
+       "time_exit": "16:00 ET on the position's session date \u2014 scheduled exit (Amendment A1 Mechanism 1); restart recovery labels an unrecoverable deadline exit LATE_EXIT_EXCEPTION (Mechanism 2)"
+      },
+      "reason": "NOT_QUALIFIED"
+     }
+    },
+    "exit": null
+   },
+   {
+    "signal_id": "87ca996391544bdbb0afcf8ab30a6071",
+    "strategy_id": "STRATEGY_B",
+    "status": "REJECTED",
+    "reason": "NOT_QUALIFIED",
+    "order": {
+     "id": "0d638136-23dc-4138-ac30-82f3d00c763c",
+     "ts": "2026-12-02T08:47:01.781672+00:00",
+     "action": "REJECTED",
+     "symbol": "MNQ",
+     "qty": null,
+     "order_type": null,
+     "limit_price": null,
+     "fill_price": null,
+     "fill_price_source": null,
+     "sl_ticks": null,
+     "tp_ticks": null,
+     "preset": null,
+     "sl_price": null,
+     "tp_price": null,
+     "resulting_position": {
+      "side": null,
+      "qty": 0,
+      "avg_entry": 0.0,
+      "unrealized_pnl": 0.0,
+      "sl_price": null,
+      "tp_price": null
+     },
+     "daily_pnl": 0.0,
+     "phase": "SIM_LOG_ONLY",
+     "origin": "PAPER_BRIDGE",
+     "source_alert": {
+      "signal_id": "87ca996391544bdbb0afcf8ab30a6071",
+      "strategy_id": "STRATEGY_B"
+     },
+     "bridge": {
+      "signal_id": "87ca996391544bdbb0afcf8ab30a6071",
+      "strategy_id": "STRATEGY_B",
+      "strategy_version": "MQU-SB-001 v1.0",
+      "analyst_disposition": null,
+      "explanation_source": "DETERMINISTIC_FALLBACK \u2014 PROVIDER_NOT_CONNECTED",
+      "risk_decision": {
+       "outcome": "NOT_EVALUATED",
+       "reason": "NOT_QUALIFIED",
+       "detail": "qualification_status='pending_parameters_or_confirmation', classification='NO_TRADE'; this bridge only executes records qualified under their own strategy's logic (expected 'qualified' for 'STRATEGY_B')",
+       "risk_approval_status": "UNAPPROVED"
+      },
+      "risk_approval_status": "UNAPPROVED",
+      "paper_profile": {
+       "profile": "STRATEGY_B_PAPER",
+       "qty": 1,
+       "risk_cap_dollars": 200.0,
+       "tick_value_dollars": 0.5,
+       "est_fees_round_trip_dollars": 4.0,
+       "est_slippage_ticks": 2,
+       "est_slippage_dollars": 1.0,
+       "target_rule": "opposite 15-minute range boundary, taken from the record's own range fields",
+       "stop_rule": "the record's structural stop, used exactly as recorded; never widened to fit the cap",
+       "over_cap_rule": "reject and journal (RISK_CAP_EXCEEDED)",
+       "time_exit": "16:00 ET on the position's session date \u2014 scheduled exit (Amendment A1 Mechanism 1); restart recovery labels an unrecoverable deadline exit LATE_EXIT_EXCEPTION (Mechanism 2)"
+      },
+      "reason": "NOT_QUALIFIED"
+     }
+    },
+    "exit": null
+   }
+  ],
+  "fills_source": "SIMULATED",
+  "journal_entries": 48
+ },
+ "risk": {
+  "automation_paused": true,
+  "kill_switch": false,
+  "automated_entries": "NOT BLOCKED",
+  "recovery_block": null,
+  "consistency_block": null,
+  "daily_pnl": 0.0,
+  "daily_trades": 0,
+  "max_daily_loss": -100.0,
+  "max_daily_trades": 20,
+  "paper_profile": {
+   "qty": 1,
+   "target_r": 1.0
+  },
+  "strategy_b_paper_profile": {
+   "profile": "STRATEGY_B_PAPER",
+   "qty": 1,
+   "risk_cap_dollars": 200.0,
+   "tick_value_dollars": 0.5,
+   "est_fees_round_trip_dollars": 4.0,
+   "est_slippage_ticks": 2,
+   "est_slippage_dollars": 1.0,
+   "target_rule": "opposite 15-minute range boundary, taken from the record's own range fields",
+   "stop_rule": "the record's structural stop, used exactly as recorded; never widened to fit the cap",
+   "over_cap_rule": "reject and journal (RISK_CAP_EXCEEDED)",
+   "time_exit": "16:00 ET on the position's session date \u2014 scheduled exit (Amendment A1 Mechanism 1); restart recovery labels an unrecoverable deadline exit LATE_EXIT_EXCEPTION (Mechanism 2)"
+  },
+  "strategy_a_automation": "ATTENDED_ONLY \u2014 Strategy A records are reviewed and journaled as held, never auto-executed (founder decision, Nov 21, 2026)",
+  "max_order_qty": 10,
+  "max_bracket_ticks": 400,
+  "risk_approval_status": "UNAPPROVED"
+ },
+ "analyst": {
+  "consumer": "app/analyst_signals (Command tree)",
+  "provider_status": "NOT_CONNECTED",
+  "explanation_source": "DETERMINISTIC_FALLBACK \u2014 PROVIDER_NOT_CONNECTED",
+  "reviews_recorded": 0
+ }
+}

@@ -49,7 +49,8 @@ def _load_acceptance():
 def _bridge(tmp_path):
     return pb.PaperBridge(
         db_path=str(tmp_path / "bridge.db"),
-        signal_store_path=str(tmp_path / "signals.db"))
+        signal_store_path=str(tmp_path / "signals.db"),
+        test_execution_authorization=True)
 
 
 def test_on_price_zero_never_reaches_tape(tmp_path):

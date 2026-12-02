@@ -158,6 +158,33 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   decision, and journal entry this module produces. The paper profile
   parameters are test-scoped defaults pending the founder's dollar-risk
   decisions for Strategy A and Strategy B.
+- §2A CANDIDATE CORRECTION (Dec 2, 2026 — LOCAL analyst branch only,
+  for founder review; NOT production doctrine and NOT an operational
+  risk approval): before this correction, ``risk_approval_status``
+  was only ever *stamped* into journal entries — no gate in the
+  execution path consulted it, so a qualified Strategy B record
+  executed (simulated) whenever automation was resumed, while
+  UNAPPROVED (the Fix Loop #1 harness fill). The execution path now
+  consults the operator state's ``risk_approval_status`` — the same
+  operator-state field the Analyst risk gate
+  (``analyst_intelligence.risk_gate.evaluate``) reads — immediately
+  before simulated execution (chain step 4c). Absent an ``APPROVED``
+  value there, execution is blocked with the distinct journaled
+  reason ``RISK_NOT_APPROVED`` (state-dependent: re-presentation
+  after a state change re-evaluates). NO production mechanism sets
+  that field — no endpoint, operator control, persistence key, or
+  env flag writes it (verified §2/Q2) — so a production-constructed
+  bridge (``paper_bridge_api.get_bridge``, which never passes the
+  test authorization below) remains blocked at this gate even after
+  an operator resume. Test harnesses obtain simulated fills only
+  through the explicit constructor flag
+  ``test_execution_authorization=True``, bound to the test's own
+  temporary state/DB paths; every execution under it is journaled
+  with ``execution_authorization_basis = "TEST_SCOPED"`` alongside
+  the unchanged ``risk_approval_status = "UNAPPROVED"`` stamp, so
+  test authorization, operational approval, and simulated execution
+  remain three distinct, auditable facts. The flag is never
+  persisted and never transfers between bridge instances.
 - Idempotency: a ``signal_id`` can produce at most one execution. A
   repeat of an EXECUTED signal returns the existing execution record and
   is journaled as a duplicate — never a second position. A repeat of a
@@ -395,6 +422,15 @@ R_EXIT_INVALID = "EXIT_FRAMEWORK_INVALID"
 R_RISK_BOUND = "RISK_BOUND_EXCEEDED"
 R_RISK_CAP = "RISK_CAP_EXCEEDED"
 R_HELD_ATTENDED = "HELD_ATTENDED_ONLY"
+#: §2A candidate correction (Dec 2, 2026): the operational risk
+#: decision is not APPROVED — the operator state carries no
+#: ``risk_approval_status == "APPROVED"`` and this bridge holds no
+#: test-scoped execution authorization. Distinct from every other
+#: rejection reason; state-dependent (an approval-state change makes
+#: a re-presented record re-evaluate), so it is in
+#: STATE_DEPENDENT_REASONS below. Same spelling as the Analyst risk
+#: gate's block (``analyst_intelligence.risk_gate``).
+R_RISK_NOT_APPROVED = "RISK_NOT_APPROVED"
 R_ENGINE_BLOCKED = "ENGINE_BLOCKED"
 R_JOURNAL_FAILED = "JOURNAL_FAILED"
 #: Amendment A1 Mechanism 2: new automated entries are blocked while
@@ -424,7 +460,7 @@ EXIT_LATE_EXCEPTION = "LATE_EXIT_EXCEPTION"
 #: changes; every other rejection is final for that signal_id.
 STATE_DEPENDENT_REASONS = frozenset({
     R_AUTOMATION_PAUSED, R_KILL_SWITCH, R_POSITION_OPEN, R_ENGINE_BLOCKED,
-    R_RECOVERY_BLOCK, R_CONSISTENCY_BLOCK,
+    R_RECOVERY_BLOCK, R_CONSISTENCY_BLOCK, R_RISK_NOT_APPROVED,
 })
 
 
@@ -583,7 +619,22 @@ class PaperBridge:
         staleness_threshold_seconds: Optional[float] = None,
         recovery_window_seconds: Optional[float] = None,
         now_fn: Optional[Callable[[], datetime]] = None,
+        test_execution_authorization: bool = False,
     ):
+        # §2A candidate correction (Dec 2, 2026): explicit TEST-SCOPED
+        # execution authorization. Default False. When False, simulated
+        # execution requires the operator state's risk_approval_status
+        # to be APPROVED (chain step 4c) — a value no production
+        # mechanism sets, so a production-constructed bridge stays
+        # blocked while UNAPPROVED. When True (test harnesses only,
+        # bound to the test's temporary DB/state), the bridge may
+        # execute in simulation while UNAPPROVED, and every execution
+        # is journaled with execution_authorization_basis="TEST_SCOPED".
+        # This flag is NOT an operational risk approval, is never
+        # persisted, and the production singleton in paper_bridge_api
+        # never passes it.
+        self._test_execution_authorization = bool(
+            test_execution_authorization)
         # Gate 2A parameters (Amendment A1 §A1.5) — ADOPTED by
         # founder decision, Nov 25, 2026, at 900 s each (see the
         # GATE2A_* constants). The constructor defaults stay UNSET
@@ -907,6 +958,9 @@ class PaperBridge:
                 "explanation_source": PROVIDER_LABEL,
                 "risk_decision": risk_decision,
                 "risk_approval_status": sc.RISK_UNAPPROVED,
+                "execution_authorization_basis":
+                    (risk_decision or {}).get(
+                        "execution_authorization_basis"),
                 "paper_profile": self._paper_profile_block(record),
                 "reason": kw.get("reason"),
             },
@@ -1263,6 +1317,40 @@ class PaperBridge:
                         f" exceeds Stage 2 ceiling"
                         f" MAX_BRACKET_TICKS={self.server.MAX_BRACKET_TICKS}"))
 
+        # 4c) Operational risk-approval gate (§2A candidate correction,
+        #     Dec 2, 2026 — see the module docstring). Consulted
+        #     IMMEDIATELY BEFORE simulated execution, after every other
+        #     gate and the full risk validation above: the operator
+        #     state's risk_approval_status — the same field the Analyst
+        #     risk gate reads — must be APPROVED, or this bridge must
+        #     hold an explicit test-scoped authorization. The standing
+        #     state is UNAPPROVED (the field is absent from the
+        #     operator state; nothing in production writes it), so a
+        #     production-constructed bridge rejects here even after an
+        #     operator resume. The rejection is state-dependent: a
+        #     re-presented record re-evaluates if the state changes.
+        operational_approval = \
+            state.get("risk_approval_status") == sc.RISK_APPROVED
+        if not operational_approval \
+                and not self._test_execution_authorization:
+            risk["execution_authorization_basis"] = None
+            risk["risk_approval_consulted"] = \
+                state.get("risk_approval_status") or sc.RISK_UNAPPROVED
+            return self._reject(
+                record, review, risk, R_RISK_NOT_APPROVED,
+                detail=("operational risk approval is not APPROVED"
+                        " (risk_approval_status="
+                        f"{risk['risk_approval_consulted']}); no"
+                        " simulated execution may proceed on a"
+                        " qualified record alone — qualification is"
+                        " the Strategy B parameter approval, not an"
+                        " operational risk approval — and this bridge"
+                        " holds no test-scoped execution authorization"
+                        " (§2A candidate correction)"))
+        risk["execution_authorization_basis"] = \
+            "OPERATIONAL_RISK_APPROVAL" if operational_approval \
+            else "TEST_SCOPED"
+
         # 5) Simulated execution through the real Stage 2 engine. The
         # tape is set from the record's own price via the same feed seam
         # the TradingView PRICE action uses; the fill is therefore the
@@ -1308,6 +1396,12 @@ class PaperBridge:
             "explanation_source": PROVIDER_LABEL,
             "risk_decision": risk,
             "risk_approval_status": sc.RISK_UNAPPROVED,
+            # §2A: what authorized THIS simulated execution — a
+            # test-scoped authorization or an operational approval.
+            # Distinct from risk_approval_status above, which stays
+            # UNAPPROVED for a test-scoped fill by design.
+            "execution_authorization_basis":
+                risk.get("execution_authorization_basis"),
             "paper_profile": self._paper_profile_block(record),
             "reason": None,
         }
@@ -2366,6 +2460,20 @@ class PaperBridge:
                 "max_order_qty": srv.MAX_ORDER_QTY,
                 "max_bracket_ticks": srv.MAX_BRACKET_TICKS,
                 "risk_approval_status": sc.RISK_UNAPPROVED,
+                # §2A candidate correction: the execution gate's actual
+                # inputs, stated plainly. operational_risk_approval is
+                # the operator state's value (UNAPPROVED while unset —
+                # no production mechanism sets it).
+                "operational_risk_approval":
+                    state.get("risk_approval_status")
+                    or sc.RISK_UNAPPROVED,
+                "execution_authorization_basis":
+                    "OPERATIONAL_RISK_APPROVAL"
+                    if state.get("risk_approval_status")
+                    == sc.RISK_APPROVED
+                    else "TEST_SCOPED"
+                    if self._test_execution_authorization
+                    else None,
             },
             "connectivity": {
                 "provider": "NOT_CONNECTED",

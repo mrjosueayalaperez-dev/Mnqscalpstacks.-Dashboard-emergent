@@ -1,0 +1,133 @@
+{
+ "timestamp": 1700013570,
+ "instrument": "MNQ",
+ "data_quality": {
+  "status": "OK",
+  "detail": "candles well-formed",
+  "candle_count": 240,
+  "last_candle_time": 1700013540
+ },
+ "market_structure": {
+  "label": "RANGE",
+  "sequence": "EH/EL",
+  "confirmed": true,
+  "developing": {
+   "swing_high": null,
+   "swing_low": {
+    "time": 1700012700,
+    "price": 99.5,
+    "bar_index": 15,
+    "confirmed": false
+   }
+  }
+ },
+ "swing_highs": [
+  {
+   "time": 1700002800,
+   "price": 110.25,
+   "bar_index": 4,
+   "confirmed": true
+  },
+  {
+   "time": 1700006400,
+   "price": 110.25,
+   "bar_index": 8,
+   "confirmed": true
+  }
+ ],
+ "swing_lows": [
+  {
+   "time": 1700001000,
+   "price": 99.75,
+   "bar_index": 2,
+   "confirmed": true
+  },
+  {
+   "time": 1700004600,
+   "price": 99.75,
+   "bar_index": 6,
+   "confirmed": true
+  }
+ ],
+ "range": {
+  "high": 110.25,
+  "low": 99.75,
+  "touches_high": 2,
+  "touches_low": 5,
+  "evidence": {
+   "pivot_n": 2,
+   "min_touches_per_side": 2,
+   "touch_tolerance_points": 1.0,
+   "swing_high": {
+    "time": 1700006400,
+    "price": 110.25,
+    "bar_index": 8,
+    "confirmed": true
+   },
+   "swing_low": {
+    "time": 1700004600,
+    "price": 99.75,
+    "bar_index": 6,
+    "confirmed": true
+   },
+   "high_touch_bar_times": [
+    1700006400,
+    1700007300
+   ],
+   "low_touch_bar_times": [
+    1700004600,
+    1700005500,
+    1700010000,
+    1700011800,
+    1700012700
+   ],
+   "established_at_bar_time": 1700007300,
+   "break": null,
+   "failed_breakout": false,
+   "reason": "ESTABLISHED_NO_BREAK"
+  },
+  "state": "ACTIVE"
+ },
+ "vwap_context": {
+  "vwap": 103.8685,
+  "position": "INSIDE",
+  "distance_points": 0.1315,
+  "alignment": "NEUTRAL"
+ },
+ "tf_assessments": {
+  "15m": {
+   "bias": "NEUTRAL",
+   "structure": "EH/EL",
+   "note": "16 bars, 2 confirmed swing highs, 2 confirmed swing lows; bias from the last confirmed pivot comparisons."
+  },
+  "5m": {
+   "bias": "UNDEFINED",
+   "structure": "NO_CONFIRMED_PIVOTS",
+   "note": "48 bars, 0 confirmed swing highs, 0 confirmed swing lows; bias from the last confirmed pivot comparisons."
+  },
+  "1m": {
+   "bias": "BEARISH",
+   "structure": "PARTIAL_PIVOTS",
+   "note": "240 bars, 2 confirmed swing highs, 0 confirmed swing lows; bias from the last confirmed pivot comparisons."
+  }
+ },
+ "directional_context": "BEARISH",
+ "confidence": {
+  "score": 90,
+  "calculation": "score = data_quality 20 (OK=20, INSUFFICIENT=5, else 0) + range 30 (ACTIVE=30, DEVELOPING=12, else 0) + touches 10 (5 x min(touches per side, 4) when a range pair is ACTIVE/DEVELOPING, else 0) + structure 15 (confirmed=15, any pivot=7, else 0) + mtf_agreement 15 (directional BULLISH/BEARISH=15, NEUTRAL=8, CONFLICTING=0) = 90. VWAP contributes 0 by design (context only). PROPOSE_FOR_REVIEW requires score >= 60."
+ },
+ "reasons_for": [
+  "data quality OK",
+  "range ACTIVE between 99.75 and 110.25 with 2 high touches and 5 low touches",
+  "market structure confirmed (EH/EL)",
+  "timeframes agree directionally (BEARISH)"
+ ],
+ "reasons_against": [],
+ "invalidating_conditions": [
+  "a 15m close above 110.25 invalidates the range high",
+  "a 15m close below 99.75 invalidates the range low",
+  "data becoming stale, malformed, or missing invalidates this assessment"
+ ],
+ "analyst_status": "OPERATIONAL",
+ "recommendation": "PROPOSE_FOR_REVIEW"
+}
