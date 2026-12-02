@@ -2766,6 +2766,12 @@ _operator_state = {
     # paper automation; until then AUTO execution is blocked by the gate.
     "automation_paused": True,
     "kill_switch": False,
+    # Operational risk approval (the paper bridge's step-4c gate input;
+    # mechanism Dec 2, 2026): written ONLY by the
+    # /operator/risk-approval/approve|revoke actions below, through
+    # paper_bridge.grant_risk_approval / revoke_risk_approval.
+    "risk_approval_status": "UNAPPROVED",
+    "risk_approval": None,  # approval record while APPROVED
     "last_order_at": 0.0,  # unix ts
     "journal_failures": 0,
     # Runtime-only (never persisted): False after any persistence failure —
@@ -2794,7 +2800,7 @@ _OPERATOR_STATE_ID = "operator"
 _OPERATOR_PERSISTED_KEYS = (
     "balance", "daily_pnl", "daily_trades", "max_daily_loss", "max_daily_trades",
     "session_started_at", "automation_paused", "kill_switch", "last_order_at",
-    "journal_failures", "position",
+    "journal_failures", "position", "risk_approval_status", "risk_approval",
 )
 
 
@@ -3249,6 +3255,153 @@ async def operator_control(action: str) -> Dict[str, Any]:
         await _persist_operator_state()
         return {"ok": True, "action": "RESET_SESSION"}
     raise HTTPException(status_code=400, detail=f"Unknown control action: {action}")
+
+
+# ---- Operational risk approval (mechanism, Dec 2, 2026 candidate) -------
+# The mechanism the §2A review found missing (FINAL DIRECTIVE §2/Q2):
+# an operator action that records an operational risk approval into
+# the operator state the paper bridge's step-4c gate reads.
+# Authentication is the SAME operator write key as /operator/order
+# and /operator/control (X-API-Key vs RETOOL_API_KEY, constant-time
+# compare, fail-closed: 503 when unset, 401 on mismatch) — checked
+# in-handler rather than by route dependency so that EVERY rejected
+# attempt (unauthenticated or malformed) is journaled before the
+# HTTP error is raised; a route dependency rejects before the
+# handler runs and could not journal. The key authenticates the
+# key-holder; the body's ``actor`` is the operator's own attestation,
+# recorded as such — no per-user identity is claimed.
+
+async def _journal_risk_approval(entry: Dict[str, Any]) -> None:
+    await _journal_operator({
+        "id": str(uuid.uuid4()),
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "phase": "PAPER_ONLY",
+        **entry,
+    })
+
+
+async def _risk_approval_action(kind: str, request: Request,
+                                x_api_key: Optional[str]) -> Dict[str, Any]:
+    import paper_bridge as _pb
+
+    raw = await request.body()
+    payload: Any = None
+    if raw:
+        try:
+            payload = json.loads(raw)
+        except Exception:
+            payload = None
+    claimed_actor = payload.get("actor") if isinstance(payload, dict) else None
+
+    async def _reject_attempt(status_code: int, code: str,
+                              detail: str) -> None:
+        await _journal_risk_approval({
+            "action": "RISK_APPROVAL_ATTEMPT_REJECTED",
+            "attempted_action": kind.upper(),
+            "actor": claimed_actor,
+            "auth": "OPERATOR_WRITE_KEY",
+            "rejection": code,
+            "detail": detail,
+        })
+        raise HTTPException(status_code=status_code, detail=detail)
+
+    # Same credential and semantics as require_write_key; the env is
+    # read at call time, as _require_admin does.
+    env_key = os.environ.get("RETOOL_API_KEY", "")
+    if not env_key:
+        await _reject_attempt(
+            503, "WRITE_KEY_NOT_CONFIGURED",
+            "Write access disabled: server key not configured")
+    if not x_api_key or not hmac.compare_digest(
+            x_api_key.encode(), env_key.encode()):
+        await _reject_attempt(
+            401, "UNAUTHENTICATED",
+            "Missing or invalid X-API-Key header")
+    if not isinstance(payload, dict):
+        await _reject_attempt(
+            400, "MALFORMED", "Request body must be a JSON object")
+
+    now = datetime.now(timezone.utc)
+    if kind == "approve":
+        for field in ("actor", "basis"):
+            if payload.get(field) is not None \
+                    and not isinstance(payload.get(field), str):
+                await _reject_attempt(
+                    400, "MALFORMED", f"{field} must be a string")
+        scope = payload.get("scope")
+        if scope is not None and scope != _pb.RISK_APPROVAL_SCOPE:
+            await _reject_attempt(
+                400, "OUT_OF_SCOPE",
+                "scope is fixed by the mechanism (PAPER · Strategy B ·"
+                " founder-approved Nov 21, 2026 paper profile · single"
+                " session) and cannot be set by the caller")
+        try:
+            record = _pb.grant_risk_approval(
+                _operator_state,
+                actor=payload.get("actor"),
+                basis=payload.get("basis"),
+                now=now,
+                expires_at=payload.get("expires_at"))
+        except ValueError as e:
+            await _reject_attempt(400, "MALFORMED", str(e))
+        await _journal_risk_approval({
+            "action": "RISK_APPROVAL_GRANTED",
+            "actor": record["actor"],
+            "auth": "OPERATOR_WRITE_KEY",
+            "approved_at": record["approved_at"],
+            "expires_at": record["expires_at"],
+            "scope": record["scope"],
+            "basis": record["basis"],
+        })
+        await _persist_operator_state()
+        return {"ok": True, "action": "RISK_APPROVAL_GRANTED",
+                "risk_approval_status":
+                    _operator_state["risk_approval_status"],
+                "risk_approval": record,
+                "persistence_ok": _operator_state["persistence_ok"]}
+
+    # kind == "revoke"
+    actor = payload.get("actor")
+    reason = payload.get("reason")
+    if not isinstance(actor, str) or not actor.strip() \
+            or not isinstance(reason, str) or not reason.strip():
+        await _reject_attempt(
+            400, "MALFORMED", "actor and reason are required to revoke")
+    prior = _pb.revoke_risk_approval(_operator_state)
+    await _journal_risk_approval({
+        "action": "RISK_APPROVAL_REVOKED",
+        "actor": actor.strip(),
+        "auth": "OPERATOR_WRITE_KEY",
+        "reason": reason.strip(),
+        "revoked_approval": prior,
+    })
+    await _persist_operator_state()
+    return {"ok": True, "action": "RISK_APPROVAL_REVOKED",
+            "risk_approval_status": _operator_state["risk_approval_status"],
+            "risk_approval": None,
+            "persistence_ok": _operator_state["persistence_ok"]}
+
+
+@api_router.post("/operator/risk-approval/approve", tags=["operator"])
+async def operator_risk_approval_approve(
+        request: Request,
+        x_api_key: Optional[str] = Header(
+            default=None, alias="X-API-Key")) -> Dict[str, Any]:
+    """Grant the operational risk approval the paper bridge's
+    step-4c gate requires: PAPER · Strategy B · founder-approved
+    Nov 21, 2026 paper profile · single session, expiring at the
+    session's 16:00 ET end. Body: {actor, basis, expires_at?}."""
+    return await _risk_approval_action("approve", request, x_api_key)
+
+
+@api_router.post("/operator/risk-approval/revoke", tags=["operator"])
+async def operator_risk_approval_revoke(
+        request: Request,
+        x_api_key: Optional[str] = Header(
+            default=None, alias="X-API-Key")) -> Dict[str, Any]:
+    """Revoke the operational risk approval, returning the operator
+    state to UNAPPROVED. Body: {actor, reason}."""
+    return await _risk_approval_action("revoke", request, x_api_key)
 
 
 @api_router.get("/operator/journal", tags=["operator"])
