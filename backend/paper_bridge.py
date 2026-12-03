@@ -2682,7 +2682,19 @@ class PaperBridge:
                                          " decision, Nov 21, 2026)",
                 "max_order_qty": srv.MAX_ORDER_QTY,
                 "max_bracket_ticks": srv.MAX_BRACKET_TICKS,
-                "risk_approval_status": sc.RISK_UNAPPROVED,
+                # Status-stamp correction (Dec 3, 2026): the headline
+                # stamp reports the gate's VALIDATED state — the same
+                # evaluate_risk_approval verdict step 4c acts on — not
+                # a fixed UNAPPROVED literal (the Dec 2 defect: the
+                # stamp read UNAPPROVED even while a valid approval
+                # stood and the gate reported APPROVED). APPROVED only
+                # while a valid, unexpired, in-scope approval stands
+                # (or the §2A field-only shape holds); UNAPPROVED
+                # otherwise, including an expired record before or
+                # after the gate's lazy-expiry transition.
+                "risk_approval_status":
+                    sc.RISK_APPROVED if _approval_ok
+                    else sc.RISK_UNAPPROVED,
                 # §2A candidate correction: the execution gate's actual
                 # inputs, stated plainly. operational_risk_approval is
                 # the operator state's raw value (UNAPPROVED while
