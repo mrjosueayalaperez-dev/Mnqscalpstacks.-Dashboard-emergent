@@ -1056,6 +1056,39 @@ class PaperBridge:
             " ORDER BY seq DESC LIMIT 1").fetchone()
         return dict(row) if row is not None else None
 
+    # -- Analyst proposal wiring seams (Dec 3, 2026) -------------------
+    # Read/write seams for analyst_wiring (flag-gated, proposal-only).
+    # They expose the recorded tape and the durable journal; they set
+    # no parameter, approve nothing, and write no execution row.
+
+    def recent_tape_points(self, limit: int = 2880) -> list:
+        """Recent recorded tape points carrying a source timestamp,
+        oldest first. Points supplied without a source timestamp
+        cannot be placed in a time bucket and are excluded."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT price, source_epoch, source_ts"
+                " FROM bridge_price_tape WHERE source_epoch IS NOT NULL"
+                " ORDER BY seq DESC LIMIT ?", (int(limit),)).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
+    def journal_analyst_entry(self, kind: str,
+                              entry: Dict[str, Any]) -> Dict[str, Any]:
+        """Journal one Analyst-wiring entry (a range PROPOSAL or its
+        error record) in the durable bridge journal."""
+        with self._lock:
+            return self._journal(kind, entry)
+
+    def last_analyst_proposal(self) -> Optional[Dict[str, Any]]:
+        """The most recent ANALYST_RANGE_PROPOSAL journal entry, or
+        None — the dedup reference for the proposal wiring."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT entry FROM bridge_journal WHERE kind = ?"
+                " ORDER BY seq DESC LIMIT 1",
+                ("ANALYST_RANGE_PROPOSAL",)).fetchone()
+            return json.loads(row["entry"]) if row is not None else None
+
     def _deadline_window_price(self, deadline: datetime
                                ) -> Optional[Dict[str, Any]]:
         """The latest tape price whose SOURCE timestamp falls inside

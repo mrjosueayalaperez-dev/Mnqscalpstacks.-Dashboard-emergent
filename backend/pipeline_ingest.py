@@ -30,6 +30,13 @@ Contract with the route (server.py `signals_tradingview`):
   the bridge at its defaults, an ingested qualified record is
   journaled and rejected AUTOMATION_PAUSED: the wire can carry
   traffic long before it can move the engine.
+- **Analyst proposal pass (Dec 3, 2026).** After a canonical
+  Strategy B event is processed, a separate flag
+  (``ANALYST_RANGE_WIRING_ENABLED``, default OFF) gates one
+  proposal pass through ``analyst_wiring``: the Analyst reads the
+  bridge's recorded tape and journals a range PROPOSAL. The pass is
+  proposal-only — it cannot set Bot B's parameters, approve, or
+  execute — and with its flag off it performs no read and no write.
 """
 
 from __future__ import annotations
@@ -100,4 +107,13 @@ def ingest_pipeline_event(event: Any, bridge,
     else:
         cls = rec.get("classification") or {}
         result["rejection_status"] = cls.get("rejection_status")
+    # Analyst range-proposal pass (Dec 3, 2026; analyst_wiring):
+    # flag-gated and proposal-only. With ANALYST_RANGE_WIRING_ENABLED
+    # off (the default) this block writes nothing and reads nothing —
+    # the outcome above is the whole result, exactly as before.
+    if event.get("event_kind") == "strategy_b":
+        import analyst_wiring as _aw
+        if _aw.wiring_enabled():
+            result["analyst_proposal"] = _aw.maybe_journal_proposal(
+                bridge)
     return result
