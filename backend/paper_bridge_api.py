@@ -5,7 +5,8 @@ joined chain's actual state (see ``paper_bridge.PaperBridge.status``):
 pipeline journal counts and latest qualified signal, per-strategy last
 outcomes, Analyst state with the verbatim provider label, paper
 positions and simulated order/fill history, risk state (paused, profile,
-UNAPPROVED), and connectivity stated plainly as NOT_CONNECTED.
+the gate's validated approval state), and connectivity stated plainly
+as NOT_CONNECTED.
 
 The bridge instance is a process-wide singleton created lazily on first
 use: constructing a PaperBridge binds the Stage 2 engine's operator
