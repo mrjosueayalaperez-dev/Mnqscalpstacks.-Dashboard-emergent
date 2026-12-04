@@ -30,13 +30,97 @@ without a running event loop.
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import threading
-from typing import Any, Dict, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 import paper_bridge as pb
 from signal_pipeline import default_store_path
+
+#: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
+JOURNAL_DEFAULT_LIMIT = 50
+JOURNAL_MAX_LIMIT = 200
+
+#: Key fragments that must never leave this surface. Verified Dec 3,
+#: 2026: no bridge journal writer (``PaperBridge._journal`` call sites
+#: or the Analyst wiring) puts a secret-bearing field into an entry —
+#: entries are built by ``_base_entry`` and the dedicated journal
+#: helpers from signal records, reviews and risk decisions only. This
+#: redaction is defense-in-depth in case a future writer changes that.
+_SECRET_KEY_FRAGMENTS = ("secret", "password", "api_key", "apikey",
+                         "access_token", "auth_token", "authorization")
+
+
+def _redact(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: ("[REDACTED]" if any(f in str(k).lower()
+                                         for f in _SECRET_KEY_FRAGMENTS)
+                    else _redact(v))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
+def read_journal_rows(db_path: str, limit: int,
+                      kind: Optional[str] = None) -> Dict[str, Any]:
+    """STRICTLY READ-ONLY journal read.
+
+    Opens the bridge DB through a SQLite ``mode=ro`` URI connection
+    and issues SELECTs only, so the call cannot write, journal a lazy
+    transition, or bump any counter — it never calls
+    ``PaperBridge.status()`` / ``tick_time_exit()`` / any bridge
+    method. A missing DB file or table reads as an empty journal.
+    """
+    limit = max(1, min(int(limit), JOURNAL_MAX_LIMIT))
+    entries: List[Dict[str, Any]] = []
+    total = 0
+    if db_path and Path(db_path).exists():
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            where = " WHERE kind = ?" if kind else ""
+            params = (kind,) if kind else ()
+            total = conn.execute(
+                f"SELECT COUNT(*) AS n FROM bridge_journal{where}",
+                params).fetchone()["n"]
+            rows = conn.execute(
+                "SELECT seq, ts, signal_id, kind, entry FROM"
+                f" bridge_journal{where} ORDER BY seq DESC LIMIT ?",
+                params + (limit,)).fetchall()
+            for r in rows:
+                raw = r["entry"]
+                try:
+                    parsed = json.loads(raw)
+                except (TypeError, ValueError):
+                    parsed = raw
+                entries.append({
+                    "seq": int(r["seq"]),
+                    "ts": r["ts"],
+                    "signal_id": r["signal_id"],
+                    "kind": r["kind"],
+                    "entry": _redact(parsed),
+                })
+        except sqlite3.DatabaseError:
+            entries, total = [], 0
+        finally:
+            conn.close()
+    return {
+        "surface": "paper_bridge_journal",
+        "environment": "PAPER",
+        "data_label": "PAPER",
+        "journal": {
+            "entries": entries,
+            "count": len(entries),
+            "total": int(total),
+            "limit": limit,
+            "kind": kind,
+        },
+    }
 
 _bridge: Optional[pb.PaperBridge] = None
 _lock = threading.Lock()
@@ -69,5 +153,18 @@ def build_paper_bridge_router() -> APIRouter:
         """Joined paper-chain status. Read-only; every value is read
         from the actual journals and engine state at call time."""
         return get_bridge().status()
+
+    @router.get("/journal")
+    def paper_bridge_journal(
+            limit: int = Query(JOURNAL_DEFAULT_LIMIT),
+            kind: Optional[str] = Query(None)) -> Dict[str, Any]:
+        """Bridge journal rows, newest first. STRICTLY READ-ONLY:
+        reads the journal DB directly through a read-only SQLite
+        connection (see :func:`read_journal_rows`); it does not call
+        ``status()`` and triggers no lazy expiry or other transition.
+        ``limit`` defaults to 50 and is clamped to [1, 200]; ``kind``
+        is an optional exact-match filter."""
+        clamped = max(1, min(int(limit), JOURNAL_MAX_LIMIT))
+        return read_journal_rows(get_bridge().db_path, clamped, kind)
 
     return router
