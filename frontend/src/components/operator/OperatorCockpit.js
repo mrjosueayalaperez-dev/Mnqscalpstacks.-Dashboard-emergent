@@ -10,6 +10,7 @@ import RiskPanel from "./RiskPanel";
 import SignalPanel from "./SignalPanel";
 import JournalPanel from "./JournalPanel";
 import PaperBridgePanel from "./PaperBridgePanel";
+import BridgeJournalPanel from "./BridgeJournalPanel";
 import AnalystPanel from "@/components/analyst/AnalystPanel";
 import useAnalystPanelProps from "@/components/analyst/useAnalystPanelProps";
 import MasterControls from "./MasterControls";
@@ -283,6 +284,14 @@ export default function OperatorCockpit() {
             /api/paper-bridge/status payload. */}
         <div className="col-span-12">
           <PaperBridgePanel />
+        </div>
+
+        {/* PAPER BRIDGE JOURNAL — the durable bridge journal history
+            (rejections, Analyst proposals, executions, exits) from
+            GET /api/paper-bridge/journal. Display-only; the endpoint
+            is read-only and this panel holds no controls. */}
+        <div className="col-span-12">
+          <BridgeJournalPanel />
         </div>
 
         {/* ANALYST INTELLIGENCE — display-only. Renders the Analyst

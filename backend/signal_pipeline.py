@@ -65,6 +65,7 @@ import json
 import math
 import os
 import sqlite3
+import threading
 from datetime import datetime, time, timezone
 from typing import Any, Callable, Dict, Optional
 from zoneinfo import ZoneInfo
@@ -124,49 +125,69 @@ class SignalStore:
         self.path = path or default_store_path()
         parent = os.path.dirname(os.path.abspath(self.path))
         os.makedirs(parent, exist_ok=True)
-        self._conn = sqlite3.connect(self.path)
-        self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS signal_records (
-                idempotency_key TEXT PRIMARY KEY,
-                signal_id TEXT UNIQUE NOT NULL,
-                strategy_id TEXT NOT NULL,
-                classification TEXT NOT NULL,
-                record_json TEXT NOT NULL,
-                persisted_at TEXT NOT NULL
+        # Cross-thread safety (production correction, Dec 4, 2026).
+        # The pipeline singleton (pipeline_ingest.get_pipeline) is
+        # constructed on whichever asyncio.to_thread worker serves the
+        # first canonical alert, and later alerts are dispatched across
+        # the event loop's whole ThreadPoolExecutor — a thread-affine
+        # sqlite3 connection raised ProgrammingError ("SQLite objects
+        # created in a thread can only be used in that same thread",
+        # Render logs Dec 3–4, 2026) whenever an ingest landed on a
+        # different worker, surfacing as HTTP 500 on the webhook route.
+        # This follows the codebase's own DR-26 pattern (the bridge
+        # store's serialized-connection design):
+        # check_same_thread=False, with EVERY connection operation
+        # serialized through this RLock, so the shared connection is
+        # only ever used by one thread at a time and each method's
+        # statement sequence stays atomic.
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS signal_records (
+                    idempotency_key TEXT PRIMARY KEY,
+                    signal_id TEXT UNIQUE NOT NULL,
+                    strategy_id TEXT NOT NULL,
+                    classification TEXT NOT NULL,
+                    record_json TEXT NOT NULL,
+                    persisted_at TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        self._conn.commit()
+            self._conn.commit()
 
     def get_by_idempotency_key(self, key: str) -> Optional[Dict[str, Any]]:
-        row = self._conn.execute(
-            "SELECT record_json FROM signal_records WHERE idempotency_key = ?", (key,)
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT record_json FROM signal_records WHERE idempotency_key = ?", (key,)
+            ).fetchone()
         return json.loads(row[0]) if row else None
 
     def put(self, rec: Dict[str, Any]) -> None:
         """Insert a validated record. Raises PersistenceError on any failure."""
         sc.validate_signal_record(rec)
         try:
-            self._conn.execute(
-                "INSERT INTO signal_records (idempotency_key, signal_id, strategy_id,"
-                " classification, record_json, persisted_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    rec["idempotency_key"],
-                    rec["signal_id"],
-                    rec["strategy_id"],
-                    rec["classification"]["classification"],
-                    sc.to_json(rec),
-                    datetime.now(timezone.utc).isoformat(),
-                ),
-            )
-            self._conn.commit()
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO signal_records (idempotency_key, signal_id, strategy_id,"
+                    " classification, record_json, persisted_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        rec["idempotency_key"],
+                        rec["signal_id"],
+                        rec["strategy_id"],
+                        rec["classification"]["classification"],
+                        sc.to_json(rec),
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+                self._conn.commit()
         except sqlite3.Error as exc:
             raise PersistenceError(f"signal store write failed: {exc}") from exc
 
     def count(self) -> int:
-        return int(self._conn.execute("SELECT COUNT(*) FROM signal_records").fetchone()[0])
+        with self._lock:
+            return int(self._conn.execute("SELECT COUNT(*) FROM signal_records").fetchone()[0])
 
     # -- ordering watermark + out-of-order audit (battery finding F-1) ---
 
@@ -192,10 +213,11 @@ class SignalStore:
         behind it.
         """
         best: Optional[datetime] = None
-        rows = self._conn.execute(
-            "SELECT record_json FROM signal_records WHERE strategy_id = ?",
-            (strategy_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT record_json FROM signal_records WHERE strategy_id = ?",
+                (strategy_id,),
+            ).fetchall()
         for (payload,) in rows:
             try:
                 rec = json.loads(payload)
@@ -225,25 +247,27 @@ class SignalStore:
     _AUDIT_TABLE = "signal_rejection_audit"
 
     def _ensure_audit_table(self) -> None:
-        self._conn.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS {self._AUDIT_TABLE} (
-                idempotency_key TEXT PRIMARY KEY,
-                signal_id TEXT UNIQUE NOT NULL,
-                strategy_id TEXT NOT NULL,
-                rejection_status TEXT NOT NULL,
-                record_json TEXT NOT NULL,
-                persisted_at TEXT NOT NULL
+        with self._lock:
+            self._conn.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {self._AUDIT_TABLE} (
+                    idempotency_key TEXT PRIMARY KEY,
+                    signal_id TEXT UNIQUE NOT NULL,
+                    strategy_id TEXT NOT NULL,
+                    rejection_status TEXT NOT NULL,
+                    record_json TEXT NOT NULL,
+                    persisted_at TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        self._conn.commit()
+            self._conn.commit()
 
     def _audit_table_exists(self) -> bool:
-        row = self._conn.execute(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?",
-            (self._AUDIT_TABLE,),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?",
+                (self._AUDIT_TABLE,),
+            ).fetchone()
         return bool(row and row[0])
 
     def put_rejection(self, rec: Dict[str, Any]) -> None:
@@ -257,21 +281,25 @@ class SignalStore:
         """
         sc.validate_signal_record(rec)
         try:
-            self._ensure_audit_table()
-            self._conn.execute(
-                f"INSERT INTO {self._AUDIT_TABLE} (idempotency_key, signal_id,"
-                " strategy_id, rejection_status, record_json, persisted_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    rec["idempotency_key"],
-                    rec["signal_id"],
-                    rec["strategy_id"],
-                    (rec.get("classification") or {}).get("rejection_status"),
-                    sc.to_json(rec),
-                    datetime.now(timezone.utc).isoformat(),
-                ),
-            )
-            self._conn.commit()
+            # One lock acquisition across ensure + insert + commit, so
+            # the lazy table creation and the write it enables can
+            # never interleave with another thread's audit write.
+            with self._lock:
+                self._ensure_audit_table()
+                self._conn.execute(
+                    f"INSERT INTO {self._AUDIT_TABLE} (idempotency_key, signal_id,"
+                    " strategy_id, rejection_status, record_json, persisted_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        rec["idempotency_key"],
+                        rec["signal_id"],
+                        rec["strategy_id"],
+                        (rec.get("classification") or {}).get("rejection_status"),
+                        sc.to_json(rec),
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+                self._conn.commit()
         except sqlite3.Error as exc:
             raise PersistenceError(f"signal audit write failed: {exc}") from exc
 
@@ -285,10 +313,11 @@ class SignalStore:
         read can never regress to an older observation."""
         best: Optional[Dict[str, Any]] = None
         best_dt: Optional[datetime] = None
-        rows = self._conn.execute(
-            "SELECT record_json FROM signal_records WHERE strategy_id = ?",
-            (strategy_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT record_json FROM signal_records WHERE strategy_id = ?",
+                (strategy_id,),
+            ).fetchall()
         for (payload,) in rows:
             try:
                 rec = json.loads(payload)
@@ -320,20 +349,23 @@ class SignalStore:
         """All audit (out-of-order) rejection records, oldest first."""
         if not self._audit_table_exists():
             return []
-        rows = self._conn.execute(
-            f"SELECT record_json FROM {self._AUDIT_TABLE} ORDER BY persisted_at"
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT record_json FROM {self._AUDIT_TABLE} ORDER BY persisted_at"
+            ).fetchall()
         return [json.loads(r[0]) for r in rows]
 
     def rejection_count(self) -> int:
         if not self._audit_table_exists():
             return 0
-        return int(
-            self._conn.execute(f"SELECT COUNT(*) FROM {self._AUDIT_TABLE}").fetchone()[0]
-        )
+        with self._lock:
+            return int(
+                self._conn.execute(f"SELECT COUNT(*) FROM {self._AUDIT_TABLE}").fetchone()[0]
+            )
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
 
 # --------------------------------------------------------------------------
@@ -446,6 +478,20 @@ class SignalPipeline:
         self.max_data_age_seconds = max_data_age_seconds
         self.max_future_skew_seconds = max_future_skew_seconds
         self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
+        # Sequence lock (production correction, Dec 4, 2026): the
+        # store's own lock makes each connection operation thread-safe,
+        # but the pipeline's guarantees are SEQUENCE properties — the
+        # idempotency check must still hold at insert time, and the
+        # watermark an event is judged against must be the watermark
+        # its own persist then extends. Two events processed
+        # concurrently could otherwise both pass the idempotency check
+        # (the loser then failing closed on the UNIQUE constraint
+        # instead of returning DUPLICATE) or interleave watermark read
+        # and journal write. Ingestion is a once-per-minute alert path;
+        # serializing whole-event processing costs nothing measurable
+        # and makes every guarantee hold under concurrent submission,
+        # exactly as it does single-threaded.
+        self._process_lock = threading.RLock()
 
     # -- public entry point ------------------------------------------------
 
@@ -456,6 +502,10 @@ class SignalPipeline:
         Raises SignalValidationError for malformed events and
         PipelinePersistenceError (fail-closed) when the journal write fails.
         """
+        with self._process_lock:
+            return self._process_event_locked(event)
+
+    def _process_event_locked(self, event: Dict[str, Any]) -> Dict[str, Any]:
         ctx = self._validate_and_normalize(event)
 
         # Idempotency (before evaluation): a duplicate creates nothing.

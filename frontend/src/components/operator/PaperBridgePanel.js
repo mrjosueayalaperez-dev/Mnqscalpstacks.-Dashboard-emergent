@@ -263,6 +263,7 @@ export default function PaperBridgePanel() {
                 {analyst.explanation_source || "—"}
               </div>
             </div>
+            <Row label="AI model">{analyst.ai_model || "—"}</Row>
           </div>
         </div>
 
