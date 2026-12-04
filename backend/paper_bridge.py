@@ -278,6 +278,7 @@ from typing import Any, Callable, Dict, Optional
 from zoneinfo import ZoneInfo
 
 import market_calendar as mc
+import shadow_mode as sm
 import signal_contract as sc
 
 # ---------------------------------------------------------------------------
@@ -823,6 +824,12 @@ class PaperBridge:
         # never passes it.
         self._test_execution_authorization = bool(
             test_execution_authorization)
+        #: Stage 1 shadow mode (Dec 4, 2026): the shadow store is
+        #: created LAZILY, only when the SHADOW_MODE_ENABLED flag is
+        #: on and an approved decision is emitted — with the flag off
+        #: (the default) no store exists, no file is created, and
+        #: paper behavior is exactly as before. See shadow_mode.py.
+        self._shadow_store: Optional[sm.ShadowStore] = None
         # Gate 2A parameters (Amendment A1 §A1.5) — ADOPTED by
         # founder decision, Nov 25, 2026, at 900 s each (see the
         # GATE2A_* constants). The constructor defaults stay UNSET
@@ -961,6 +968,51 @@ class PaperBridge:
             rows = self._db.execute(
                 "SELECT entry FROM bridge_journal ORDER BY seq").fetchall()
             return [json.loads(r["entry"]) for r in rows]
+
+    # -- Stage 1 shadow mode (Dec 4, 2026) --------------------------------
+    # Emission happens ONLY here, at the end of an APPROVED decision
+    # (the full gate chain incl. §2A has passed and the paper
+    # execution is booked). The shadow path writes intents to its own
+    # journal; it never calls the engine's order path or any broker
+    # path. Every failure is caught by the caller seam and journaled
+    # in the PAPER journal as SHADOW_EMIT_FAILED — visible, and never
+    # allowed to affect the paper execution it mirrors.
+
+    def _shadow_store_or_create(self) -> sm.ShadowStore:
+        if self._shadow_store is None:
+            self._shadow_store = sm.ShadowStore(
+                sm.default_shadow_db_path(self.db_path),
+                now_fn=self._now_fn)
+        return self._shadow_store
+
+    def _emit_shadow_intent(self, record, review, risk, order_entry,
+                            approval_record) -> None:
+        intent = sm.build_intent(
+            record=record, review=review, risk=risk,
+            order_entry=order_entry, approval_record=approval_record,
+            now=self._now_et())
+        self._shadow_store_or_create().emit_intent(intent)
+
+    def _observe_shadow_exit(self, exit_entry) -> None:
+        bridge_block = exit_entry.get("bridge") or {}
+        if self._shadow_store is None or not (
+                self._shadow_store.has_intent_for_signal(
+                    bridge_block.get("signal_id"))):
+            return  # no shadow intent for this signal — nothing to mirror
+        self._shadow_store.record_event(
+            "PAPER_EXIT_OBSERVED", {
+                "ts": _now_iso(),
+                "signal_id": bridge_block.get("signal_id"),
+                "action": "PAPER_EXIT_OBSERVED",
+                "detail": ("the paper position for this signal closed;"
+                           " recorded in the shadow journal for the"
+                           " §5.1 session comparison only — the shadow"
+                           " position's own lifecycle is governed by"
+                           " its bracket and the 15:30/15:40 ET"
+                           " flatten rules"),
+                "exit_reason": exit_entry.get("exit_reason"),
+                "exit_pnl": exit_entry.get("exit_pnl"),
+            })
 
     def _get_execution(self, signal_id: str) -> Optional[Dict[str, Any]]:
         row = self._db.execute(
@@ -1668,6 +1720,24 @@ class PaperBridge:
                     "reason": R_JOURNAL_FAILED, "signal_id": signal_id,
                     "review": review, "risk_decision": risk,
                     "order": order_entry}
+        # Stage 1 shadow mode (Dec 4, 2026): the decision is APPROVED
+        # and the paper execution is booked — mirror it as a shadow
+        # intent for the host agent / Sim101 path. Flag-gated; a
+        # shadow failure is journaled here and NEVER changes the
+        # paper outcome above.
+        if sm.shadow_enabled():
+            try:
+                self._emit_shadow_intent(record, review, risk,
+                                         order_entry, _approval_record)
+            except Exception as exc:  # shadow must never break paper
+                self._journal("SHADOW_EMIT_FAILED", {
+                    "ts": _now_iso(), "action": "SHADOW_EMIT_FAILED",
+                    "bridge": {"signal_id": signal_id,
+                               "strategy_id": record.get("strategy_id")},
+                    "detail": (f"shadow intent emission failed: {exc!r};"
+                               " the paper execution stands; the shadow"
+                               " path records the failure rather than"
+                               " hiding it")})
         return {"status": "EXECUTED", "signal_id": signal_id,
                 "review": review, "risk_decision": risk,
                 "order": order_entry}
@@ -1777,6 +1847,25 @@ class PaperBridge:
             open_exec["status"] = "CLOSED"
             open_exec["exit_entry"] = exit_entry
             self._save_execution(open_exec)
+            # Stage 1 shadow mode: record the paper exit in the
+            # shadow journal (comparison evidence only). Observation
+            # only — a failure here is journaled and never affects
+            # the exit it observes.
+            if sm.shadow_enabled():
+                try:
+                    self._observe_shadow_exit(exit_entry)
+                except Exception as exc:
+                    try:
+                        self._journal("SHADOW_EMIT_FAILED", {
+                            "ts": _now_iso(),
+                            "action": "SHADOW_EXIT_OBSERVE_FAILED",
+                            "bridge": {
+                                "signal_id": open_exec["signal_id"]},
+                            "detail": (f"shadow exit observation"
+                                       f" failed: {exc!r}; the paper"
+                                       f" exit stands")})
+                    except Exception:
+                        pass
         if self._recovery_block is not None \
                 and self.open_execution() is None:
             self._lift_recovery_block()
