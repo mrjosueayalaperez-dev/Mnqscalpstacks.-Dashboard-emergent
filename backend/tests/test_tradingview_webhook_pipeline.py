@@ -176,9 +176,13 @@ def test_pinescript_endpoint(http):
     assert '"symbol"' in script
     instr = data.get("webhook_instructions", "") or data.get("instructions", "") or ""
     full_blob = str(data)
-    assert "/api/webhook/tradingview" in full_blob
-    # Should contain the derived host (https URL)
-    assert "https://" in full_blob
+    # The endpoint documents the canonical webhook path (the legacy
+    # /api/webhook/tradingview route still works and is exercised above).
+    assert "/api/signals/tradingview" in full_blob
+    # Should contain the derived host URL: the endpoint builds the setup
+    # instructions from the incoming request's base URL (https in production,
+    # the local base URL in a local run).
+    assert f"{BASE_URL}/api/signals/tradingview" in full_blob
 
 
 # ---------- Latency ----------

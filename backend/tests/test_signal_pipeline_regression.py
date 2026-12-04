@@ -29,6 +29,36 @@ API = f"{BASE}/api"
 SECRET = os.environ.get("SIGNAL_WEBHOOK_SECRET", "")
 
 
+# /signals/session-filter requires a signed-in ADMIN session
+# (auth_module.get_current_user + role == "admin"; unauthenticated -> 401).
+# The suite authenticates through the app's own /auth routes: register (the
+# server assigns the admin role when the email is in its ADMIN_EMAILS env) and
+# login, then present the issued JWT in an Authorization header. Configure via env,
+# mirroring SIGNAL_WEBHOOK_SECRET above; defaults are local-run dummies.
+TEST_ADMIN_EMAIL = os.environ.get("TEST_ADMIN_EMAIL", "pipeline-admin@mqtest.org")
+TEST_ADMIN_PASSWORD = os.environ.get("TEST_ADMIN_PASSWORD", "pipeline-admin-test-password")
+
+
+def _admin_headers(http):
+    """Register (first run) + log in the test admin; return auth headers."""
+    http.post(f"{API}/auth/register",
+              json={"email": TEST_ADMIN_EMAIL, "password": TEST_ADMIN_PASSWORD,
+                    "name": "Pipeline Test Admin"},
+              timeout=10)  # 409 on later runs is expected — the account persists
+    r = http.post(f"{API}/auth/login",
+                  json={"email": TEST_ADMIN_EMAIL, "password": TEST_ADMIN_PASSWORD},
+                  timeout=10)
+    assert r.status_code == 200, f"test admin login failed: {r.status_code} {r.text}"
+    assert r.json().get("role") == "admin", (
+        "test admin did not receive the admin role — start the server with "
+        f"ADMIN_EMAILS={TEST_ADMIN_EMAIL} (or point TEST_ADMIN_EMAIL at a "
+        "configured admin account)"
+    )
+    token = r.cookies.get("access_token")
+    assert token, "login response did not set an access_token cookie"
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _reset_active_signals():
     async def _r():
         client = AsyncIOMotorClient(os.environ["MONGO_URL"])
@@ -185,9 +215,10 @@ def test_receiver_status_structure(http):
 
 # ---------- Session filter toggle ----------
 def test_session_filter_toggles(http):
-    r = http.post(f"{API}/signals/session-filter", json={"session_filter": False}, timeout=10)
+    headers = _admin_headers(http)
+    r = http.post(f"{API}/signals/session-filter", json={"session_filter": False}, headers=headers, timeout=10)
     assert r.status_code == 200 and r.json()["session_filter"] is False
-    r = http.post(f"{API}/signals/session-filter", json={"session_filter": True, "globex": False}, timeout=10)
+    r = http.post(f"{API}/signals/session-filter", json={"session_filter": True, "globex": False}, headers=headers, timeout=10)
     assert r.status_code == 200
     d = r.json()
     assert d["session_filter"] is True
