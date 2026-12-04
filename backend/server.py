@@ -3509,6 +3509,12 @@ api_router.include_router(pnl_journal.build_pnl_journal_router(db, auth_module.g
 # this router here creates no import cycle.
 import paper_bridge_api as _paper_bridge_api  # noqa: E402
 api_router.include_router(_paper_bridge_api.build_paper_bridge_router())
+# Stage 1 shadow mode (Dec 4, 2026): the host agent's key-guarded
+# surface — pending intents, single-use consumption, outcome ingest,
+# and the shadow journal. Flag-gated by SHADOW_MODE_ENABLED (default
+# OFF); see shadow_api.py / shadow_mode.py.
+import shadow_api as _shadow_api  # noqa: E402
+api_router.include_router(_shadow_api.build_shadow_router(require_write_key))
 # Phase 2 pipeline ingest (Nov 28, 2026): the env-flagged wire from the
 # TradingView webhook route to the SignalPipeline -> Analyst -> bridge
 # chain. Default OFF; see pipeline_ingest.py for the contract.
