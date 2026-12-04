@@ -133,6 +133,20 @@ def maybe_journal_proposal(bridge) -> Dict[str, Any]:
                     "recommendation": analysis.get("recommendation")}
         evidence = rng.get("evidence") or {}
         confidence = analysis.get("confidence") or {}
+        # AI layer (Stage A, Dec 3 2026): reached ONLY here — a new
+        # proposal is about to be journaled (dedup above guarantees
+        # novelty). analyst_ai is flag-gated (ANALYST_AI_ENABLED,
+        # default OFF), key-from-env only, cached, daily-capped, and
+        # returns text or None; None = today's deterministic behavior.
+        # The text attaches to THIS proposal entry only — it is never
+        # fed to Bot B, the risk gate, approval, or execution.
+        ai_analysis = None
+        try:
+            import analyst_ai as _ai
+            if _ai.ai_enabled():
+                ai_analysis = _ai.explain_analysis(analysis)
+        except Exception:
+            ai_analysis = None
         entry = {
             "ts": datetime.now(timezone.utc).isoformat(),
             "kind": PROPOSAL_KIND,
@@ -174,12 +188,21 @@ def maybe_journal_proposal(bridge) -> Dict[str, Any]:
                      "remains the operative range; this record "
                      "approves nothing and executes nothing."),
         }
+        if ai_analysis is not None:
+            entry["ai_analysis"] = ai_analysis
+            entry["explanation_source"] = ai_analysis["source"]
         bridge.journal_analyst_entry(PROPOSAL_KIND, entry)
-        return {"status": "JOURNALED",
-                "range_state": rng.get("state"),
-                "range_high": rng.get("high"),
-                "range_low": rng.get("low"),
-                "recommendation": analysis.get("recommendation")}
+        outcome = {"status": "JOURNALED",
+                   "range_state": rng.get("state"),
+                   "range_high": rng.get("high"),
+                   "range_low": rng.get("low"),
+                   "recommendation": analysis.get("recommendation")}
+        if ai_analysis is not None:
+            # Key present ONLY when the AI layer actually produced
+            # text; flag OFF / fallback outcomes are byte-identical
+            # to pre-AI wiring.
+            outcome["ai_analysis"] = "AI"
+        return outcome
     except Exception as exc:  # never break ingest; never stay silent
         try:
             bridge.journal_analyst_entry(PROPOSAL_ERROR_KIND, {

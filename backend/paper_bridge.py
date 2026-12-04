@@ -2572,6 +2572,30 @@ class PaperBridge:
 
     # -- status surface -----------------------------------------------------
 
+    @staticmethod
+    def _analyst_status_block(reviews: int) -> Dict[str, Any]:
+        """Analyst block for the status body. Default (AI layer off
+        or no key) is byte-identical to the pre-AI block. Only when
+        ANALYST_AI_ENABLED is on AND OPENAI_API_KEY is present does
+        it report CONNECTED with the AI explanation source naming
+        the frozen model (analyst_ai, Stage A Dec 3 2026)."""
+        block = {
+            "consumer": "app/analyst_signals (Command tree)",
+            "provider_status": "NOT_CONNECTED",
+            "explanation_source": PROVIDER_LABEL,
+            "reviews_recorded": reviews,
+        }
+        try:
+            import analyst_ai as _ai
+            if _ai.connected():
+                sb = _ai.status_block()
+                block["provider_status"] = sb["provider_status"]
+                block["explanation_source"] = sb["explanation_source"]
+                block["ai_model"] = sb["ai_model"]
+        except Exception:
+            pass
+        return block
+
     def status(self) -> Dict[str, Any]:
         with self._lock:
             return self._status_locked()
@@ -2655,12 +2679,7 @@ class PaperBridge:
             "data_label": "PAPER",
             "pipeline": pipeline_info,
             "strategies": strategies,
-            "analyst": {
-                "consumer": "app/analyst_signals (Command tree)",
-                "provider_status": "NOT_CONNECTED",
-                "explanation_source": PROVIDER_LABEL,
-                "reviews_recorded": int(reviews),
-            },
+            "analyst": self._analyst_status_block(int(reviews)),
             "paper": {
                 "position": copy.deepcopy(state["position"]),
                 "executions": executions,
