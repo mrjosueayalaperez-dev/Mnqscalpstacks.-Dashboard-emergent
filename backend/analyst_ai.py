@@ -1,4 +1,8 @@
-"""Analyst AI layer — OpenAI explanation provider (proposal-only).
+"""Analyst AI layer — AI explanation provider (proposal-only).
+
+Default provider is OpenAI; OpenRouter (an OpenAI-compatible API)
+can be selected by env configuration alone — see Provider selection
+below.
 
 Stage A (Dec 3, 2026 evening). Adds an OPTIONAL AI explanation layer
 on top of the deterministic Analyst (``analyst_intelligence.core``):
@@ -8,8 +12,19 @@ on top of the deterministic Analyst (``analyst_intelligence.core``):
   this module is inert and every surface behaves exactly as before:
   ``provider_status`` stays ``NOT_CONNECTED`` and explanations stay
   ``DETERMINISTIC_FALLBACK``.
-- **Key:** read ONLY from env ``OPENAI_API_KEY``. Never stored, never
-  logged, never in code/tests/fixtures. Absent -> NOT_CONNECTED.
+- **Key:** read ONLY from env (``OPENAI_API_KEY`` for the default
+  provider; ``OPENROUTER_API_KEY`` when OpenRouter is selected).
+  Never stored, never logged, never in code/tests/fixtures.
+  Absent -> NOT_CONNECTED.
+- **Provider selection (Dec 5, 2026):** env ``ANALYST_PROVIDER`` =
+  ``"openai"`` (default) or ``"openrouter"``. OpenRouter is an
+  OpenAI-compatible API (``https://openrouter.ai/api/v1``) selected
+  purely by configuration; its model comes from env
+  ``ANALYST_MODEL`` (default ``OPENROUTER_DEFAULT_MODEL``). With the
+  default provider configured, behavior is byte-identical to the
+  original OpenAI-only layer. If OpenRouter is selected but
+  ``OPENROUTER_API_KEY`` is unset, the layer is unconfigured
+  (deterministic fallback) — it never falls back to the OpenAI key.
 - **Proposal-only:** this module returns TEXT (an explanation +
   rationale) for an already-produced deterministic proposal. It has
   no reference to the bridge, Bot B, the risk gate, approval state,
@@ -55,6 +70,12 @@ PROVIDER = "OPENAI"
 #: explanation_source value surfaced when AI text is in use.
 EXPLANATION_SOURCE_AI = f"AI_OPENAI_{MODEL}"
 API_URL = "https://api.openai.com/v1/chat/completions"
+#: OpenRouter provider (OpenAI-compatible), selected only via env
+#: ``ANALYST_PROVIDER=openrouter``. Its key is read ONLY from env
+#: ``OPENROUTER_API_KEY``; its model from env ``ANALYST_MODEL``.
+OPENROUTER_PROVIDER = "OPENROUTER"
+OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_DEFAULT_MODEL = "openai/gpt-5-mini"
 TIMEOUT_SECONDS = 10
 DAILY_CALL_CAP = 10
 
@@ -81,8 +102,35 @@ def ai_enabled() -> bool:
         "1", "true", "yes", "on")
 
 
+def provider_name() -> str:
+    """Selected provider: ``"openrouter"`` only when env
+    ``ANALYST_PROVIDER`` says so; every other value (including unset)
+    is the default ``"openai"`` — today's behavior."""
+    raw = os.environ.get("ANALYST_PROVIDER", "").strip().lower()
+    return "openrouter" if raw == "openrouter" else "openai"
+
+
+def _provider_config() -> Dict[str, Any]:
+    """Resolve the active provider's endpoint, key, model, and labels
+    from env. The key value is returned for the Authorization header
+    only — never logged, never journaled."""
+    if provider_name() == "openrouter":
+        model = (os.environ.get("ANALYST_MODEL", "").strip()
+                 or OPENROUTER_DEFAULT_MODEL)
+        return {"url": OPENROUTER_API_URL,
+                "key": os.environ.get("OPENROUTER_API_KEY"),
+                "model": model,
+                "provider": OPENROUTER_PROVIDER,
+                "source": f"AI_OPENROUTER_{model}"}
+    return {"url": API_URL,
+            "key": os.environ.get("OPENAI_API_KEY"),
+            "model": MODEL,
+            "provider": PROVIDER,
+            "source": EXPLANATION_SOURCE_AI}
+
+
 def has_key() -> bool:
-    return bool(os.environ.get("OPENAI_API_KEY"))
+    return bool(_provider_config()["key"])
 
 
 def connected() -> bool:
@@ -102,9 +150,10 @@ def status_block() -> Dict[str, Any]:
     """Status-body analyst provider fields. When not connected this
     returns exactly the pre-AI values (NOT_CONNECTED / fallback)."""
     if connected():
+        cfg = _provider_config()
         return {"provider_status": "CONNECTED",
-                "explanation_source": EXPLANATION_SOURCE_AI,
-                "ai_model": MODEL, "ai_provider": PROVIDER}
+                "explanation_source": cfg["source"],
+                "ai_model": cfg["model"], "ai_provider": cfg["provider"]}
     return {"provider_status": "NOT_CONNECTED",
             "explanation_source": None}  # caller substitutes fallback
 
@@ -173,10 +222,11 @@ def explain_analysis(analysis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if _calls_today >= daily_cap():
         return None
     _calls_today += 1
+    cfg = _provider_config()
     try:
         transport = _transport or _default_transport
         payload = {
-            "model": MODEL,
+            "model": cfg["model"],
             "messages": [
                 {"role": "system", "content": _SYSTEM},
                 {"role": "user", "content": json.dumps(digest)},
@@ -186,9 +236,9 @@ def explain_analysis(analysis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         }
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}",
+            "Authorization": f"Bearer {cfg['key']}",
         }
-        status, body = transport(API_URL, headers, payload,
+        status, body = transport(cfg["url"], headers, payload,
                                  TIMEOUT_SECONDS)
         if status != 200:
             return None
@@ -201,7 +251,8 @@ def explain_analysis(analysis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
     out = {"explanation": explanation, "rationale": rationale,
-           "source": EXPLANATION_SOURCE_AI, "model": MODEL,
-           "provider": PROVIDER, "fingerprint": fp, "cached": False}
+           "source": cfg["source"], "model": cfg["model"],
+           "provider": cfg["provider"], "fingerprint": fp,
+           "cached": False}
     _cache[fp] = out
     return dict(out)
