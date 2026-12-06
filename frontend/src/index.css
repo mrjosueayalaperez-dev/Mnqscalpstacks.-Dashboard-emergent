@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Chivo:wght@400;500;600;700;900&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Chivo:wght@400;500;600;700;900&family=Cinzel:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -42,6 +42,11 @@ body {
 
 code, .font-mono {
   font-family: 'JetBrains Mono', source-code-pro, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Cinzel — golden display lettering for the FreeBanner (dashboard landing). */
+.font-cinzel {
+  font-family: 'Cinzel', 'Times New Roman', serif;
 }
 
 h1, h2, h3, h4, h5, h6 {
