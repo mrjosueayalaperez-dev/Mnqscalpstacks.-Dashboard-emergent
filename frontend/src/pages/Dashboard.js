@@ -25,6 +25,7 @@ import { MoreTools, BottomNav, SideRail, RiskDisclaimer } from "@/components/das
 import { ReferralCard } from "@/components/ReferralCard";
 import { CopilotChat } from "@/components/CopilotChat";
 import OrderFlowChart from "@/components/dashboard/OrderFlowChart";
+import FreeBanner from "@/components/dashboard/FreeBanner";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -191,6 +192,11 @@ export default function Dashboard() {
       <SideRail />
       <main className="flex-1 min-w-0 p-3 md:p-4">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-12 gap-3 md:gap-4">
+          {/* ROW -2: FREE vs $30,000 BANNER — top of the landing page, above all panels */}
+          <div className="col-span-1 md:col-span-4 lg:col-span-12">
+            <FreeBanner />
+          </div>
+
           {/* ROW -1: MOBILE-FIRST EXECUTION STRIP — live price + one-thumb trading + signal card */}
           <div id="exec-top" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-12 gap-3 md:gap-4">
             <ExecutionPanel
