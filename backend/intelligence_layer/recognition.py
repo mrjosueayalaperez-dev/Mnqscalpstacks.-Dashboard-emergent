@@ -252,9 +252,19 @@ class RecognitionEngine:
 
     def run_session(self, bars: Sequence[Dict[str, Any]],
                     supplied_range: Optional[Dict[str, float]] = None,
-                    session_date: Optional[str] = None) -> List[Dict[str, Any]]:
+                    session_date: Optional[str] = None,
+                    context: Optional[Dict[str, Any]] = None
+                    ) -> List[Dict[str, Any]]:
         """Recognize one session from recorded 1m bars. Pure: no IO, no
-        execution, no writes — returns the event list in time order."""
+        execution, no writes — returns the event list in time order.
+
+        ``context`` (Lines + News step, Dec 5, 2026) is an optional,
+        opaque evidence attachment — e.g. a LINES_COMPUTED record from
+        :mod:`intelligence_layer.lines` and a NEWS_BRIEF record from
+        :mod:`intelligence_layer.news_calendar`. When supplied, it
+        rides UNCHANGED inside every emitted event under the
+        ``context`` key. It is never read by the recognition logic:
+        decisions in this step are identical with or without it."""
         bars = sorted(bars, key=_bar_ts)
         if not bars:
             return []
@@ -518,6 +528,9 @@ class RecognitionEngine:
                 bar_15m=self._bar_block(cur),
                 prior_bar_15m=self._bar_block(prior)))
 
+        if context is not None:
+            for ev in events:
+                ev["context"] = context
         return events
 
 
@@ -598,8 +611,11 @@ class ShadowRecognitionRunner:
 
     def run_session(self, bars: Sequence[Dict[str, Any]],
                     supplied_range: Optional[Dict[str, float]] = None,
-                    session_date: Optional[str] = None) -> List[Dict[str, Any]]:
-        events = self.engine.run_session(bars, supplied_range, session_date)
+                    session_date: Optional[str] = None,
+                    context: Optional[Dict[str, Any]] = None
+                    ) -> List[Dict[str, Any]]:
+        events = self.engine.run_session(bars, supplied_range,
+                                         session_date, context)
         for ev in events:
             self.store.append(ev)
         return events
@@ -608,7 +624,9 @@ class ShadowRecognitionRunner:
 def run_shadow_session(spec: Any, bars: Sequence[Dict[str, Any]],
                        supplied_range: Optional[Dict[str, float]] = None,
                        session_date: Optional[str] = None,
-                       store_path: Optional[str] = None) -> List[Dict[str, Any]]:
+                       store_path: Optional[str] = None,
+                       context: Optional[Dict[str, Any]] = None
+                       ) -> List[Dict[str, Any]]:
     """The Step 2 public entry point. Flag OFF (default): returns no
     events, constructs no store, creates no file — zero behavior change.
     Flag ON: recognizes and journals to the shadow store only."""
@@ -617,6 +635,7 @@ def run_shadow_session(spec: Any, bars: Sequence[Dict[str, Any]],
         return []
     try:
         runner = ShadowRecognitionRunner(spec, store)
-        return runner.run_session(bars, supplied_range, session_date)
+        return runner.run_session(bars, supplied_range, session_date,
+                                  context)
     finally:
         store.close()
