@@ -2951,13 +2951,13 @@ def _line_points(agg: List[Dict[str, Any]], series: List[Optional[float]]) -> Li
 @api_router.get("/operator/candles", tags=["operator"])
 async def operator_candles(timeframe: str = "1m", count: int = 120) -> Dict[str, Any]:
     """Real intraday candles from the live MNQ feed (Yahoo NQ=F)."""
-    from market_feed import get_bars
+    from market_feed import bars_display_stale, get_bars, refresh_bars_if_stale
+    # Refresh on staleness, not just on an empty cache — a non-empty cache of
+    # Friday bars must never be served through a Sunday reopen (2026-12-06).
+    await refresh_bars_if_stale()
     bars = get_bars()
     if not bars:
-        await refresh_mnq()
-        bars = get_bars()
-    if not bars:
-        return {**_EMPTY_CANDLE_RESPONSE, "timeframe": timeframe}
+        return {**_EMPTY_CANDLE_RESPONSE, "timeframe": timeframe, "stale": True}
 
     tf_seconds = {"1m": 60, "5m": 300, "15m": 900}.get(timeframe, 60)
     agg = _aggregate_bars(bars, tf_seconds, count)
@@ -2971,6 +2971,8 @@ async def operator_candles(timeframe: str = "1m", count: int = 120) -> Dict[str,
         "ema21": _line_points(agg, _series_ema(closes, 21)),
         "vwap": _line_points(agg, _series_vwap(agg)),
         "last_close": agg[-1]["close"] if agg else None,
+        "last_bar_time": agg[-1]["time"] if agg else None,
+        "stale": bars_display_stale(),
         "source": "yahoo:NQ=F",
     }
 
@@ -3765,11 +3767,9 @@ async def evaluate_live_signal() -> Optional[str]:
     if await db.signals.find_one({"created_at": {"$gt": cooldown}}, {"_id": 1}):
         return _no(f"cooldown — last punch under {signal_engine_state['cooldown_min']}m ago")
 
-    from market_feed import get_bars
+    from market_feed import get_bars, refresh_bars_if_stale
+    await refresh_bars_if_stale()
     bars = get_bars()
-    if not bars:
-        await refresh_mnq()
-        bars = get_bars()
     agg = _aggregate_bars(bars, 60, 120) if bars else []
     if len(agg) < 30:
         return _no(f"warming up — only {len(agg)} 1m candles buffered")

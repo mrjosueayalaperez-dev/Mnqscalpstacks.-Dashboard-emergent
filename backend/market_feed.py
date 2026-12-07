@@ -40,6 +40,23 @@ _last_tick: Dict[str, Any] = {
 # Recent candle window for chart-aligned indicators (server-side fallback)
 _minute_bars: List[Dict[str, Any]] = []
 
+# Freshness bookkeeping for the bar cache. _bars_fetched_at is the wall-clock
+# time of the last SUCCESSFUL Yahoo fetch that replaced _minute_bars;
+# _last_fetch_attempt throttles retries so a closed market costs at most one
+# Yahoo call per BARS_REFRESH_MIN_INTERVAL_SECONDS across all callers.
+_bars_fetched_at: float = 0.0
+_last_fetch_attempt: float = 0.0
+
+# A cache whose last successful fetch is older than this is stale and must be
+# refreshed before it is served — regardless of whether it is non-empty.
+# (Fix for the 2026-12-06 Sunday freeze: the old code refreshed only when the
+# cache was completely empty, so Friday's bars were served all Sunday night.)
+BARS_FRESH_SECONDS: float = 120.0
+BARS_REFRESH_MIN_INTERVAL_SECONDS: float = 30.0
+# Display staleness: the newest bar may legitimately lag ~10 minutes (Yahoo
+# delay); beyond this the served window is reported stale to the client.
+BARS_DISPLAY_STALE_SECONDS: float = 900.0
+
 
 def _safe_float(v: Any, fallback: float = 0.0) -> float:
     """None-safe float coerce."""
@@ -167,6 +184,7 @@ def _compute_indicators(bars: List[Dict[str, Any]]) -> Dict[str, float]:
 
 async def refresh_once() -> Dict[str, Any]:
     """Pull fresh tick from Yahoo, update cache, return the snapshot."""
+    global _bars_fetched_at
     data = await _fetch_yahoo()
     if not data:
         _last_tick["stale"] = True
@@ -174,6 +192,7 @@ async def refresh_once() -> Dict[str, Any]:
 
     bars = data["bars"]
     _minute_bars[:] = bars  # update cached bars
+    _bars_fetched_at = time.time()
 
     indicators = _compute_indicators(bars)
     price = data["price"]
@@ -240,6 +259,47 @@ def get_last() -> Dict[str, Any]:
 
 def get_bars() -> List[Dict[str, Any]]:
     return list(_minute_bars)
+
+
+def bars_fetch_age_seconds() -> Optional[float]:
+    """Seconds since the last successful fetch that set the bar cache.
+    None when no fetch has ever succeeded in this process."""
+    if not _bars_fetched_at:
+        return None
+    return time.time() - _bars_fetched_at
+
+
+def last_bar_age_seconds() -> Optional[float]:
+    """Age of the newest cached bar relative to now. None when the cache is
+    empty. In normal operation this sits near the ~10-minute Yahoo delay."""
+    if not _minute_bars:
+        return None
+    return time.time() - _minute_bars[-1]["time"]
+
+
+def bars_display_stale() -> bool:
+    """True when the served window should be labeled stale to clients: no
+    bars at all, or the newest bar is older than the display threshold."""
+    age = last_bar_age_seconds()
+    return age is None or age > BARS_DISPLAY_STALE_SECONDS
+
+
+async def refresh_bars_if_stale() -> bool:
+    """Refresh the bar cache when its last successful fetch is older than
+    BARS_FRESH_SECONDS (or never happened). Throttled by
+    BARS_REFRESH_MIN_INTERVAL_SECONDS across attempts, success or failure,
+    so polling callers cannot hammer Yahoo while the market is closed.
+    Returns True when a refresh was attempted."""
+    global _last_fetch_attempt
+    age = bars_fetch_age_seconds()
+    if age is not None and age <= BARS_FRESH_SECONDS:
+        return False
+    now = time.time()
+    if now - _last_fetch_attempt < BARS_REFRESH_MIN_INTERVAL_SECONDS:
+        return False
+    _last_fetch_attempt = now
+    await refresh_once()
+    return True
 
 
 # ---------- WebSocket broadcaster ----------
