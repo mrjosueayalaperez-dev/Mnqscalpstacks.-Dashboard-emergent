@@ -3517,6 +3517,11 @@ api_router.include_router(_paper_bridge_api.build_paper_bridge_router())
 # OFF); see shadow_api.py / shadow_mode.py.
 import shadow_api as _shadow_api  # noqa: E402
 api_router.include_router(_shadow_api.build_shadow_router(require_write_key))
+# Intelligence Layer Step 3 (Dec 7, 2026): the recognition shadow read
+# surface — same operator key guard, read-only. Flag-gated by
+# RECOGNITION_SHADOW_ENABLED (default OFF); see
+# intelligence_layer/live_runner.py and shadow_api.py.
+api_router.include_router(_shadow_api.build_recognition_router(require_write_key))
 # Phase 2 pipeline ingest (Nov 28, 2026): the env-flagged wire from the
 # TradingView webhook route to the SignalPipeline -> Analyst -> bridge
 # chain. Default OFF; see pipeline_ingest.py for the contract.
@@ -3557,6 +3562,7 @@ async def seed_auth() -> None:
     _asyncio.create_task(configured_alert_engine_loop())
     _asyncio.create_task(daily_recap_loop())
     _asyncio.create_task(paper_bridge_time_exit_loop())
+    _asyncio.create_task(recognition_shadow_loop())
 
 
 
@@ -3903,6 +3909,47 @@ async def paper_bridge_time_exit_loop() -> None:
         except Exception as e:
             logger.error(f"Paper bridge time-exit error: {e}")
         await _asyncio.sleep(30)
+
+
+async def recognition_shadow_loop() -> None:
+    """Intelligence Layer Step 3 driver: run the recognition shadow
+    engine over the bars the paper system has recorded for the current
+    session, once a minute. Flag-gated by RECOGNITION_SHADOW_ENABLED
+    (default OFF): while the flag is off the loop constructs nothing
+    and creates no file. The runner is idempotent (re-running the same
+    bars journals no duplicates) and never raises; a shadow failure is
+    logged here and can never reach the paper path — the two systems
+    share nothing but the recorded bar buffer, read-only."""
+    await _asyncio.sleep(25)  # let the feed warm up
+    runner = None
+    while True:
+        try:
+            from intelligence_layer import recognition as _recognition
+            if not _recognition.recognition_enabled():
+                runner = None  # drop any store handle while off
+                await _asyncio.sleep(60)
+                continue
+            if runner is None:
+                from intelligence_layer.live_runner import (
+                    RecognitionLiveRunner)
+                runner = RecognitionLiveRunner()
+            from market_feed import get_bars as _recorded_bars
+            summary = await _asyncio.to_thread(
+                runner.run_once, _recorded_bars())
+            if summary.get("events_added"):
+                logger.info(
+                    "recognition shadow: +%d events (session %s, "
+                    "%d bars, store total %s)",
+                    summary["events_added"], summary.get("session_date"),
+                    summary.get("bars_considered"),
+                    summary.get("events_total_in_store"))
+            if summary.get("error"):
+                logger.error(
+                    f"Recognition shadow run failed: {summary['error']}")
+        except Exception as e:
+            logger.error(f"Recognition shadow loop error: {e}")
+            runner = None  # rebuild clean next tick; paper unaffected
+        await _asyncio.sleep(60)
 
 
 async def daily_recap_loop() -> None:
