@@ -33,9 +33,29 @@ from pydantic import BaseModel
 
 import paper_bridge_api
 import shadow_mode as sm
+from intelligence_layer import recognition as rec
 
 _store: Optional[sm.ShadowStore] = None
 _lock = threading.Lock()
+
+_recognition_store: Optional[rec.RecognitionShadowStore] = None
+_recognition_lock = threading.Lock()
+
+
+def get_recognition_store() -> Optional[rec.RecognitionShadowStore]:
+    """The process-wide recognition shadow store — or None when the
+    flag is off. Unlike the Stage 1 store, this getter must NEVER
+    construct on a disabled flag: ``RecognitionShadowStore`` creates
+    its file at construction, and Step 2's discipline is that a
+    disabled flag creates no store and no file. Construction happens
+    only through :func:`recognition.open_shadow_store`, which itself
+    returns None while ``RECOGNITION_SHADOW_ENABLED`` is off."""
+    global _recognition_store
+    if _recognition_store is None:
+        with _recognition_lock:
+            if _recognition_store is None:
+                _recognition_store = rec.open_shadow_store()
+    return _recognition_store
 
 
 def get_store() -> sm.ShadowStore:
@@ -128,5 +148,74 @@ def build_shadow_router(require_write_key) -> APIRouter:
                             "count": len(data["entries"]),
                             "total": data["total"],
                             "limit": clamped, "kind": kind}}
+
+    return router
+
+
+def build_recognition_router(require_write_key) -> APIRouter:
+    """Intelligence Layer Step 3 — the recognition shadow read surface.
+
+    Same guard and fail-closed posture as the Stage 1 shadow surface
+    above (operator write key: unconfigured → 503, wrong → 401). The
+    surface is read-only: recognition executes nothing, and this door
+    can only observe what the live runner journaled.
+
+    * ``GET /recognition-shadow/status`` — flag state and event
+      counts by kind.
+    * ``GET /recognition-shadow/events`` — the recent recognition
+      events (SETUP_ARMED / SETUP_CONFIRMED / WAIT / NO_SETUP) with
+      their evidence snapshots, most recent last.
+
+    With ``RECOGNITION_SHADOW_ENABLED`` off (the default), both
+    endpoints report the disabled state and no store is constructed
+    and no file created — the surface exists so its state is
+    observable, and it holds nothing.
+    """
+    router = APIRouter(prefix="/recognition-shadow", tags=["operator"])
+    guard = [Depends(require_write_key)]
+
+    @router.get("/status", dependencies=guard)
+    def recognition_status() -> Dict[str, Any]:
+        enabled = rec.recognition_enabled()
+        counts: Dict[str, int] = {}
+        total = 0
+        if enabled:
+            store = get_recognition_store()
+            if store is not None:
+                for ev in store.events():
+                    counts[ev["kind"]] = counts.get(ev["kind"], 0) + 1
+                total = store.count()
+        return {"surface": "recognition_shadow",
+                "environment": "SHADOW",
+                "data_label": "RECOGNITION_SHADOW",
+                "enabled": enabled,
+                "event_counts": counts,
+                "total_events": total}
+
+    @router.get("/events", dependencies=guard)
+    def recognition_events(
+            limit: int = Query(50),
+            kind: Optional[str] = Query(None),
+            session_date: Optional[str] = Query(None)) -> Dict[str, Any]:
+        clamped = max(1, min(int(limit), 200))
+        entries: list = []
+        total = 0
+        if rec.recognition_enabled():
+            store = get_recognition_store()
+            if store is not None:
+                all_events = store.events(session_date)
+                if kind is not None:
+                    all_events = [e for e in all_events
+                                  if e["kind"] == kind]
+                total = len(all_events)
+                entries = all_events[-clamped:]
+        return {"surface": "recognition_shadow_events",
+                "environment": "SHADOW",
+                "data_label": "RECOGNITION_SHADOW",
+                "journal": {"entries": entries,
+                            "count": len(entries),
+                            "total": total,
+                            "limit": clamped, "kind": kind,
+                            "session_date": session_date}}
 
     return router
