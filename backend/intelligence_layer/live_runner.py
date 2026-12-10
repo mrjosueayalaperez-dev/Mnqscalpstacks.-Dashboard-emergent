@@ -43,9 +43,11 @@ honest version of it:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Sequence
+from typing import (Any, Awaitable, Callable, Dict, List, Optional,
+                    Sequence)
 from zoneinfo import ZoneInfo
 
 from . import recognition as rec
@@ -207,3 +209,47 @@ class RecognitionLiveRunner:
     def close(self) -> None:
         if self.store is not None:
             self.store.close()
+
+
+async def run_shadow_tick(
+        runner: RecognitionLiveRunner,
+        refresh_bars: Callable[[], Awaitable[bool]],
+        get_bars: Callable[[], Sequence[Dict[str, Any]]],
+) -> Dict[str, Any]:
+    """One recognition shadow loop tick: refresh the recorded bar
+    buffer, then recognize over it, then log exactly one summary line.
+
+    The refresh is the loop's own job (2026-12-10 fix): the loop used
+    to consume the in-memory buffer without ever refreshing it, so
+    collection silently depended on incidental consumers (WebSocket
+    clients, candles polling, a gated legacy engine) and journaled
+    zero events across the Dec 8–9 sessions. ``refresh_bars`` is the
+    feed's staleness-aware, throttled refresh
+    (``market_feed.refresh_bars_if_stale``): a fresh buffer costs no
+    network call, and a stale one costs at most one bounded fetch.
+
+    Failure discipline: a refresh failure is caught, named in the
+    summary line, and the tick still recognizes over whatever bars
+    are buffered — it never propagates. The one-line log fires on
+    EVERY tick, including zero-event ticks, so a live-but-empty loop
+    is distinguishable from a dead one in the service logs (before
+    this fix a zero-event tick logged nothing at all).
+    """
+    refreshed = False
+    refresh_error: Optional[str] = None
+    try:
+        refreshed = bool(await refresh_bars())
+    except Exception as exc:  # shadow must never break paper
+        refresh_error = repr(exc)
+    summary = await asyncio.to_thread(runner.run_once, get_bars())
+    logger.info(
+        "recognition shadow tick: session %s, %s bars, +%d events "
+        "(store total %s), refreshed=%s, refresh_error=%s, error=%s",
+        summary.get("session_date"),
+        summary.get("bars_considered", 0),
+        summary.get("events_added", 0),
+        summary.get("events_total_in_store"),
+        refreshed, refresh_error, summary.get("error"))
+    summary["refreshed"] = refreshed
+    summary["refresh_error"] = refresh_error
+    return summary
