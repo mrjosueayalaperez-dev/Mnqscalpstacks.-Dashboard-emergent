@@ -3918,8 +3918,14 @@ async def recognition_shadow_loop() -> None:
     (default OFF): while the flag is off the loop constructs nothing
     and creates no file. The runner is idempotent (re-running the same
     bars journals no duplicates) and never raises; a shadow failure is
-    logged here and can never reach the paper path — the two systems
-    share nothing but the recorded bar buffer, read-only."""
+    logged here and can never reach the paper path. Each tick first
+    refreshes the recorded bar buffer itself (staleness-aware and
+    throttled in market_feed) — before the 2026-12-10 fix the loop
+    only consumed the buffer, so collection silently depended on
+    incidental consumers and journaled zero events across the
+    Dec 8–9 sessions — and logs one summary line per tick, including
+    zero-event ticks, so a live-but-empty loop is distinguishable
+    from a dead one."""
     await _asyncio.sleep(25)  # let the feed warm up
     runner = None
     while True:
@@ -3933,19 +3939,10 @@ async def recognition_shadow_loop() -> None:
                 from intelligence_layer.live_runner import (
                     RecognitionLiveRunner)
                 runner = RecognitionLiveRunner()
-            from market_feed import get_bars as _recorded_bars
-            summary = await _asyncio.to_thread(
-                runner.run_once, _recorded_bars())
-            if summary.get("events_added"):
-                logger.info(
-                    "recognition shadow: +%d events (session %s, "
-                    "%d bars, store total %s)",
-                    summary["events_added"], summary.get("session_date"),
-                    summary.get("bars_considered"),
-                    summary.get("events_total_in_store"))
-            if summary.get("error"):
-                logger.error(
-                    f"Recognition shadow run failed: {summary['error']}")
+            from intelligence_layer.live_runner import run_shadow_tick
+            from market_feed import get_bars, refresh_bars_if_stale
+            await run_shadow_tick(runner, refresh_bars_if_stale,
+                                  get_bars)
         except Exception as e:
             logger.error(f"Recognition shadow loop error: {e}")
             runner = None  # rebuild clean next tick; paper unaffected
