@@ -46,7 +46,7 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   falls back to a derived R target; a record lacking the range data
   its exit framework needs is REJECTED with ``EXIT_FRAMEWORK_MISSING``.
   Planned risk = stop ticks × $0.50 (MNQ tick value at qty 1) +
-  estimated fees/slippage must be ≤ $200.00, else the setup is
+  estimated fees/slippage must be ≤ $369.00, else the setup is
   REJECTED with ``RISK_CAP_EXCEEDED`` and journaled with the full
   planned-risk breakdown. The 16:00 ET session-close rule is carried
   by THREE routes under the Amendment A1 labeling rule (below): the
@@ -305,7 +305,10 @@ TICK_POINTS = 0.25
 #:
 #: Derivation, from the system's own numbers — not an invented round
 #: figure: the Stage 2 engine's largest contemplated bracket is
-#: MAX_BRACKET_TICKS = 400 ticks (100 points); the largest documented
+#: MAX_BRACKET_TICKS = 400 ticks (100 points) at derivation time
+#: (raised to 6,000 ticks by founder ruling, Dec 11, 2026; this band
+#: is unchanged — it guards print-to-print steps, not bracket size);
+#: the largest documented
 #: structural stops are 301 ticks (Strategy B, Nov 11, 2026) and 418
 #: ticks (Strategy A, Nov 5, 2026); the most violent session in the
 #: verified record (Nov 5, 2026) moved 669.50 points over a full 30
@@ -314,8 +317,9 @@ TICK_POINTS = 0.25
 #: even in a crash. The error classes this band exists to catch sit
 #: orders of magnitude beyond it: an extra-digit typo (10x) is
 #: ~954,000 ticks away, and a wrong-instrument print (ES vs MNQ) is
-#: ~78,800 ticks away. 1,000 ticks = 2.5x the engine's maximum bracket
-#: and ~2.4x the largest documented stop: wide enough never to reject
+#: ~78,800 ticks away. 1,000 ticks was 2.5x the engine's maximum
+#: bracket at derivation time and ~2.4x the largest documented stop:
+#: wide enough never to reject
 #: a legitimate print in any session in the record, tight enough to
 #: catch every error class by orders of magnitude. The band is
 #: print-to-print and session-independent (Globex hours widen spreads;
@@ -333,7 +337,8 @@ MAX_PRICE_DEVIATION_POINTS = MAX_PRICE_DEVIATION_TICKS * TICK_POINTS
 
 #: Maximum planned risk per Strategy B paper trade, in dollars,
 #: INCLUDING the estimated fees and slippage below.
-B_PAPER_RISK_CAP_DOLLARS = 200.00
+#: (Raised $200 -> $369 by founder decision, Dec 5, 2026.)
+B_PAPER_RISK_CAP_DOLLARS = 369.00
 #: MNQ tick value at quantity 1: $2.00 per point / 4 ticks per point
 #: (the same $2-per-point figure Stage 2's _pnl_for_close uses).
 B_PAPER_TICK_DOLLARS = 0.50
@@ -400,7 +405,7 @@ def _b_planned_risk(stop_ticks: int) -> Dict[str, Any]:
     """Planned-risk breakdown for one Strategy B paper trade:
     stop_ticks × $0.50 (tick value, qty 1) + $4.00 estimated
     round-trip fees + $1.00 estimated slippage (2 ticks), against
-    the $200.00 founder-approved cap. All figures are dollars."""
+    the $369.00 founder-approved cap. All figures are dollars."""
     stop_dollars = round(stop_ticks * B_PAPER_TICK_DOLLARS, 2)
     total = round(stop_dollars + B_PAPER_EST_FEES_RT_DOLLARS
                   + B_PAPER_EST_SLIPPAGE_DOLLARS, 2)

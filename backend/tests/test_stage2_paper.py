@@ -401,8 +401,8 @@ def test_oversized_alert_rejected(client, srv):
     assert body["auto_execution"]["status"] == "rejected"
     assert body["auto_execution"]["reason"] == "quantity_exceeds_max_10"
     assert _orders(srv) == []
-    r2 = _alert(client, _buy_alert(action="SELL", sl_ticks=5000))
-    assert r2.json()["auto_execution"]["reason"] == "bracket_ticks_exceed_max_400"
+    r2 = _alert(client, _buy_alert(action="SELL", sl_ticks=6001))
+    assert r2.json()["auto_execution"]["reason"] == "bracket_ticks_exceed_max_6000"
     assert _orders(srv) == []
 
 
@@ -412,7 +412,7 @@ def test_validate_order_qty_ceiling(srv):
     with pytest.raises(HTTPException) as ei:
         srv._validate_order(order, 9999999999.0)
     assert ei.value.status_code == 400
-    order2 = srv.OperatorOrder(action="BUY", qty=1, sl_ticks=401)
+    order2 = srv.OperatorOrder(action="BUY", qty=1, sl_ticks=6001)
     with pytest.raises(HTTPException):
         srv._validate_order(order2, 9999999999.0)
 

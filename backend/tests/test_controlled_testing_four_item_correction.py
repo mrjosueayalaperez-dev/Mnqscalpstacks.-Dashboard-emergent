@@ -216,13 +216,13 @@ def test_risk_cap_rejection_still_journals_rejected(harness):
     # planned-risk breakdown is computed and journaled), the call
     # site passes no outcome, and the recorded outcome remains
     # REJECTED exactly as before the correction.
-    rec = _b_record_with(harness, entry=200.0, stop=102.25,
+    rec = _b_record_with(harness, entry=200.0, stop=17.75,
                          range_low=100.0, range_high=260.0)
     harness.bridge.set_automation_paused(False)
     res = harness.bridge.execute_record(rec)
     assert res["status"] == "REJECTED"
     assert res["reason"] == pb.R_RISK_CAP
-    assert res["risk_decision"]["planned_risk"]["total"] == 200.50
+    assert res["risk_decision"]["planned_risk"]["total"] == 369.50
     assert res["risk_decision"]["outcome"] == "REJECTED"
     entries = _rejection_entries(harness.bridge)
     assert len(entries) == 1
@@ -243,7 +243,7 @@ SCRATCH_HEAD = """# Controlled Paper-Testing Fixtures — FIXTURE SPECIFICATION 
 
 | Constant | Value |
 |---|---|
-| B paper risk cap | $200.00 |
+| B paper risk cap | $369.00 |
 | Declared simulated session date | **Monday, November 23, 2026** |
 
 Planned-risk formula (B): stop_ticks × $0.50 + $4.00 est. fees + $1.00 est. slippage.

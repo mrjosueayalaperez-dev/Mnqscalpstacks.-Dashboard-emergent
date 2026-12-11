@@ -197,11 +197,11 @@ def test_b_valid_qualification_full_chain(harness):
     assert res["review"]["explanation_source"] == LABEL
     # The journal carries the planned-risk breakdown: 76 stop ticks
     # x $0.50 = $38.00 + $4.00 est. fees + $1.00 est. slippage = $43.00,
-    # within the $200.00 cap.
+    # within the $369.00 cap.
     planned = res["risk_decision"]["planned_risk"]
     assert planned == {"stop_ticks": 76, "stop_dollars": 38.0,
                        "est_fees": 4.0, "est_slippage": 1.0,
-                       "total": 43.0, "cap_dollars": 200.0,
+                       "total": 43.0, "cap_dollars": 369.0,
                        "within_cap": True}
     assert res["risk_decision"]["target"] == 130.0
     # Reproducibility: the stored execution carries the full inputs.
@@ -373,14 +373,15 @@ def test_risk_bound_exceeded_journaled(harness):
     # now held before risk validation, so the ceiling is exercised on
     # the B path — a record whose STOP is comfortably inside the $200
     # cap (100 ticks = $55.00 planned) but whose opposite-boundary
-    # TARGET sits 480 ticks away (> MAX_BRACKET_TICKS 400).
+    # TARGET sits 6,001 ticks away (> MAX_BRACKET_TICKS 6,000, raised
+    # from 400 by founder ruling, Dec 11, 2026).
     out = harness.b_record()
     rec = copy.deepcopy(out["record"])
     rec["risk"]["proposed_entry"] = 200.0
     rec["risk"]["structural_stop"] = 175.0
     rec["risk"]["stop_distance_points"] = 25.0
     rec["market_state"]["price"] = 200.0
-    rec["market_state"]["range_high"] = 320.0
+    rec["market_state"]["range_high"] = 1700.25
     rec["market_state"]["range_low"] = 170.0
     harness.bridge.set_automation_paused(False)
     res = harness.bridge.execute_record(rec)
@@ -585,7 +586,7 @@ def test_status_endpoint_matches_journal(harness, monkeypatch):
     # The founder-approved Strategy B paper profile is on the surface,
     # stated as paper parameters.
     b_profile = body["risk"]["strategy_b_paper_profile"]
-    assert b_profile["risk_cap_dollars"] == 200.0
+    assert b_profile["risk_cap_dollars"] == 369.0
     assert b_profile["qty"] == 1
     assert b_profile["est_fees_round_trip_dollars"] == 4.0
     assert b_profile["est_slippage_dollars"] == 1.0
@@ -607,7 +608,7 @@ def test_status_endpoint_matches_journal(harness, monkeypatch):
 #
 # Planned risk = stop ticks x $0.50 (MNQ tick value, qty 1) + $4.00
 # estimated round-trip fees + $1.00 estimated slippage (2 ticks);
-# cap $200.00. The stop is used exactly as recorded; an over-cap
+# cap $369.00. The stop is used exactly as recorded; an over-cap
 # setup is rejected and journaled, never resized.
 # ---------------------------------------------------------------------------
 
@@ -637,7 +638,7 @@ def _short_bars():
 
 def test_b_profile_accept_301_tick_long(harness):
     # The measured shape: a 301-tick stop = $150.50 + $5.00 estimates
-    # = $155.50 planned risk, inside the $200.00 cap.
+    # = $155.50 planned risk, inside the $369.00 cap.
     rec = _b_record_with(harness, entry=160.25, stop=85.0,
                          range_low=85.0, range_high=200.0)
     harness.bridge.set_automation_paused(False)
@@ -675,41 +676,45 @@ def test_b_profile_accept_301_tick_short(harness):
     assert order["resulting_position"]["side"] == "SHORT"
 
 
-def test_b_profile_boundary_exactly_at_cap_accepted(harness):
-    # 390 stop ticks x $0.50 = $195.00 + $5.00 estimates = exactly
-    # $200.00 planned — at the cap is within the cap.
-    rec = _b_record_with(harness, entry=200.0, stop=102.5,
+def test_b_profile_boundary_exactly_at_cap_within_cap(harness):
+    # 728 stop ticks x $0.50 = $364.00 + $5.00 estimates = exactly
+    # $369.00 planned — at the cap is within the cap (founder
+    # decision, Dec 5, 2026: cap raised $200 -> $369).
+    rec = _b_record_with(harness, entry=200.0, stop=18.0,
                          range_low=100.0, range_high=260.0)
     harness.bridge.set_automation_paused(False)
     res = harness.bridge.execute_record(rec)
-    assert res["status"] == "EXECUTED"
     planned = res["risk_decision"]["planned_risk"]
-    assert planned["stop_ticks"] == 390
-    assert planned["total"] == 200.00
+    assert planned["stop_ticks"] == 728
+    assert planned["total"] == 369.00
     assert planned["within_cap"] is True
-    assert res["order"]["sl_price"] == 102.5
-    assert res["order"]["tp_price"] == 260.0
+    # At the cap passes the cap gate, and 728 stop ticks is inside
+    # the bracket ceiling (MAX_BRACKET_TICKS = 6,000 since the
+    # founder ruling of Dec 11, 2026) — the record executes.
+    assert res["status"] == "EXECUTED"
+    assert harness.bridge.status()["paper"]["position"]["side"] \
+        is not None
 
 
 def test_b_profile_over_cap_rejected_and_journaled(harness):
-    # One tick past the boundary case: 391 stop ticks = $195.50 +
-    # $5.00 = $200.50 planned — over the cap, so the setup is
+    # One tick past the boundary case: 729 stop ticks = $364.50 +
+    # $5.00 = $369.50 planned — over the cap, so the setup is
     # rejected with the computed total stated, never resized.
-    rec = _b_record_with(harness, entry=200.0, stop=102.25,
+    rec = _b_record_with(harness, entry=200.0, stop=17.75,
                          range_low=100.0, range_high=260.0)
     harness.bridge.set_automation_paused(False)
     res = harness.bridge.execute_record(rec)
     assert res["status"] == "REJECTED"
     assert res["reason"] == pb.R_RISK_CAP
-    assert res["risk_decision"]["planned_risk"]["total"] == 200.50
+    assert res["risk_decision"]["planned_risk"]["total"] == 369.50
     assert res["risk_decision"]["planned_risk"]["within_cap"] is False
-    assert "$200.50" in res["risk_decision"]["detail"]
+    assert "$369.50" in res["risk_decision"]["detail"]
     # Journaled with the breakdown; no position was taken.
     stored = harness.bridge._get_execution(rec["signal_id"])
     assert stored["status"] == "REJECTED"
     assert stored["reason"] == pb.R_RISK_CAP
     assert stored["risk_decision"]["planned_risk"]["stop_dollars"] == \
-        195.50
+        364.50
     assert pb.R_RISK_CAP in _journal_kinds(harness.bridge)
     assert harness.bridge.status()["paper"]["position"]["side"] is None
 

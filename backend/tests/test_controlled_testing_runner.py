@@ -40,7 +40,7 @@ SCRATCH_FIXTURES = """# Controlled Paper-Testing Fixtures — FIXTURE SPECIFICAT
 
 | Constant | Value |
 |---|---|
-| B paper risk cap | $200.00 |
+| B paper risk cap | $369.00 |
 | Declared simulated session date | **Monday, November 23, 2026** |
 
 Planned-risk formula (B): stop_ticks × $0.50 + $4.00 est. fees + $1.00 est. slippage.
@@ -68,14 +68,14 @@ Planned-risk formula (B): stop_ticks × $0.50 + $4.00 est. fees + $1.00 est. sli
 
 **P9-S1 — LONG to target.**
 Record: `signal_id "CT-P9-S1"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:05:00-05:00` · classification LONG / `"qualified"` · market_state: price 20000.00, range_high 20075.25, range_low 19920.00, vwap {19980.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20000.00, structural_stop 19924.75, stop_distance_points 75.25.
-Arithmetic: stop 75.25 pts = **301 ticks** → planned risk 301 × $0.50 + $4.00 + $1.00 = **$155.50 ≤ $200.00**, within cap. Target = range_high 20075.25 (301 ticks).
+Arithmetic: stop 75.25 pts = **301 ticks** → planned risk 301 × $0.50 + $4.00 + $1.00 = **$155.50 ≤ $369.00**, within cap. Target = range_high 20075.25 (301 ticks).
 Supplied prices: 20040.00 @ `2026-11-23T15:12:00-05:00`; 20075.25 @ `2026-11-23T15:20:00-05:00`.
 Expected closure: bracket take-profit at 20075.25; realized (20075.25 − 20000.00) × $2.00 = **+$150.50**; cumulative **+$150.50**.
 
 **P9-S2 — risk-cap rejection.**
 Before this step, `reset_cooldown()` is applied.
-Record: `signal_id "CT-P9-S2"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:30:00-05:00` · classification LONG / `"qualified"` · market_state: price 20100.00, range_high 20175.25, range_low 20020.00, vwap {20080.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20100.00, structural_stop 20002.25, stop_distance_points 97.75.
-Expected: rejection reason `RISK_CAP_EXCEEDED`; the planned-risk breakdown is stop_ticks 391, stop_dollars 195.50, est_fees 4.00, est_slippage 1.00, total 200.50, cap_dollars 200.00, within_cap: false; cumulative unchanged (+$150.50).
+Record: `signal_id "CT-P9-S2"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:30:00-05:00` · classification LONG / `"qualified"` · market_state: price 20100.00, range_high 20175.25, range_low 20020.00, vwap {20080.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20100.00, structural_stop 19917.75, stop_distance_points 182.25.
+Expected: rejection reason `RISK_CAP_EXCEEDED`; the planned-risk breakdown is stop_ticks 729, stop_dollars 364.50, est_fees 4.00, est_slippage 1.00, total 369.50, cap_dollars 369.00, within_cap: false; cumulative unchanged (+$150.50).
 
 **P9-S3 — scheduled time exit.**
 Before this step, `reset_cooldown()` is applied.
@@ -126,7 +126,7 @@ def test_parser_reads_scratch_fixtures():
     spec = fx.parse_fixtures(SCRATCH_FIXTURES)
     assert spec.version == "0.1"
     assert spec.session_date_iso == "2026-11-23"
-    assert spec.profile == {"risk_cap_dollars": 200.0,
+    assert spec.profile == {"risk_cap_dollars": 369.0,
                             "est_fees_round_trip_dollars": 4.0,
                             "est_slippage_dollars": 1.0}
     pack = spec.packs[9]
@@ -150,7 +150,7 @@ def test_parser_reads_scratch_fixtures():
     assert [op.kind for op in s3.ops] == [
         "COOLDOWN_RESET", "PRESENT", "PRICE", "TICK"]
     assert s2.ops[1].present_exp.reason == "RISK_CAP_EXCEEDED"
-    assert s2.ops[1].present_exp.planned_breakdown["total"] == 200.50
+    assert s2.ops[1].present_exp.planned_breakdown["total"] == 369.50
     assert s3.ops[-1].close_exp.exit_reason == "TIME_EXIT"
     assert s3.ops[-1].close_exp.price_age_seconds == 300.0
     assert s1.cumulative_after == 150.50
