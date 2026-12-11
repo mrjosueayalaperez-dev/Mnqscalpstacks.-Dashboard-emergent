@@ -68,7 +68,7 @@ class Limits:
     target_account: str = SIM_ACCOUNT
     symbol: str = "MNQ"
     qty: int = 1
-    planned_risk_cap_dollars: float = 200.00
+    planned_risk_cap_dollars: float = 369.00
     daily_loss_limit_dollars: float = 300.00
     max_trades_per_day: int = 6
     entries_close: dt_time = dt_time(15, 15)

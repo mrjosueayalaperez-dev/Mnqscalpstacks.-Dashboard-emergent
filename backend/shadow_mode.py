@@ -62,9 +62,10 @@ FLATTEN_DEADLINE_ET = "15:30"     # engine-side flatten deadline
 HOST_HARD_FLATTEN_ET = "15:40"    # host/AddOn independent hard flatten
 
 #: Paper-profile values carried verbatim (founder-approved Nov 21,
-#: 2026): 1 MNQ, $200 planned-risk cap incl. estimated fees/slippage.
+#: 2026; cap raised $200 -> $369 by founder decision, Dec 5, 2026):
+#: 1 MNQ, $369 planned-risk cap incl. estimated fees/slippage.
 PAPER_PROFILE_QTY = 1
-PLANNED_RISK_CAP_DOLLARS = 200.00
+PLANNED_RISK_CAP_DOLLARS = 369.00
 
 #: An intent is single-use and short-lived: it dies unused seconds
 #: after issue (design §2.2, hop [5]→[6]).

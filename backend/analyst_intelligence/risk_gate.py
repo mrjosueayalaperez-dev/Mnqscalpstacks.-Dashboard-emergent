@@ -8,8 +8,9 @@ cancels NO orders, and an ELIGIBLE verdict is NOT an execution — the
 paper bridge remains the only simulated-execution path, and automation
 stays paused until the founder's explicit resume word.
 
-Founder-approved profile (Nov 21, 2026) — DO NOT CHANGE HERE:
-  Strategy B only · 1 MNQ · max planned risk $200 incl. $4 fees + $1
+Founder-approved profile (Nov 21, 2026; risk cap raised to $369
+by founder decision, Dec 5, 2026) — DO NOT CHANGE HERE:
+  Strategy B only · 1 MNQ · max planned risk $369 incl. $4 fees + $1
   slippage (=$5) · stop never widened · target = opposite confirmed 15m
   range boundary · time exit 16:00 ET · Strategy A ATTENDED_ONLY.
 MNQ point value: $2 per point per contract (0.25 tick = $0.50).
@@ -22,7 +23,7 @@ from typing import Dict, List
 PROFILE = {
     "strategy": "B",
     "qty": 1,
-    "max_planned_risk_dollars": 200.0,
+    "max_planned_risk_dollars": 369.0,
     "fees_dollars": 4.0,
     "slippage_dollars": 1.0,
     "dollars_per_point": 2.0,      # MNQ, 1 contract

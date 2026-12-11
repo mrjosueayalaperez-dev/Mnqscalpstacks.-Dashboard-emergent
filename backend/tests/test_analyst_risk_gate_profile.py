@@ -1,6 +1,6 @@
 """Strategy B independent risk gate (analyst_intelligence.risk_gate) —
 Directive §7 items 14-20. The gate validates; it never executes.
-Founder profile: 1 MNQ, $200 cap incl. $4 fees + $1 slippage, stop
+Founder profile: 1 MNQ, $369 cap incl. $4 fees + $1 slippage, stop
 never widened, target = opposite 15m boundary, time exit 16:00 ET.
 """
 import os
@@ -25,15 +25,15 @@ def test_gate_blocks_when_risk_not_approved():  # §7.14
     assert v["verdict"] == "BLOCKED" and "RISK_NOT_APPROVED" in v["blocks"]
 
 
-def test_profile_one_mnq_200_cap():  # §7.15
+def test_profile_one_mnq_369_cap():  # §7.15
     assert PROFILE["qty"] == 1
-    assert PROFILE["max_planned_risk_dollars"] == 200.0
-    assert planned_risk(200.0, 102.5) == 200.0      # 390 ticks exactly
-    assert planned_risk(200.0, 102.25) == 200.5     # 391 ticks: over
+    assert PROFILE["max_planned_risk_dollars"] == 369.0
+    assert planned_risk(200.0, 18.0) == 369.0      # 728 ticks exactly
+    assert planned_risk(200.0, 17.75) == 369.5     # 729 ticks: over
 
 
 def test_risk_cap_exceeded_blocks():  # §7.15
-    v = evaluate(GOOD, OPEN, entry=100.0, stop=2.0, side="LONG")
+    v = evaluate(GOOD, OPEN, entry=100.0, stop=-85.0, side="LONG")
     assert "RISK_CAP_EXCEEDED" in v["blocks"]
 
 

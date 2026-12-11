@@ -2786,8 +2786,12 @@ _ORDER_COOLDOWN_MS = 1500
 
 # Stage 2 safety ceilings (Zelator PR #24 review, finding 2): hard caps on
 # every order path — a malformed alert must never size an outsized position.
+# Bracket ceiling raised 400 -> 6,000 ticks by founder ruling, Dec 11, 2026
+# (with the Strategy B paper risk cap $200 -> $369): structural targets at
+# the opposite 15m range boundary routinely sit thousands of ticks away,
+# and the 400-tick ceiling rejected every qualified setup. Paper only.
 MAX_ORDER_QTY = 10
-MAX_BRACKET_TICKS = 400
+MAX_BRACKET_TICKS = 6000
 
 
 # ---- Stage 2: operator-state persistence (readiness finding F1) ----

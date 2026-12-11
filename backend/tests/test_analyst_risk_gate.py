@@ -6,7 +6,7 @@ become an execution path, and the Strategy B paper bridge
 (``paper_bridge.PaperBridge``) must keep enforcing the founder-approved
 paper profile (Nov 21, 2026) exactly as it does today:
 
-    1 MNQ · planned risk <= $200.00/trade incl. $4.00 estimated fees
+    1 MNQ · planned risk <= $369.00/trade incl. $4.00 estimated fees
     + $1.00 estimated slippage · stop used exactly as recorded, never
     widened · target = opposite 15-minute range boundary from the
     record's own fields · 16:00 ET time exit · Strategy A
@@ -344,31 +344,35 @@ def test_qty_forced_to_profile_one_mnq(harness):
     assert res["order"]["resulting_position"]["qty"] == 1
 
 
-def test_risk_cap_boundary_exactly_200_accepted(harness):
-    # Verified Nov 30: 390 stop ticks x $0.50 = $195.00 + $4.00 fees
-    # + $1.00 slippage = exactly $200.00 — at the cap is within it.
-    rec = acc._b_record_with(harness, entry=200.0, stop=102.5,
+def test_risk_cap_boundary_exactly_369_within_cap(harness):
+    # 728 stop ticks x $0.50 = $364.00 + $4.00 fees + $1.00
+    # slippage = exactly $369.00 — at the cap is within it
+    # (founder decision, Dec 5, 2026: cap raised $200 -> $369).
+    # 728 stop ticks is inside the bracket ceiling
+    # (MAX_BRACKET_TICKS = 6,000 since the founder ruling of
+    # Dec 11, 2026) — the record executes.
+    rec = acc._b_record_with(harness, entry=200.0, stop=18.0,
                              range_low=100.0, range_high=260.0)
     harness.bridge.set_automation_paused(False)
     res = harness.bridge.execute_record(rec)
-    assert res["status"] == "EXECUTED"
     planned = res["risk_decision"]["planned_risk"]
-    assert planned["stop_ticks"] == 390
-    assert planned["total"] == 200.00
+    assert planned["stop_ticks"] == 728
+    assert planned["total"] == 369.00
     assert planned["within_cap"] is True
+    assert res["status"] == "EXECUTED"
 
 
-def test_risk_cap_200_50_rejected_risk_cap_exceeded(harness):
-    # One tick past: 391 ticks = $195.50 + $5.00 = $200.50 planned.
-    rec = acc._b_record_with(harness, entry=200.0, stop=102.25,
+def test_risk_cap_369_50_rejected_risk_cap_exceeded(harness):
+    # One tick past: 729 ticks = $364.50 + $5.00 = $369.50 planned.
+    rec = acc._b_record_with(harness, entry=200.0, stop=17.75,
                              range_low=100.0, range_high=260.0)
     harness.bridge.set_automation_paused(False)
     res = harness.bridge.execute_record(rec)
     assert res["status"] == "REJECTED"
     assert res["reason"] == pb.R_RISK_CAP
     planned = res["risk_decision"]["planned_risk"]
-    assert planned["stop_ticks"] == 391
-    assert planned["total"] == 200.50
+    assert planned["stop_ticks"] == 729
+    assert planned["total"] == 369.50
     assert planned["within_cap"] is False
     assert pb.R_RISK_CAP in _journal_reasons(harness.bridge)
     assert harness.bridge.status()["paper"]["position"]["side"] is None
@@ -386,7 +390,7 @@ def test_stop_used_exactly_never_widened_or_narrowed(harness):
     assert res["order"]["sl_price"] == 85.0
     assert res["risk_decision"]["structural_stop"] == 85.0
     # And an over-cap stop is REJECTED, never resized to fit the cap
-    # (the 391-tick case above takes no position at all).
+    # (the 729-tick case above takes no position at all).
 
 
 def test_target_is_opposite_range_boundary_long(harness):

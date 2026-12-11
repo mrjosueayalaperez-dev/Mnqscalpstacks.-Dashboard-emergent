@@ -73,7 +73,7 @@ def test_valid_intent_passes():
     ({"strategy_id": "STRATEGY_A"}, "STRATEGY_OUT_OF_SCOPE"),
     ({"symbol": "ES"}, "WRONG_SYMBOL"),
     ({"qty": 2}, "WRONG_QTY"),
-    ({"planned_risk": {"total": 200.01}}, "RISK_CAP_EXCEEDED"),
+    ({"planned_risk": {"total": 369.01}}, "RISK_CAP_EXCEEDED"),
     ({"planned_risk": None}, "PLANNED_RISK_MISSING"),
     ({"structural_stop": None}, "EXIT_FRAMEWORK_MISSING"),
     ({"target": None}, "EXIT_FRAMEWORK_MISSING"),
@@ -165,7 +165,7 @@ def test_main_refuses_non_sim_account(tmp_path):
 def test_limits_from_engine_rejects_non_sim():
     payload = {"limits": {
         "target_account": "LiveAccount", "symbol": "MNQ", "qty": 1,
-        "planned_risk_cap_dollars": 200.0,
+        "planned_risk_cap_dollars": 369.0,
         "daily_loss_limit_dollars": 300.0, "max_trades_per_day": 6,
         "entries_close_et": "15:15", "flatten_deadline_et": "15:30",
         "host_hard_flatten_et": "15:40"}}
