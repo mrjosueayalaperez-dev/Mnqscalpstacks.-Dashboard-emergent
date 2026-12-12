@@ -1,16 +1,20 @@
 import React, { useState } from "react";
-import { Copy, Check, X, LineChart, Grid3x3, BarChart2, BarChart3 } from "lucide-react";
+import { Copy, Check, X, LineChart, Grid3x3, BarChart2, BarChart3, Rows3 } from "lucide-react";
 
 export const CHART_MODES = [
   { id: "standard", label: "Standard", desc: "TradingView candles + live tape", icon: LineChart },
   { id: "footprint", label: "Footprint", desc: "Buy × sell volume per price cell", icon: Grid3x3 },
   { id: "delta", label: "Delta", desc: "Buy vs sell pressure per bar", icon: BarChart2 },
   { id: "volume_profile", label: "Volume Profile", desc: "Volume at price with POC", icon: BarChart3 },
+  { id: "dom", label: "DOM", desc: "Buy × sell ladder from live tape", icon: Rows3 },
 ];
 
-/** NinjaTrader-style blue circle switcher + bottom sheet (mobile) / modal (desktop). */
+/** NinjaTrader-style blue switcher pill + bottom sheet (mobile) / modal (desktop).
+ *  The pill carries the active mode's name — an unlabeled icon alone
+ *  was undiscoverable (founder, Dec 6, 2026). */
 export const ChartModeSwitcher = ({ mode, onChange }) => {
   const [open, setOpen] = useState(false);
+  const current = CHART_MODES.find((m) => m.id === mode) || CHART_MODES[0];
 
   const select = (id) => {
     onChange(id);
@@ -21,11 +25,14 @@ export const ChartModeSwitcher = ({ mode, onChange }) => {
     <>
       <button
         onClick={() => setOpen(true)}
-        aria-label="Switch chart mode"
-        className="w-8 h-8 shrink-0 rounded-full bg-[#007AFF] hover:bg-[#0A84FF] flex items-center justify-center shadow-lg shadow-[#007AFF]/40 transition-transform duration-100 active:scale-90"
+        aria-label={`Switch chart mode — current: ${current.label}`}
+        className="h-8 shrink-0 rounded-full bg-[#007AFF] hover:bg-[#0A84FF] flex items-center gap-1.5 pl-2 pr-2.5 shadow-lg shadow-[#007AFF]/40 transition-transform duration-100 active:scale-95"
         data-testid="chart-mode-btn"
       >
-        <Copy className="w-4 h-4 text-white" />
+        <Copy className="w-4 h-4 text-white shrink-0" />
+        <span className="text-[0.6rem] font-black tracking-wide text-white leading-none whitespace-nowrap" data-testid="chart-mode-current">
+          {current.label}
+        </span>
       </button>
 
       {open && (
