@@ -63,7 +63,16 @@ def adapt_bars(raw_bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     low, close}). Accepts engine bars (``ts`` as datetime or ISO
     string) and the server feed's bars (``time`` as epoch seconds,
     the market_feed buffer shape). Bars missing a timestamp or any
-    OHLC field are dropped — the recognizer never sees a partial bar."""
+    OHLC field are dropped — the recognizer never sees a partial bar.
+
+    Volume (Stage 4, contract OI-2): when a raw bar carries a numeric
+    ``volume``, it is carried through as an optional ``volume`` key —
+    the A5 classifier (intelligence_layer.volcandle) reads it. Bars
+    without volume (or with a non-numeric volume) produce exactly the
+    pre-Stage-4 output: no ``volume`` key, nothing else changed. The
+    recognizer ignores the key entirely. Feed volume is delayed
+    E-mini NQ=F volume, never MNQ volume — the labeling lives on the
+    A5 records that consume it, per the interface contract."""
     out: List[Dict[str, Any]] = []
     for bar in raw_bars or []:
         try:
@@ -75,9 +84,16 @@ def adapt_bars(raw_bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 ts = datetime.fromtimestamp(float(bar["time"]), _ET)
             else:
                 continue
-            out.append({"ts": ts, "open": float(bar["open"]),
-                        "high": float(bar["high"]), "low": float(bar["low"]),
-                        "close": float(bar["close"])})
+            adapted = {"ts": ts, "open": float(bar["open"]),
+                       "high": float(bar["high"]), "low": float(bar["low"]),
+                       "close": float(bar["close"])}
+            vol = bar.get("volume")
+            if vol is not None:
+                try:
+                    adapted["volume"] = float(vol)
+                except (TypeError, ValueError):
+                    pass  # non-numeric volume: omit, never fabricate
+            out.append(adapted)
         except (KeyError, TypeError, ValueError):
             continue
     return sorted(out, key=lambda b: b["ts"])

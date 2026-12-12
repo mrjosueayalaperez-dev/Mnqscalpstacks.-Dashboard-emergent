@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Radio } from "lucide-react";
+import { buildDomLadder, groupTapeEvents, sessionizeBars, computeLines, lineRead } from "./domLadder";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmtP = (v) => (typeof v === "number" ? v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
@@ -169,12 +170,145 @@ const FootprintView = ({ candles }) => {
   );
 };
 
-const TITLES = { footprint: "FOOTPRINT", delta: "DELTA", volume_profile: "VOLUME PROFILE" };
+// ---------- DOM (TAPE LADDER) ----------
+const LINE_SHORT = { range_high: "RH", range_low: "RL", swing_high: "SH", swing_low: "SL" };
+const LINE_NAME = { range_high: "RANGE HIGH", range_low: "RANGE LOW", swing_high: "SWING HIGH", swing_low: "SWING LOW" };
+const POSITION_TEXT = {
+  ABOVE_SWING_HIGH: "ABOVE SWING HIGH",
+  ABOVE_RANGE_HIGH: "ABOVE RANGE — BELOW SWING",
+  INSIDE_RANGE: "INSIDE RANGE",
+  BELOW_RANGE_LOW: "BELOW RANGE — ABOVE SWING",
+  BELOW_SWING_LOW: "BELOW SWING LOW",
+  UNKNOWN: "",
+};
+const TREND_GLYPH = { building: "▲", fading: "▼", steady: "•", none: "" };
+const RECENT_BARS = 10;
+
+const DomView = ({ candles, lastClose, lines }) => {
+  const ladder = useMemo(
+    () => buildDomLadder(candles, { lines, recentBars: RECENT_BARS }),
+    [candles, lines]
+  );
+  const events = useMemo(() => groupTapeEvents(candles).slice(-5).reverse(), [candles]);
+  const read = useMemo(
+    () => lineRead(lines, lastClose, Math.max(ladder.step / 2, 0.25)),
+    [lines, lastClose, ladder.step]
+  );
+  const currentRowRef = useRef(null);
+  useEffect(() => {
+    currentRowRef.current?.scrollIntoView({ block: "center" });
+  }, [ladder]);
+
+  const readText = read.testing.length
+    ? `TESTING ${read.testing.map((k) => LINE_NAME[k]).join(" + ")}`
+    : POSITION_TEXT[read.position] || "";
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[0.6rem] font-mono text-zinc-500">
+          TAPE LADDER · SELL × BUY AT PRICE (1m × {candles.length}) · {fmtV(ladder.step)}-PT ROWS
+        </span>
+        {readText && (
+          <span className={`text-[0.6rem] font-mono font-bold ${read.testing.length ? "text-[#FFCC00]" : "text-[#007AFF]"}`} data-testid="dom-line-read">
+            {readText}
+          </span>
+        )}
+      </div>
+      {lines && (
+        <div className="flex flex-wrap items-center gap-1 mb-2" data-testid="dom-lines">
+          {Object.keys(LINE_SHORT).map((k) => (
+            <span key={k} className={`px-1.5 py-0.5 rounded-[2px] text-[0.5rem] font-mono border ${typeof lines[k] === "number" ? "border-[#FFCC00]/40 text-[#FFCC00] bg-[#FFCC00]/5" : "border-white/10 text-zinc-600"}`}>
+              {LINE_SHORT[k]} {typeof lines[k] === "number" ? fmtP(lines[k]) : `— ${lines.reasons?.[k] || "N/A"}`}
+            </span>
+          ))}
+          <span className="text-[0.5rem] font-mono text-zinc-600" title="Levels are derived from America/New_York calendar-day bars — a provisional approximation of canonical futures sessions until the intelligence layer serves completed-session lines directly.">
+            LINES: CALENDAR-DAY APPROX.
+          </span>
+        </div>
+      )}
+      <div className="flex items-center gap-1.5 mb-1 px-0.5">
+        <span className="w-[4.25rem] shrink-0 text-right text-[0.5rem] font-mono text-zinc-600">SELL</span>
+        <span className="flex-1" />
+        <span className="w-16 shrink-0 text-center text-[0.5rem] font-mono text-zinc-600">PRICE</span>
+        <span className="flex-1" />
+        <span className="w-[4.25rem] shrink-0 text-[0.5rem] font-mono text-zinc-600">BUY</span>
+      </div>
+      <div className="max-h-80 overflow-y-auto space-y-[2px] pr-0.5">
+        {ladder.rows.map((r) => {
+          const sellW = (r.sell / ladder.maxSide) * 100;
+          const buyW = (r.buy / ladder.maxSide) * 100;
+          const sellRecentW = (r.recentSell / ladder.maxSide) * 100;
+          const buyRecentW = (r.recentBuy / ladder.maxSide) * 100;
+          return (
+            <div
+              key={r.price}
+              ref={r.isCurrent ? currentRowRef : null}
+              className={`flex items-center gap-1.5 rounded-[1px] ${r.isCurrent ? "bg-[#007AFF]/10" : r.lines.length ? "bg-[#FFCC00]/5" : ""}`}
+              title={`Session buy ${fmtV(r.buy)} · sell ${fmtV(r.sell)} — last ${RECENT_BARS} bars buy ${fmtV(r.recentBuy)} · sell ${fmtV(r.recentSell)} (${r.trend})`}
+            >
+              <span className="w-3 shrink-0 text-center text-[0.5rem] text-zinc-500">{TREND_GLYPH[r.trend]}</span>
+              <span className="w-14 shrink-0 text-right leading-tight">
+                <span className={`block text-[0.55rem] font-mono ${r.sell > 0 ? "text-[#FF3B30]" : "text-zinc-700"}`}>{fmtV(r.sell)}</span>
+                <span className="block text-[0.45rem] font-mono text-zinc-600">{fmtV(r.recentSell)}</span>
+              </span>
+              <div className="flex-1 h-3 flex justify-end rounded-[1px] bg-white/[0.03] overflow-hidden">
+                <div className="relative h-full bg-[#FF3B30]/50" style={{ width: `${sellW}%` }}>
+                  <div className="absolute right-0 top-0 h-full bg-[#FF3B30]" style={{ width: sellW > 0 ? `${(sellRecentW / sellW) * 100}%` : "0%" }} />
+                </div>
+              </div>
+              <span className={`w-16 shrink-0 text-center leading-tight ${r.isCurrent ? "text-[#007AFF]" : r.isPoc ? "text-[#FFCC00]" : "text-zinc-400"}`}>
+                <span className={`block text-[0.55rem] font-mono ${r.isCurrent || r.isPoc ? "font-bold" : ""}`}>{fmtP(r.price)}</span>
+                <span className="block text-[0.45rem] font-mono">
+                  {r.lines.map((l) => (
+                    <span key={l.key} className="mr-0.5 px-0.5 rounded-[1px] bg-[#FFCC00]/15 text-[#FFCC00]">{LINE_SHORT[l.key]}</span>
+                  ))}
+                  {r.isCurrent && <span className="text-[#007AFF]">LAST</span>}
+                  {r.isPoc && !r.isCurrent && <span className="text-[#FFCC00]">POC</span>}
+                </span>
+              </span>
+              <div className="flex-1 h-3 rounded-[1px] bg-white/[0.03] overflow-hidden">
+                <div className="relative h-full bg-[#34C759]/50" style={{ width: `${buyW}%` }}>
+                  <div className="absolute left-0 top-0 h-full bg-[#34C759]" style={{ width: buyW > 0 ? `${(buyRecentW / buyW) * 100}%` : "0%" }} />
+                </div>
+              </div>
+              <span className="w-14 shrink-0 leading-tight">
+                <span className={`block text-[0.55rem] font-mono ${r.buy > 0 ? "text-[#34C759]" : "text-zinc-700"}`}>{fmtV(r.buy)}</span>
+                <span className="block text-[0.45rem] font-mono text-zinc-600">{fmtV(r.recentBuy)}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-1 text-[0.55rem] text-zinc-600">
+        Bright segment = last {RECENT_BARS} bars · ▲ building ▼ fading vs session pace · big number = session, small = recent
+      </p>
+      {events.length > 0 && (
+        <div className="mt-2">
+          <span className="block text-[0.6rem] font-mono text-zinc-500 mb-1">RECONSTRUCTED TAPE — consecutive same-side bars grouped</span>
+          <div className="flex flex-wrap gap-1.5">
+            {events.map((e, i) => (
+              <span key={`${e.startTime}-${i}`} className={`px-1.5 py-1 rounded-[2px] text-[0.5rem] font-mono border ${e.side === "BUY" ? "border-[#34C759]/30 text-[#34C759] bg-[#34C759]/5" : e.side === "SELL" ? "border-[#FF3B30]/30 text-[#FF3B30] bg-[#FF3B30]/5" : "border-white/10 text-zinc-500"}`}>
+                {e.side} ×{e.bars} · {fmtV(e.volume)} · {fmtP(e.fromPrice)}→{fmtP(e.toPrice)}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="mt-2 text-[0.5rem] text-zinc-700">
+        Tape ladder: traded volume at price from the delayed Yahoo 1m tape. Price is the MNQ-equivalent front-month price; volume shown is NQ=F (E-mini) volume, not MNQ volume. No resting order book, queue position, or Level 2 depth in this feed.
+      </p>
+    </div>
+  );
+};
+
+const TITLES = { footprint: "FOOTPRINT", delta: "DELTA", volume_profile: "VOLUME PROFILE", dom: "DOM" };
 
 /** Order-flow style chart views computed from the live MNQ 1m candle feed. */
 export default function OrderFlowChart({ mode }) {
   const [candles, setCandles] = useState([]);
   const [lastClose, setLastClose] = useState(null);
+  const [dailyBars, setDailyBars] = useState([]);
 
   useEffect(() => {
     let alive = true;
@@ -192,6 +326,35 @@ export default function OrderFlowChart({ mode }) {
     return () => { alive = false; clearInterval(t); };
   }, []);
 
+  // DOM only: pull the widest candle window the feed cache holds and
+  // derive daily bars from it, so the four strategy lines are computed
+  // (lines-engine definitions) rather than supplied. The derived bars
+  // are grouped by America/New_York calendar date — a provisional
+  // approximation of canonical futures sessions, labeled as such in
+  // the view — until the intelligence layer serves completed-session
+  // lines over an API. The cache usually spans only the current
+  // session — then the lines fail closed with reason codes and the
+  // ladder renders without them.
+  useEffect(() => {
+    if (mode !== "dom") return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const { data } = await axios.get(`${API}/operator/candles?timeframe=1m&count=3000`);
+        if (alive && Array.isArray(data.candles)) setDailyBars(sessionizeBars(data.candles));
+      } catch { /* keep last */ }
+    };
+    load();
+    const t = setInterval(load, 300000);
+    return () => { alive = false; clearInterval(t); };
+  }, [mode]);
+
+  const lines = useMemo(() => {
+    if (mode !== "dom" || dailyBars.length === 0) return null;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+    return computeLines(dailyBars, today);
+  }, [mode, dailyBars]);
+
   return (
     <div className="col-span-1 md:col-span-4 lg:col-span-12 bg-[#0D0D0F] border border-white/10 rounded-sm p-3" data-testid="orderflow-chart">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -207,6 +370,8 @@ export default function OrderFlowChart({ mode }) {
         <DeltaView candles={candles} />
       ) : mode === "volume_profile" ? (
         <VolumeProfileView candles={candles} lastClose={lastClose} />
+      ) : mode === "dom" ? (
+        <DomView candles={candles} lastClose={lastClose} lines={lines} />
       ) : (
         <FootprintView candles={candles} />
       )}
