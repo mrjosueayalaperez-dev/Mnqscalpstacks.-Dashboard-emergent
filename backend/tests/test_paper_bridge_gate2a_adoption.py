@@ -24,7 +24,7 @@ and its disposition.
 
 This file pins the founder's five conditions at the adopted values:
 
-    1. The 16:00 ET exit is NEVER blocked by staleness — it fires
+    1. The 15:30 ET exit is NEVER blocked by staleness — it fires
        at the most recent supplied price, stale or not.
     2. The price age is journaled as computed, with a stale /
        not-stale verdict against the adopted threshold (a negative
@@ -178,8 +178,8 @@ def test_condition1_stale_price_labeled_and_exit_not_blocked(harness):
     _execute_b(harness)
     # Last supplied price stamped 15:40 ET — 1,200 s old at the
     # 16:00 deadline, beyond the adopted 900 s threshold.
-    assert harness.bridge.on_price(110.0, ts=_et(15, 40)) is None
-    exit_entry = harness.bridge.tick_time_exit(_et(16, 0))
+    assert harness.bridge.on_price(110.0, ts=_et(15, 10)) is None
+    exit_entry = harness.bridge.tick_time_exit(_et(15, 30))
     # Condition 1: the exit fires anyway, at that price.
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["fill_price"] == 110.0
@@ -198,8 +198,8 @@ def test_condition2_fresh_price_labeled_not_stale(harness):
     _execute_b(harness)
     # Stamped 15:50 ET — 600 s old at the deadline, inside the
     # adopted threshold.
-    assert harness.bridge.on_price(110.0, ts=_et(15, 50)) is None
-    exit_entry = harness.bridge.tick_time_exit(_et(16, 0))
+    assert harness.bridge.on_price(110.0, ts=_et(15, 20)) is None
+    exit_entry = harness.bridge.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     evidence = exit_entry["time_exit"]
     assert evidence["price_age_seconds"] == 600.0
@@ -217,11 +217,11 @@ def test_condition2_negative_age_journaled_as_computed(harness):
     # verdict is not-stale and the flag carries the warning.
     _replace_bridge(harness, **ADOPTED)
     rec = _execute_b(harness)
-    exit_entry = harness.bridge.tick_time_exit(_et(16, 0))
+    exit_entry = harness.bridge.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     evidence = exit_entry["time_exit"]
     expected_age = round(
-        _et(16, 0).timestamp()
+        _et(15, 30).timestamp()
         - pb._to_et(rec["data_timestamp"]).timestamp(), 3)
     assert expected_age < 0
     assert evidence["price_age_seconds"] == expected_age
@@ -239,10 +239,10 @@ def test_condition3_recovery_within_window_books_time_exit(harness):
     _execute_b(harness)
     # A price stamped 15:50 ET — inside the adopted window
     # [15:45, 16:00] — is on the recorded tape before the restart.
-    assert harness.bridge.on_price(112.0, ts=_et(15, 50)) is None
+    assert harness.bridge.on_price(112.0, ts=_et(15, 20)) is None
     # Restart completing at 16:20 ET, the bridge carrying the
     # adopted Gate 2A values (as the product bridge now does).
-    b2 = _restart(harness, now_fn=lambda: _et(16, 20), **ADOPTED)
+    b2 = _restart(harness, now_fn=lambda: _et(15, 50), **ADOPTED)
     assert _recovery_events(b2) == ["RAISED", "LIFTED"]
     status = b2.status()
     assert status["paper"]["position"]["side"] is None
@@ -255,8 +255,8 @@ def test_condition3_recovery_within_window_books_time_exit(harness):
     assert evidence["recovered"] is True
     # Condition 5 — the audit fields: original deadline, the
     # recovered price and ITS source timestamp, the window applied.
-    assert evidence["deadline_et"] == _et(16, 0).isoformat()
-    assert evidence["price_source_ts"] == _et(15, 50).isoformat()
+    assert evidence["deadline_et"] == _et(15, 30).isoformat()
+    assert evidence["price_source_ts"] == _et(15, 20).isoformat()
     assert evidence["price"] == 112.0
     assert evidence["recovery_window_seconds"] == 900.0
 
@@ -276,29 +276,29 @@ def test_condition4_price_stamped_after_deadline_never_qualifies(
     # the position through the supplied-price evaluator; this state
     # is what a crash between the deadline and the mirror leaves
     # for the recovery pass to judge.)
-    stamp = _et(16, 20)
+    stamp = _et(15, 50)
     harness.bridge._db.execute(
         "UPDATE bridge_price_tape SET source_epoch = ?, source_ts = ?",
         (stamp.timestamp(), stamp.isoformat()))
     harness.bridge._db.commit()
     # Restart at 16:25 ET with the adopted values: the startup pass
     # finds no qualifying price — the position stays open, blocked.
-    b2 = _restart(harness, now_fn=lambda: _et(16, 25), **ADOPTED)
+    b2 = _restart(harness, now_fn=lambda: _et(15, 55), **ADOPTED)
     assert _recovery_events(b2) == ["RAISED"]
     assert b2.status()["paper"]["position"]["side"] == "LONG"
     assert b2.status()["paper"]["executions"][0]["status"] == "OPEN"
     # The first post-restart price resolves it — as
     # LATE_EXIT_EXCEPTION, never TIME_EXIT, with the adopted window
     # on the record (not NOT_SET) and the full discrepancy kept.
-    exit_entry = b2.on_price(108.0, ts=_et(16, 30))
+    exit_entry = b2.on_price(108.0, ts=_et(16, 0))
     assert exit_entry["exit_reason"] == pb.EXIT_LATE_EXCEPTION
     assert exit_entry["exit_reason"] != "TIME_EXIT"
     assert "time_exit" not in exit_entry
     evidence = exit_entry["late_exit_exception"]
     assert evidence["mechanism"] == "RESTART_RECOVERY"
     assert evidence["recovered"] is False
-    assert evidence["deadline_et"] == _et(16, 0).isoformat()
-    assert evidence["actual_exit_ts_et"] == _et(16, 30).isoformat()
+    assert evidence["deadline_et"] == _et(15, 30).isoformat()
+    assert evidence["actual_exit_ts_et"] == _et(16, 0).isoformat()
     assert evidence["recovery_failure_reason"] == "NO_VERIFIABLE_PRICE"
     assert evidence["recovery_window"] == 900.0
     assert _recovery_events(b2) == ["RAISED", "LIFTED"]

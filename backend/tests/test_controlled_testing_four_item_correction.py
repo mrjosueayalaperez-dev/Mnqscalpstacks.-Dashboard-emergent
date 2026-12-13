@@ -433,8 +433,8 @@ Expected closure: bracket take-profit at 20075.25; realized (20075.25 − 20000.
 
 **P9-S2 — presentation after an in-session restart (resumed).**
 **Restart.** Before the re-presentation, `reset_cooldown()` is applied.
-Record: `signal_id "CT-P9-S2"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:30:00-05:00` · classification LONG / `"qualified"` · market_state: price 20100.00, range_high 20175.25, range_low 20020.00, vwap {20080.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20100.00, structural_stop 20024.75, stop_distance_points 75.25.
-Supplied prices: 20140.00 @ `2026-11-23T15:37:00-05:00`; 20175.25 @ `2026-11-23T15:45:00-05:00`.
+Record: `signal_id "CT-P9-S2"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:21:00-05:00` · classification LONG / `"qualified"` · market_state: price 20100.00, range_high 20175.25, range_low 20020.00, vwap {20080.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20100.00, structural_stop 20024.75, stop_distance_points 75.25.
+Supplied prices: 20140.00 @ `2026-11-23T15:24:00-05:00`; 20175.25 @ `2026-11-23T15:28:00-05:00`.
 Expected closure: bracket take-profit at 20175.25; realized (20175.25 − 20100.00) × $2.00 = **+$150.50**; cumulative **+$301.00**.
 
 **P9-S3 — presentation after an in-session restart (paused).**

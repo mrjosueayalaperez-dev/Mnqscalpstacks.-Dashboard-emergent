@@ -10,7 +10,7 @@ Item E is a record distinction, stated in the round's report).
     Item A — stale-price execution: exactly what the scheduled exit
              does when the most recent supplied price is 10 s old,
              5 min old, 30 min old, stamped after the deadline, of
-             unknowable age, or absent entirely. The 16:00 ET exit
+             unknowable age, or absent entirely. The 15:30 ET exit
              requirement is preserved — the exit fires — but the
              evidence must never present a recorded tape price as a
              verified current market price: every tape-priced exit
@@ -130,14 +130,14 @@ def _recovery_events(bridge):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("stamp,expected_age", [
-    (_et(15, 59, 50), 10.0),    # 10 seconds old at the deadline
-    (_et(15, 55), 300.0),       # 5 minutes old
-    (_et(15, 30), 1800.0),      # 30 minutes old
+    (_et(15, 29, 50), 10.0),    # 10 seconds old at the deadline
+    (_et(15, 25), 300.0),       # 5 minutes old
+    (_et(15, 0), 1800.0),      # 30 minutes old
 ])
 def test_item_a_scheduled_exit_price_ages(harness, stamp, expected_age):
     _execute_b(harness)
     assert harness.bridge.on_price(110.0, ts=stamp) is None
-    exit_entry = harness.bridge.tick_time_exit(_et(16, 0))
+    exit_entry = harness.bridge.tick_time_exit(_et(15, 30))
     # The exit requirement is preserved at every age: the exit fires.
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["fill_price"] == 110.0
@@ -163,11 +163,11 @@ def test_item_a_fill_only_price_stamped_after_deadline(harness):
     # value) and explicitly flagged, so the exit price cannot be
     # mistaken for a price that existed at the deadline.
     rec = _execute_b(harness)
-    exit_entry = harness.bridge.tick_time_exit(_et(16, 0))
+    exit_entry = harness.bridge.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     evidence = exit_entry["time_exit"]
     assert evidence["price_basis"] == "SUPPLIED_TAPE"
-    deadline = _et(16, 0)
+    deadline = _et(15, 30)
     expected_age = round(
         deadline.timestamp()
         - pb._to_et(rec["data_timestamp"]).timestamp(), 3)
@@ -185,12 +185,12 @@ def test_item_a_no_price_on_tape_miss_is_journaled(harness):
     # deadline miss passed silently.
     harness.bridge._db.execute("DELETE FROM bridge_price_tape")
     harness.bridge._db.commit()
-    assert harness.bridge.tick_time_exit(_et(16, 0)) is None
+    assert harness.bridge.tick_time_exit(_et(15, 30)) is None
     misses = [e for e in harness.bridge.journal_entries()
               if e.get("action") == "SCHEDULED_EXIT_NO_PRICE"]
     assert len(misses) == 1
     miss = misses[0]["bridge"]
-    assert miss["deadline_et"] == _et(16, 0).isoformat()
+    assert miss["deadline_et"] == _et(15, 30).isoformat()
     assert miss["session_date"] == "2023-11-14"
     # No exit was booked — an exit cannot be booked without a price —
     # and the position remains open and visible.
@@ -198,13 +198,13 @@ def test_item_a_no_price_on_tape_miss_is_journaled(harness):
     assert status["paper"]["position"]["side"] == "LONG"
     assert status["paper"]["executions"][0]["status"] == "OPEN"
     # A later tick does not spam the journal with the same fact.
-    assert harness.bridge.tick_time_exit(_et(16, 5)) is None
+    assert harness.bridge.tick_time_exit(_et(15, 35)) is None
     misses = [e for e in harness.bridge.journal_entries()
               if e.get("action") == "SCHEDULED_EXIT_NO_PRICE"]
     assert len(misses) == 1
     # When a price finally arrives, the continuously-held position
     # closes through the evaluator route as before.
-    exit_entry = harness.bridge.on_price(110.0, ts=_et(16, 10))
+    exit_entry = harness.bridge.on_price(110.0, ts=_et(15, 40))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["mechanism"] == "SUPPLIED_PRICE"
     assert harness.bridge.status()["paper"]["position"]["side"] is None
@@ -212,12 +212,12 @@ def test_item_a_no_price_on_tape_miss_is_journaled(harness):
 
 def test_item_a_timestamp_less_last_price_age_unknown(harness):
     _execute_b(harness)
-    assert harness.bridge.on_price(110.0, ts=_et(15, 30)) is None
+    assert harness.bridge.on_price(110.0, ts=_et(15, 0)) is None
     # A later price supplied WITHOUT a timestamp is the most recent
     # supplied price; its age is unknowable and the evidence says so
     # (source and age are null) rather than inventing one.
     assert harness.bridge.on_price(111.0) is None
-    exit_entry = harness.bridge.tick_time_exit(_et(16, 0))
+    exit_entry = harness.bridge.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["fill_price"] == 111.0
     evidence = exit_entry["time_exit"]
@@ -249,37 +249,37 @@ def test_item_b_to_et_conversions():
 
 def test_item_b_dst_spring_forward_deadline_is_wall_clock(harness):
     # Sunday Mar 8, 2026: clocks spring forward (EST → EDT). The
-    # deadline is 16:00 ET WALL-CLOCK on the session date = 20:00Z.
+    # deadline is 15:30 ET WALL-CLOCK on the session date = 19:30Z.
     _execute_b_on(harness, "2026-03-08T14:00:00+00:00")  # 10:00 EDT
     assert harness.bridge.on_price(
-        110.0, ts=datetime(2026, 3, 8, 19, 30, tzinfo=UTC)) is None
-    # 19:59:59Z = 15:59:59 EDT: no fire.
+        110.0, ts=datetime(2026, 3, 8, 19, 0, tzinfo=UTC)) is None
+    # 19:29:59Z = 15:29:59 EDT: no fire.
     assert harness.bridge.tick_time_exit(
-        datetime(2026, 3, 8, 19, 59, 59, tzinfo=UTC)) is None
-    # 20:00:00Z = 16:00:00 EDT: fires.
+        datetime(2026, 3, 8, 19, 29, 59, tzinfo=UTC)) is None
+    # 19:30:00Z = 15:30:00 EDT: fires.
     exit_entry = harness.bridge.tick_time_exit(
-        datetime(2026, 3, 8, 20, 0, tzinfo=UTC))
+        datetime(2026, 3, 8, 19, 30, tzinfo=UTC))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["session_date"] == "2026-03-08"
     assert exit_entry["time_exit"]["deadline_et"] == \
-        datetime(2026, 3, 8, 16, 0, tzinfo=ET).isoformat()
+        datetime(2026, 3, 8, 15, 30, tzinfo=ET).isoformat()
 
 
 def test_item_b_dst_fall_back_deadline_is_wall_clock(harness):
     # Sunday Nov 1, 2026: clocks fall back (EDT → EST). The deadline
-    # is 16:00 ET WALL-CLOCK = 21:00Z that day (not 20:00Z).
+    # is 15:30 ET WALL-CLOCK = 20:30Z that day (not 19:30Z).
     _execute_b_on(harness, "2026-11-01T14:00:00+00:00")  # 09:00 EST
     assert harness.bridge.on_price(
-        110.0, ts=datetime(2026, 11, 1, 20, 30, tzinfo=UTC)) is None
-    # 20:00Z = 15:00 EST: an hour early — no fire (a fixed UTC−4
+        110.0, ts=datetime(2026, 11, 1, 19, 30, tzinfo=UTC)) is None
+    # 19:30Z = 14:30 EST: an hour early — no fire (a fixed UTC−4
     # reading would wrongly fire here).
     assert harness.bridge.tick_time_exit(
-        datetime(2026, 11, 1, 20, 0, tzinfo=UTC)) is None
-    # 20:59:59Z = 15:59:59 EST: no fire. 21:00Z = 16:00 EST: fires.
+        datetime(2026, 11, 1, 19, 30, tzinfo=UTC)) is None
+    # 20:29:59Z = 15:29:59 EST: no fire. 20:30Z = 15:30 EST: fires.
     assert harness.bridge.tick_time_exit(
-        datetime(2026, 11, 1, 20, 59, 59, tzinfo=UTC)) is None
+        datetime(2026, 11, 1, 20, 29, 59, tzinfo=UTC)) is None
     exit_entry = harness.bridge.tick_time_exit(
-        datetime(2026, 11, 1, 21, 0, tzinfo=UTC))
+        datetime(2026, 11, 1, 20, 30, tzinfo=UTC))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["session_date"] == "2026-11-01"
 
@@ -289,9 +289,9 @@ def test_item_b_weekend_scheduler_stands_down_recovery_owns(harness):
     # Saturday as the position's session: a Saturday 16:00 tick is
     # not its case and closes nothing.
     _execute_b_on(harness, "2023-11-17T15:00:00+00:00")  # Fri 10:00 ET
-    assert harness.bridge.on_price(110.0, ts=_et(15, 30, day=17)) is None
-    assert harness.bridge.tick_time_exit(_et(16, 0, day=18)) is None
-    assert harness.bridge.tick_time_exit(_et(16, 0, day=19)) is None
+    assert harness.bridge.on_price(110.0, ts=_et(15, 0, day=17)) is None
+    assert harness.bridge.tick_time_exit(_et(15, 30, day=18)) is None
+    assert harness.bridge.tick_time_exit(_et(15, 30, day=19)) is None
     assert harness.bridge.status()["paper"]["position"]["side"] == "LONG"
     # A position still open on the weekend is the startup recovery
     # pass's case: restart Saturday morning → block raised.
@@ -307,7 +307,7 @@ def test_item_b_market_holiday_treated_as_session_day(harness):
     # pinned the CHARACTERIZED LIMITATION that the bridge had no
     # market-holiday calendar: Thanksgiving (Thu Nov 26, 2026) was
     # treated exactly like any other session day and the scheduler
-    # fired at 16:00 ET. The founder has since decided the question
+    # fired at 15:30 ET. The founder has since decided the question
     # this test's original text left to him, and authorized the J5
     # correction: the bridge now consults a CME full-day holiday
     # calendar (``market_calendar``). This test now pins the
@@ -332,8 +332,8 @@ def test_item_b_prior_session_position_not_schedulers_case(harness):
     # Re-pin (also covered by the A1 specification file): a position
     # from yesterday is never closed by today's scheduler tick.
     _execute_b(harness)
-    assert harness.bridge.on_price(110.0, ts=_et(15, 30)) is None
-    assert harness.bridge.tick_time_exit(_et(16, 0, day=15)) is None
+    assert harness.bridge.on_price(110.0, ts=_et(15, 0)) is None
+    assert harness.bridge.tick_time_exit(_et(15, 30, day=15)) is None
     assert harness.bridge.status()["paper"]["position"]["side"] == "LONG"
 
 
@@ -341,12 +341,12 @@ def test_item_b_restart_just_before_deadline_scheduler_owns(harness):
     _execute_b(harness)
     # Restart completing at 15:59:59 ET: the deadline has NOT passed,
     # so the recovery pass takes no action…
-    b2 = _restart(harness, now_fn=lambda: _et(15, 59, 59))
+    b2 = _restart(harness, now_fn=lambda: _et(15, 29, 59))
     assert _recovery_events(b2) == []
     assert b2.status()["risk"]["automated_entries"] == "NOT BLOCKED"
     # …and Mechanism 1 owns the position when the deadline arrives.
-    assert b2.on_price(110.0, ts=_et(15, 59, 59)) is None
-    exit_entry = b2.tick_time_exit(_et(16, 0))
+    assert b2.on_price(110.0, ts=_et(15, 29, 59)) is None
+    exit_entry = b2.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["mechanism"] == "SCHEDULED"
 
@@ -355,13 +355,13 @@ def test_item_b_restart_just_after_deadline_recovery_owns(harness):
     _execute_b(harness)
     # Restart completing at 16:00:01 ET: the deadline HAS passed, so
     # the recovery pass owns the position from construction…
-    b2 = _restart(harness, now_fn=lambda: _et(16, 0, 1))
+    b2 = _restart(harness, now_fn=lambda: _et(15, 30, 1))
     assert _recovery_events(b2) == ["RAISED"]
     assert b2.status()["risk"]["automated_entries"] == \
         "BLOCKED — RECOVERY PENDING"
     # …and the scheduler must not touch it, even at the deadline
     # instant itself.
-    assert b2.tick_time_exit(_et(16, 0, 1)) is None
+    assert b2.tick_time_exit(_et(15, 30, 1)) is None
     assert b2.status()["paper"]["position"]["side"] == "LONG"
 
 

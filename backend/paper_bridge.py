@@ -48,17 +48,17 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   Planned risk = stop ticks × $0.50 (MNQ tick value at qty 1) +
   estimated fees/slippage must be ≤ $369.00, else the setup is
   REJECTED with ``RISK_CAP_EXCEEDED`` and journaled with the full
-  planned-risk breakdown. The 16:00 ET session-close rule is carried
+  planned-risk breakdown. The 15:30 ET session-close rule is carried
   by THREE routes under the Amendment A1 labeling rule (below): the
   supplied-price evaluator (a B position still open when a supplied
-  price update is stamped ≥ 16:00 ET on the position's session date
+  price update is stamped ≥ 15:30 ET on the position's session date
   closes at that update's price, ``TIME_EXIT``), the scheduled exit,
   and restart recovery.
 - AMENDMENT A1 TIME EXIT (founder-authorized Nov 21, 2026 — the
   Render readiness package's design correction, implemented here):
   two mechanisms. MECHANISM 1 — a clock-driven scheduler
   (:class:`TimeExitScheduler`, driven by ``tick(now)``) fires at
-  16:00 ET on an open B position's session date and closes it at the
+  15:30 ET on an open B position's session date and closes it at the
   most recent price supplied to the bridge, ``TIME_EXIT`` with
   ``mechanism: "SCHEDULED"``; a prior-session position is never the
   scheduler's case. MECHANISM 2 — a startup recovery pass runs after
@@ -202,7 +202,7 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   :func:`grant_risk_approval`; the scope is fixed by the mechanism
   (PAPER · Strategy B · founder-approved Nov 21, 2026 paper profile
   · single session) and the expiry is capped at the session's
-  16:00 ET end. Step 4c validates the record through
+  15:30 ET end. Step 4c validates the record through
   :func:`evaluate_risk_approval` whenever one is present — an
   expired or out-of-scope approval rejects with
   ``RISK_NOT_APPROVED`` and an ``APPROVAL_EXPIRED`` /
@@ -351,12 +351,12 @@ B_PAPER_EST_FEES_RT_DOLLARS = 4.00
 B_PAPER_EST_SLIPPAGE_TICKS = 2
 #: The slippage allowance in dollars: 2 ticks × $0.50 = $1.00.
 B_PAPER_EST_SLIPPAGE_DOLLARS = B_PAPER_EST_SLIPPAGE_TICKS * B_PAPER_TICK_DOLLARS
-#: Time exit: a Strategy B position still open at 4:00 PM ET on its
+#: Time exit: a Strategy B position still open at 3:30 PM ET on its
 #: session date closes under the Amendment A1 mechanisms (module
 #: docstring): the supplied-price evaluator, the clock-driven
 #: scheduler (Mechanism 1), or startup recovery (Mechanism 2). This
 #: bridge reads no live feed; its tape is the prices supplied to it.
-B_PAPER_TIME_EXIT_ET = dt_time(16, 0)
+B_PAPER_TIME_EXIT_ET = dt_time(15, 30)
 #: Session-date and deadline arithmetic is done in exchange-local time.
 ET_ZONE = ZoneInfo("America/New_York")
 
@@ -393,7 +393,7 @@ def strategy_b_paper_profile_block() -> Dict[str, Any]:
         "stop_rule": "the record's structural stop, used exactly as"
                      " recorded; never widened to fit the cap",
         "over_cap_rule": "reject and journal (RISK_CAP_EXCEEDED)",
-        "time_exit": "16:00 ET on the position's session date"
+        "time_exit": "15:30 ET on the position's session date"
                      " — scheduled exit (Amendment A1 Mechanism 1);"
                      " restart recovery labels an unrecoverable"
                      " deadline exit LATE_EXIT_EXCEPTION"
@@ -546,13 +546,13 @@ def _approval_instant(value: Any) -> Optional[datetime]:
 
 
 def risk_approval_session_end(now: datetime) -> datetime:
-    """The latest expiry the mechanism grants: 16:00 ET on ``now``'s
+    """The latest expiry the mechanism grants: 15:30 ET on ``now``'s
     ET session date (the frozen profile's time-exit boundary)."""
     now_utc = _approval_instant(now)
     if now_utc is None:
         raise ValueError("now must be a datetime or ISO timestamp")
     et = now_utc.astimezone(ET_ZONE)
-    return datetime.combine(et.date(), dt_time(16, 0), tzinfo=ET_ZONE)
+    return datetime.combine(et.date(), B_PAPER_TIME_EXIT_ET, tzinfo=ET_ZONE)
 
 
 def evaluate_risk_approval(state: Dict[str, Any], now: datetime) -> tuple:
@@ -597,7 +597,7 @@ def grant_risk_approval(state: Dict[str, Any], *, actor: str,
     "APPROVED"``. Validates the operator-supplied fields BEFORE
     mutating anything, fixes the scope to
     :data:`RISK_APPROVAL_SCOPE`, and caps the expiry at the
-    session's 16:00 ET end. Returns the stored record. Raises
+    session's 15:30 ET end. Returns the stored record. Raises
     ValueError on any invalid input (callers journal the rejected
     attempt; the state is left untouched).
     """
@@ -626,7 +626,7 @@ def grant_risk_approval(state: Dict[str, Any], *, actor: str,
     if expiry <= now_utc:
         raise ValueError(
             "approval would already be expired at grant time"
-            " (expiry is capped at the session's 16:00 ET end)")
+            " (expiry is capped at the session's 15:30 ET end)")
     record = {
         "actor": actor,
         "approved_at": now_utc.isoformat(),
@@ -762,7 +762,7 @@ def _load_server():
 # ---------------------------------------------------------------------------
 
 class TimeExitScheduler:
-    """Clock-driven scheduler for the Strategy B 16:00 ET time exit.
+    """Clock-driven scheduler for the Strategy B 15:30 ET time exit.
 
     Deliberately a thin, deterministic component: the service loop
     calls :meth:`tick` periodically (the deployed wiring lives in
@@ -1450,7 +1450,7 @@ class PaperBridge:
                 record, review, risk, R_RECOVERY_BLOCK,
                 detail=("a Strategy B position from session"
                         f" {self._recovery_block['session_date']} is"
-                        " past its 16:00 ET deadline and has not been"
+                        " past its 15:30 ET deadline and has not been"
                         " closed by restart recovery; new automated"
                         " entries stay blocked until it closes"
                         " (Amendment A1 Mechanism 2)"))
@@ -1758,7 +1758,7 @@ class PaperBridge:
         timestamp (datetime or ISO-8601 string; naive read as UTC):
         when supplied, the founder-approved Strategy B time exit is
         also evaluated — a B position still open on an update stamped
-        at or after 16:00 ET on its session date closes at that
+        at or after 15:30 ET on its session date closes at that
         update's price with exit reason TIME_EXIT. Without ``ts`` no
         time evaluation is possible and none is attempted.
 
@@ -2010,7 +2010,7 @@ class PaperBridge:
         the supplied-price evaluator route.
 
         If the open position is a Strategy B position and the supplied
-        price update is stamped at or after 16:00 ET on the position's
+        price update is stamped at or after 15:30 ET on the position's
         session date, close the position AT THE UPDATE'S PRICE and
         return the exit entry (exit reason TIME_EXIT). Strategy A
         positions are unaffected (the B profile is B-only; in any
@@ -2047,7 +2047,7 @@ class PaperBridge:
         if update_et < deadline:
             return None
         evidence = {
-            "rule": "16:00 ET on the position's session date"
+            "rule": "15:30 ET on the position's session date"
                     " (founder-approved Strategy B paper"
                     " profile, Nov 21, 2026)",
             "mechanism": "SUPPLIED_PRICE",
@@ -2061,12 +2061,12 @@ class PaperBridge:
         return self._book_close_locked(price, "TIME_EXIT",
                                        "time_exit", evidence)
 
-    # -- Amendment A1 Mechanism 1: the scheduled 16:00 ET exit -----------
+    # -- Amendment A1 Mechanism 1: the scheduled 15:30 ET exit -----------
 
     def _scheduled_exit_locked(self, now_et: datetime
                                ) -> Optional[Dict[str, Any]]:
         """Mechanism 1 (Amendment A1 §A1.3.1): on a scheduler tick at
-        or past 16:00 ET on the open B position's OWN session date,
+        or past 15:30 ET on the open B position's OWN session date,
         close it at the most recent price supplied to the bridge.
 
         A prior-session position is never this mechanism's case (it
@@ -2126,7 +2126,7 @@ class PaperBridge:
             age_seconds = round(deadline.timestamp()
                                 - float(last["source_epoch"]), 3)
         evidence: Dict[str, Any] = {
-            "rule": "16:00 ET on the position's session date"
+            "rule": "15:30 ET on the position's session date"
                     " (founder-approved Strategy B paper profile,"
                     " Nov 21, 2026; Amendment A1 Mechanism 1)",
             "mechanism": "SCHEDULED",
@@ -2145,7 +2145,7 @@ class PaperBridge:
         if age_seconds is not None and age_seconds < 0:
             # The most recent tape price is stamped AFTER the
             # deadline (e.g. the position's own fill, recorded from
-            # a record stamped past 16:00 ET). The computed age is
+            # a record stamped past 15:30 ET). The computed age is
             # negative; it is journaled as computed — never clamped
             # into a plausible-looking value — and flagged here so
             # no reader mistakes the exit price for a price that
@@ -2165,7 +2165,7 @@ class PaperBridge:
     def _journal_scheduled_exit_no_price(
             self, open_exec, session_date, deadline: datetime,
             now_et: datetime) -> None:
-        """Final review round, Item A: the 16:00 ET deadline was
+        """Final review round, Item A: the 15:30 ET deadline was
         reached on the open position's session date and the bridge's
         recorded tape holds NO price at all. No exit can be booked
         without a price, so the position stays open — and the miss
@@ -2191,7 +2191,7 @@ class PaperBridge:
                 "session_date": session_date.isoformat(),
                 "deadline_et": deadline.isoformat(),
                 "tick_ts_et": now_et.isoformat(),
-                "note": "the 16:00 ET deadline was reached on the"
+                "note": "the 15:30 ET deadline was reached on the"
                         " position's session date, but no price has"
                         " ever been supplied to the bridge's recorded"
                         " tape; no exit was booked — an exit cannot"
@@ -2249,7 +2249,7 @@ class PaperBridge:
         reconciliation pass. Runs after rehydration, before any new
         automated entry is accepted.
 
-        An open Strategy B position whose session deadline (16:00 ET
+        An open Strategy B position whose session deadline (15:30 ET
         of its session date) has already passed is detected and
         blocks new automated entries (journaled RECOVERY_BLOCK). If a
         verifiable deadline-window price exists on the recorded tape,
@@ -2280,7 +2280,7 @@ class PaperBridge:
             qualified = self._deadline_window_price(deadline)
             if qualified is not None:
                 evidence = {
-                    "rule": "16:00 ET on the position's session date"
+                    "rule": "15:30 ET on the position's session date"
                             " (founder-approved Strategy B paper"
                             " profile, Nov 21, 2026; Amendment A1"
                             " Mechanism 2)",
@@ -2324,7 +2324,7 @@ class PaperBridge:
         qualified = self._deadline_window_price(deadline)
         if qualified is not None:
             evidence = {
-                "rule": "16:00 ET on the position's session date"
+                "rule": "15:30 ET on the position's session date"
                         " (founder-approved Strategy B paper profile,"
                         " Nov 21, 2026; Amendment A1 Mechanism 2)",
                 "mechanism": "RESTART_RECOVERY",
@@ -2348,7 +2348,7 @@ class PaperBridge:
         exit_et = update_et if update_et is not None else self._now_et()
         window = self._recovery_window_seconds
         evidence = {
-            "rule": "16:00 ET on the position's session date"
+            "rule": "15:30 ET on the position's session date"
                     " (founder-approved Strategy B paper profile,"
                     " Nov 21, 2026; Amendment A1 Mechanism 2)",
             "mechanism": "RESTART_RECOVERY",
@@ -2797,7 +2797,7 @@ class PaperBridge:
                 else dict(
                     self._recovery_block,
                     detail="a Strategy B position from a prior"
-                           " session is past its 16:00 ET deadline"
+                           " session is past its 15:30 ET deadline"
                            " and has not been closed by restart"
                            " recovery; new automated entries stay"
                            " blocked until it closes"),

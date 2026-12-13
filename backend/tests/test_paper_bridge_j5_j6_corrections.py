@@ -209,12 +209,12 @@ def test_j5_thanksgiving_entry_refused_fail_closed_and_journaled(harness):
 def test_j5_normal_thursday_executes_and_scheduler_fires(harness):
     # Thursday Nov 19, 2026 — an ordinary session day in the same
     # week as Thanksgiving — is unaffected by the calendar: the
-    # entry executes and Mechanism 1 fires at 16:00 ET.
+    # entry executes and Mechanism 1 fires at 15:30 ET.
     _execute_b_on(harness, "2026-11-19T15:00:00+00:00")  # 10:00 EST
     assert harness.bridge.on_price(
-        110.0, ts=datetime(2026, 11, 19, 15, 30, tzinfo=ET)) is None
+        110.0, ts=datetime(2026, 11, 19, 15, 0, tzinfo=ET)) is None
     exit_entry = harness.bridge.tick_time_exit(
-        datetime(2026, 11, 19, 16, 0, tzinfo=ET))
+        datetime(2026, 11, 19, 15, 30, tzinfo=ET))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["mechanism"] == "SCHEDULED"
     assert exit_entry["time_exit"]["session_date"] == "2026-11-19"
