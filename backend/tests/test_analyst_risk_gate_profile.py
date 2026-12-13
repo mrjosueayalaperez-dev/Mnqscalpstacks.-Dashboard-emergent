@@ -1,7 +1,7 @@
 """Strategy B independent risk gate (analyst_intelligence.risk_gate) —
 Directive §7 items 14-20. The gate validates; it never executes.
 Founder profile: 1 MNQ, $369 cap incl. $4 fees + $1 slippage, stop
-never widened, target = opposite 15m boundary, time exit 16:00 ET.
+never widened, target = opposite 15m boundary, time exit 15:30 ET.
 """
 import os
 import sys
@@ -57,7 +57,7 @@ def test_mid_range_entry_blocked():  # §7.17
 
 
 def test_time_exit_and_strategy_a_in_profile():  # §7.18
-    assert PROFILE["time_exit"] == "16:00 ET"
+    assert PROFILE["time_exit"] == "15:30 ET"
     assert PROFILE["strategy_a"] == "ATTENDED_ONLY"
 
 

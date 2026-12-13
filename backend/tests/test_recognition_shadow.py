@@ -154,9 +154,9 @@ def test_session1_replay_zero_confirmed(spec):
     kinds = [e["kind"] for e in events]
     assert "SETUP_CONFIRMED" not in kinds
     assert "SETUP_ARMED" not in kinds
-    # Every reviewed 15m window (25 after the first, which has no prior
+    # Every reviewed 15m window (23 after the first, which has no prior
     # bar to judge engulfing against) determines NO_SETUP at location.
-    assert kinds == ["NO_SETUP"] * 25
+    assert kinds == ["NO_SETUP"] * 23
     loc_id = rule_id(spec, "boundary_location")
     assert all(e["failed_rule_id"] == loc_id for e in events)
     assert all(e["spec_id"] == "MQU-SB-001" for e in events)
@@ -247,8 +247,8 @@ def test_flag_on_journals_to_shadow_store_only(tmp_path, monkeypatch, spec):
         _session1_fixture_bars(),
         supplied_range={"high": 27362.75, "low": 27236.50},
         session_date="2026-12-02")
-    assert len(events) == 25
-    assert store.count() == 25
+    assert len(events) == 23
+    assert store.count() == 23
     back = store.events(session_date="2026-12-02")
     assert [e["event_id"] for e in back] == [e["event_id"] for e in events]
     assert all(e["origin"] == "RECOGNITION" for e in back)

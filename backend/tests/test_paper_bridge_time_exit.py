@@ -104,26 +104,26 @@ def harness(tmp_path):
 # Path 1 — service running at the deadline (Mechanism 1)
 # ---------------------------------------------------------------------------
 
-def test_path1_scheduler_fires_at_1600_et(harness):
+def test_path1_scheduler_fires_at_1530_et(harness):
     _execute_b(harness)
     # Supply a price through the tape at 15:30 ET (between brackets).
-    assert harness.bridge.on_price(110.0, ts=_et(15, 30)) is None
+    assert harness.bridge.on_price(110.0, ts=_et(15, 0)) is None
     # 15:59 ET: no fire, position untouched.
-    assert harness.bridge.tick_time_exit(_et(15, 59)) is None
+    assert harness.bridge.tick_time_exit(_et(15, 29)) is None
     assert harness.bridge.status()["paper"]["position"]["side"] == "LONG"
-    # 16:00 ET: the scheduled exit fires at the most recent supplied
+    # 15:30 ET: the scheduled exit fires at the most recent supplied
     # price, with the price's source timestamp and age journaled. The
     # staleness threshold ships UNSET (Gate 2A): the age is a plain
     # fact, the threshold is recorded NOT_SET, and NO stale/not-stale
     # verdict is journaled.
-    exit_entry = harness.bridge.tick_time_exit(_et(16, 0))
+    exit_entry = harness.bridge.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["fill_price"] == 110.0
     assert exit_entry["fill_price_source"] == "SIMULATED"
     evidence = exit_entry["time_exit"]
     assert evidence["mechanism"] == "SCHEDULED"
     assert evidence["session_date"] == "2023-11-14"
-    assert evidence["price_source_ts"] == _et(15, 30).isoformat()
+    assert evidence["price_source_ts"] == _et(15, 0).isoformat()
     assert evidence["price_age_seconds"] == 1800.0
     assert evidence["staleness_threshold"] == "NOT_SET"
     assert "stale" not in evidence
@@ -131,7 +131,7 @@ def test_path1_scheduler_fires_at_1600_et(harness):
     assert status["paper"]["position"]["side"] is None
     assert status["paper"]["executions"][0]["status"] == "CLOSED"
     # A later tick finds no open position: no double fire.
-    assert harness.bridge.tick_time_exit(_et(16, 5)) is None
+    assert harness.bridge.tick_time_exit(_et(15, 35)) is None
 
 
 def test_path1_staleness_verdict_only_when_threshold_injected(tmp_path):
@@ -140,8 +140,8 @@ def test_path1_staleness_verdict_only_when_threshold_injected(tmp_path):
     h = Harness(tmp_path / "stale")
     _replace_bridge(h, staleness_threshold_seconds=900)
     _execute_b(h)
-    assert h.bridge.on_price(110.0, ts=_et(15, 30)) is None
-    exit_entry = h.bridge.tick_time_exit(_et(16, 0))
+    assert h.bridge.on_price(110.0, ts=_et(15, 0)) is None
+    exit_entry = h.bridge.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["stale"] is True
     assert exit_entry["time_exit"]["staleness_threshold_seconds"] == 900.0
@@ -151,8 +151,8 @@ def test_path1_staleness_verdict_only_when_threshold_injected(tmp_path):
     h = Harness(tmp_path / "fresh")
     _replace_bridge(h, staleness_threshold_seconds=900)
     _execute_b(h)
-    assert h.bridge.on_price(110.0, ts=_et(15, 55)) is None
-    exit_entry = h.bridge.tick_time_exit(_et(16, 0))
+    assert h.bridge.on_price(110.0, ts=_et(15, 25)) is None
+    exit_entry = h.bridge.tick_time_exit(_et(15, 30))
     assert exit_entry["time_exit"]["stale"] is False
     assert exit_entry["time_exit"]["price_age_seconds"] == 300.0
     h.close()
@@ -167,7 +167,7 @@ def test_path1_prior_session_position_is_not_the_schedulers_case(tmp_path):
     b2 = _restart(h, now_fn=lambda: _et(10, 0, day=15))
     assert b2.status()["risk"]["automated_entries"] == \
         "BLOCKED — RECOVERY PENDING"
-    assert b2.tick_time_exit(_et(16, 0, day=15)) is None
+    assert b2.tick_time_exit(_et(15, 30, day=15)) is None
     assert b2.status()["paper"]["position"]["side"] == "LONG"
     assert b2.status()["paper"]["executions"][0]["status"] == "OPEN"
     h.close()
@@ -181,10 +181,10 @@ def test_path2a_recoverable_deadline_price(harness):
     rec = _execute_b(harness)
     # A price stamped inside the (test-injected) recovery window
     # [15:45, 16:00] is on the recorded tape before the restart.
-    assert harness.bridge.on_price(112.0, ts=_et(15, 59)) is None
+    assert harness.bridge.on_price(112.0, ts=_et(15, 29)) is None
     # Restart completing at 16:20 ET, window W = 900 s injected.
     b2 = _restart(harness, recovery_window_seconds=900,
-                  now_fn=lambda: _et(16, 20))
+                  now_fn=lambda: _et(15, 50))
     # The startup pass detected the position, raised the block, then
     # closed it at the recorded window price as a recovered TIME_EXIT
     # and lifted the block — in that journal order.
@@ -205,8 +205,8 @@ def test_path2a_recoverable_deadline_price(harness):
     evidence = exit_entry["time_exit"]
     assert evidence["mechanism"] == "RESTART_RECOVERY"
     assert evidence["recovered"] is True
-    assert evidence["deadline_et"] == _et(16, 0).isoformat()
-    assert evidence["price_source_ts"] == _et(15, 59).isoformat()
+    assert evidence["deadline_et"] == _et(15, 30).isoformat()
+    assert evidence["price_source_ts"] == _et(15, 29).isoformat()
     assert evidence["recovery_window_seconds"] == 900.0
     assert "late_exit_exception" not in exit_entry
     # Block lifted: the surface is clear and a fresh record is
@@ -230,7 +230,7 @@ def test_path2b_late_exit_exception_shipped_default(harness):
     # Restart at 16:20 ET with the window UNSET, as shipped: no price
     # can qualify as verifiable, so the pass raises the block and
     # waits for the first post-restart price.
-    b2 = _restart(harness, now_fn=lambda: _et(16, 20))
+    b2 = _restart(harness, now_fn=lambda: _et(15, 50))
     status = b2.status()
     assert status["paper"]["position"]["side"] == "LONG"
     assert status["risk"]["automated_entries"] == \
@@ -238,7 +238,7 @@ def test_path2b_late_exit_exception_shipped_default(harness):
     block = status["risk"]["recovery_block"]
     assert block["signal_id"] == rec["signal_id"]
     assert block["session_date"] == "2023-11-14"
-    assert block["deadline_et"] == _et(16, 0).isoformat()
+    assert block["deadline_et"] == _et(15, 30).isoformat()
     assert _recovery_events(b2) == ["RAISED"]
 
     # While blocked, a new qualified B record is rejected with the
@@ -254,7 +254,7 @@ def test_path2b_late_exit_exception_shipped_default(harness):
     # The first post-restart price (between brackets) closes the
     # position — as LATE_EXIT_EXCEPTION, explicitly NOT TIME_EXIT,
     # with the full discrepancy journaled.
-    exit_entry = b2.on_price(108.0, ts=_et(16, 25))
+    exit_entry = b2.on_price(108.0, ts=_et(15, 55))
     assert exit_entry["exit_reason"] == pb.EXIT_LATE_EXCEPTION
     assert exit_entry["exit_reason"] != "TIME_EXIT"
     assert "time_exit" not in exit_entry
@@ -262,8 +262,8 @@ def test_path2b_late_exit_exception_shipped_default(harness):
     evidence = exit_entry["late_exit_exception"]
     assert evidence["mechanism"] == "RESTART_RECOVERY"
     assert evidence["recovered"] is False
-    assert evidence["deadline_et"] == _et(16, 0).isoformat()
-    assert evidence["actual_exit_ts_et"] == _et(16, 25).isoformat()
+    assert evidence["deadline_et"] == _et(15, 30).isoformat()
+    assert evidence["actual_exit_ts_et"] == _et(15, 55).isoformat()
     assert evidence["lateness_seconds"] == 1500.0
     assert evidence["recovery_failure_reason"] == \
         "RECOVERY_WINDOW_NOT_SET"
@@ -280,7 +280,7 @@ def test_path2b_late_exit_exception_shipped_default(harness):
 
 def test_path2b_block_persists_until_a_price_arrives(harness):
     _execute_b(harness)
-    b2 = _restart(harness, now_fn=lambda: _et(16, 40))
+    b2 = _restart(harness, now_fn=lambda: _et(16, 10))
     # No price has been supplied since the restart: the position
     # cannot close and the block stays up — the design does not
     # pretend otherwise.
@@ -294,7 +294,7 @@ def test_path2b_block_persists_until_a_price_arrives(harness):
     assert exit_entry["exit_reason"] == pb.EXIT_LATE_EXCEPTION
     evidence = exit_entry["late_exit_exception"]
     assert evidence["price_source_ts"] is None
-    assert evidence["actual_exit_ts_et"] == _et(16, 40).isoformat()
+    assert evidence["actual_exit_ts_et"] == _et(16, 10).isoformat()
     assert evidence["lateness_seconds"] == 2400.0
     assert b2.status()["risk"]["automated_entries"] == "NOT BLOCKED"
 
@@ -303,12 +303,12 @@ def test_path2b_window_injected_but_no_price_inside_it(harness):
     _execute_b(harness)
     # The only pre-restart tape price inside the session is stamped
     # 15:30 — outside the injected window [15:45, 16:00].
-    assert harness.bridge.on_price(108.0, ts=_et(15, 30)) is None
+    assert harness.bridge.on_price(108.0, ts=_et(15, 0)) is None
     b2 = _restart(harness, recovery_window_seconds=900,
-                  now_fn=lambda: _et(16, 20))
+                  now_fn=lambda: _et(15, 50))
     assert b2.status()["risk"]["automated_entries"] == \
         "BLOCKED — RECOVERY PENDING"
-    exit_entry = b2.on_price(108.0, ts=_et(16, 25))
+    exit_entry = b2.on_price(108.0, ts=_et(15, 55))
     assert exit_entry["exit_reason"] == pb.EXIT_LATE_EXCEPTION
     evidence = exit_entry["late_exit_exception"]
     assert evidence["recovery_failure_reason"] == "NO_VERIFIABLE_PRICE"
@@ -321,7 +321,7 @@ def test_path2b_window_injected_but_no_price_inside_it(harness):
 
 def test_path2c_restart_before_deadline_no_recovery_action(harness):
     _execute_b(harness)
-    b2 = _restart(harness, now_fn=lambda: _et(15, 50))
+    b2 = _restart(harness, now_fn=lambda: _et(15, 20))
     # The deadline has not passed: the recovery pass takes no action
     # — no block, no exit, nothing journaled by the pass.
     assert _recovery_events(b2) == []
@@ -329,10 +329,10 @@ def test_path2c_restart_before_deadline_no_recovery_action(harness):
     assert status["risk"]["automated_entries"] == "NOT BLOCKED"
     assert status["risk"]["recovery_block"] is None
     assert status["paper"]["position"]["side"] == "LONG"
-    # Mechanism 1 then fires normally at 16:00 ET.
-    assert b2.on_price(110.0, ts=_et(15, 55)) is None
-    assert b2.tick_time_exit(_et(15, 59)) is None
-    exit_entry = b2.tick_time_exit(_et(16, 0))
+    # Mechanism 1 then fires normally at 15:30 ET.
+    assert b2.on_price(110.0, ts=_et(15, 25)) is None
+    assert b2.tick_time_exit(_et(15, 29)) is None
+    exit_entry = b2.tick_time_exit(_et(15, 30))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["mechanism"] == "SCHEDULED"
     assert exit_entry["time_exit"]["price_age_seconds"] == 300.0
@@ -345,7 +345,7 @@ def test_path2c_restart_before_deadline_no_recovery_action(harness):
 
 def test_blocked_status_payload_validates_fresh(harness, tmp_path):
     _execute_b(harness)
-    b2 = _restart(harness, now_fn=lambda: _et(16, 20))
+    b2 = _restart(harness, now_fn=lambda: _et(15, 50))
     payload = json.loads(json.dumps(b2.status()))
     assert payload["risk"]["automated_entries"] == \
         "BLOCKED — RECOVERY PENDING"

@@ -9,7 +9,7 @@ paper profile (Nov 21, 2026) exactly as it does today:
     1 MNQ · planned risk <= $369.00/trade incl. $4.00 estimated fees
     + $1.00 estimated slippage · stop used exactly as recorded, never
     widened · target = opposite 15-minute range boundary from the
-    record's own fields · 16:00 ET time exit · Strategy A
+    record's own fields · 15:30 ET time exit · Strategy A
     ATTENDED_ONLY · automation paused by default · kill switch ·
     ``risk_approval_status`` remains UNAPPROVED.
 
@@ -429,27 +429,27 @@ def test_missing_range_data_rejected_no_invented_target(harness):
     assert harness.bridge.status()["paper"]["position"]["side"] is None
 
 
-def test_time_exit_scheduled_at_1600_et(harness):
-    # Mechanism 1 (Amendment A1): the scheduler fires at 16:00 ET on
+def test_time_exit_scheduled_at_1530_et(harness):
+    # Mechanism 1 (Amendment A1): the scheduler fires at 15:30 ET on
     # the position's session date (fixture session: 2023-11-14 ET).
     out = harness.b_record()
     harness.bridge.set_automation_paused(False)
     assert harness.bridge.execute_record(out["record"])["status"] == \
         "EXECUTED"
     assert harness.bridge.on_price(
-        110.0, ts=datetime(2023, 11, 14, 15, 30, tzinfo=ET)) is None
+        110.0, ts=datetime(2023, 11, 14, 15, 0, tzinfo=ET)) is None
     assert harness.bridge.tick_time_exit(
-        datetime(2023, 11, 14, 15, 59, tzinfo=ET)) is None
+        datetime(2023, 11, 14, 15, 29, tzinfo=ET)) is None
     assert harness.bridge.status()["paper"]["position"]["side"] == "LONG"
     exit_entry = harness.bridge.tick_time_exit(
-        datetime(2023, 11, 14, 16, 0, tzinfo=ET))
+        datetime(2023, 11, 14, 15, 30, tzinfo=ET))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["time_exit"]["mechanism"] == "SCHEDULED"
     assert exit_entry["fill_price"] == 110.0
     assert harness.bridge.status()["paper"]["position"]["side"] is None
     # No double fire on a later tick.
     assert harness.bridge.tick_time_exit(
-        datetime(2023, 11, 14, 16, 5, tzinfo=ET)) is None
+        datetime(2023, 11, 14, 15, 35, tzinfo=ET)) is None
 
 
 # ---------------------------------------------------------------------------

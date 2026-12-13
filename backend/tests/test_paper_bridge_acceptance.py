@@ -591,7 +591,7 @@ def test_status_endpoint_matches_journal(harness, monkeypatch):
     assert b_profile["est_fees_round_trip_dollars"] == 4.0
     assert b_profile["est_slippage_dollars"] == 1.0
     assert "opposite 15-minute range boundary" in b_profile["target_rule"]
-    assert "16:00 ET" in b_profile["time_exit"]
+    assert "15:30 ET" in b_profile["time_exit"]
     assert body["risk"]["automation_paused"] is False
     assert body["analyst"]["provider_status"] == "NOT_CONNECTED"
     assert body["pipeline"]["records_journaled"] == 1
@@ -735,7 +735,7 @@ def test_b_profile_missing_range_data_rejected(harness):
     assert harness.bridge.status()["paper"]["position"]["side"] is None
 
 
-def test_b_profile_time_exit_at_1600_et(harness):
+def test_b_profile_time_exit_at_1530_et(harness):
     from zoneinfo import ZoneInfo
     et = ZoneInfo("America/New_York")
 
@@ -746,14 +746,14 @@ def test_b_profile_time_exit_at_1600_et(harness):
     # The fixture record's session date is 2023-11-14 (ET). A price
     # between the brackets (85 / 130) moves nothing on its own...
     assert harness.bridge.on_price(110.0) is None  # no timestamp given
-    # ...nor does a timestamp before 16:00 ET on the session date.
+    # ...nor does a timestamp before 15:30 ET on the session date.
     assert harness.bridge.on_price(
-        110.0, ts=datetime(2023, 11, 14, 15, 59, tzinfo=et)) is None
+        110.0, ts=datetime(2023, 11, 14, 15, 29, tzinfo=et)) is None
     assert harness.bridge.status()["paper"]["position"]["side"] == "LONG"
-    # At 16:00 ET the still-open B position closes at the update's
+    # At 15:30 ET the still-open B position closes at the update's
     # price, journaled as TIME_EXIT.
     exit_entry = harness.bridge.on_price(
-        110.0, ts=datetime(2023, 11, 14, 16, 0, tzinfo=et))
+        110.0, ts=datetime(2023, 11, 14, 15, 30, tzinfo=et))
     assert exit_entry["exit_reason"] == "TIME_EXIT"
     assert exit_entry["fill_price"] == 110.0
     assert exit_entry["fill_price_source"] == "SIMULATED"

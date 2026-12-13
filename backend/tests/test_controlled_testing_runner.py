@@ -67,21 +67,21 @@ Planned-risk formula (B): stop_ticks × $0.50 + $4.00 est. fees + $1.00 est. sli
 ## F.9 Pack 9 — SCRATCH MINI-PACK
 
 **P9-S1 — LONG to target.**
-Record: `signal_id "CT-P9-S1"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:05:00-05:00` · classification LONG / `"qualified"` · market_state: price 20000.00, range_high 20075.25, range_low 19920.00, vwap {19980.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20000.00, structural_stop 19924.75, stop_distance_points 75.25.
+Record: `signal_id "CT-P9-S1"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T14:35:00-05:00` · classification LONG / `"qualified"` · market_state: price 20000.00, range_high 20075.25, range_low 19920.00, vwap {19980.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20000.00, structural_stop 19924.75, stop_distance_points 75.25.
 Arithmetic: stop 75.25 pts = **301 ticks** → planned risk 301 × $0.50 + $4.00 + $1.00 = **$155.50 ≤ $369.00**, within cap. Target = range_high 20075.25 (301 ticks).
-Supplied prices: 20040.00 @ `2026-11-23T15:12:00-05:00`; 20075.25 @ `2026-11-23T15:20:00-05:00`.
+Supplied prices: 20040.00 @ `2026-11-23T14:42:00-05:00`; 20075.25 @ `2026-11-23T14:50:00-05:00`.
 Expected closure: bracket take-profit at 20075.25; realized (20075.25 − 20000.00) × $2.00 = **+$150.50**; cumulative **+$150.50**.
 
 **P9-S2 — risk-cap rejection.**
 Before this step, `reset_cooldown()` is applied.
-Record: `signal_id "CT-P9-S2"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:30:00-05:00` · classification LONG / `"qualified"` · market_state: price 20100.00, range_high 20175.25, range_low 20020.00, vwap {20080.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20100.00, structural_stop 19917.75, stop_distance_points 182.25.
+Record: `signal_id "CT-P9-S2"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:00:00-05:00` · classification LONG / `"qualified"` · market_state: price 20100.00, range_high 20175.25, range_low 20020.00, vwap {20080.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20100.00, structural_stop 19917.75, stop_distance_points 182.25.
 Expected: rejection reason `RISK_CAP_EXCEEDED`; the planned-risk breakdown is stop_ticks 729, stop_dollars 364.50, est_fees 4.00, est_slippage 1.00, total 369.50, cap_dollars 369.00, within_cap: false; cumulative unchanged (+$150.50).
 
 **P9-S3 — scheduled time exit.**
 Before this step, `reset_cooldown()` is applied.
-Record: `signal_id "CT-P9-S3"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:40:00-05:00` · classification LONG / `"qualified"` · market_state: price 20200.00, range_high 20275.25, range_low 20195.00, vwap {20180.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20200.00, structural_stop 20124.75, stop_distance_points 75.25.
-Supplied prices: 20210.00 @ `2026-11-23T15:55:00-05:00`.
-Scheduler tick: `tick_time_exit(2026-11-23T16:00:00-05:00)`.
+Record: `signal_id "CT-P9-S3"` · `STRATEGY_B` / `"MQU-SB-001 v1.0"` · `data_timestamp 2026-11-23T15:10:00-05:00` · classification LONG / `"qualified"` · market_state: price 20200.00, range_high 20275.25, range_low 20195.00, vwap {20180.00, `"price above VWAP"`}, bias_5m `"aligned"` · risk: proposed_entry 20200.00, structural_stop 20124.75, stop_distance_points 75.25.
+Supplied prices: 20210.00 @ `2026-11-23T15:25:00-05:00`.
+Scheduler tick: `tick_time_exit(2026-11-23T15:30:00-05:00)`.
 Expected closure: exit reason `TIME_EXIT`; mechanism: "SCHEDULED"; price_age_seconds: 300.0; price_basis: "SUPPLIED_TAPE"; staleness_threshold: "NOT_SET"; realized **+$20.00**; cumulative **+$170.50**.
 """
 
@@ -142,7 +142,7 @@ def test_parser_reads_scratch_fixtures():
     record = rec.assemble(spec.skeleton)
     assert record["source_event_id"] == "CT-P9-S1-EVT"
     assert record["idempotency_key"] == "CT-P9-S1-IDEM"
-    assert record["received_timestamp"] == "2026-11-23T15:05:30-05:00"
+    assert record["received_timestamp"] == "2026-11-23T14:35:30-05:00"
     assert record["session"] == "RTH"
     s1, s2, s3 = pack.steps
     assert [op.kind for op in s1.ops] == ["PRESENT", "PRICE", "PRICE"]

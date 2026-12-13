@@ -12,7 +12,7 @@ Founder-approved profile (Nov 21, 2026; risk cap raised to $369
 by founder decision, Dec 5, 2026) — DO NOT CHANGE HERE:
   Strategy B only · 1 MNQ · max planned risk $369 incl. $4 fees + $1
   slippage (=$5) · stop never widened · target = opposite confirmed 15m
-  range boundary · time exit 16:00 ET · Strategy A ATTENDED_ONLY.
+  range boundary · time exit 15:30 ET · Strategy A ATTENDED_ONLY.
 MNQ point value: $2 per point per contract (0.25 tick = $0.50).
 """
 
@@ -27,7 +27,7 @@ PROFILE = {
     "fees_dollars": 4.0,
     "slippage_dollars": 1.0,
     "dollars_per_point": 2.0,      # MNQ, 1 contract
-    "time_exit": "16:00 ET",
+    "time_exit": "15:30 ET",
     "strategy_a": "ATTENDED_ONLY",
 }
 
