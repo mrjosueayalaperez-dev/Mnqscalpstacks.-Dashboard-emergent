@@ -779,11 +779,42 @@ async def update_trade(trade_id: str, update: TradeEntryUpdate):
         updated['exit_date'] = datetime.fromisoformat(updated['exit_date'])
     return updated
 
+def _session_trade_stats(trades, now=None):
+    """Single source of truth for 'session' (today, America/New_York) paper
+    stats. Dec 14, 2026: Safety Sentinel/Performance showed all-time
+    total_pnl labeled Session/Daily (+$22.50, 2 old trades) while Execution
+    Hub computed today-only locally ($0.00, 0) — panels disagreed. All
+    panels now read these session_* fields; total_* remains all-time."""
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    today = (now or datetime.now(timezone.utc)).astimezone(et).date()
+    def trade_day(t):
+        raw = t.get("exit_date") or t.get("entry_date")
+        if isinstance(raw, str):
+            try:
+                raw = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        if not isinstance(raw, datetime):
+            return None
+        if raw.tzinfo is None:
+            raw = raw.replace(tzinfo=timezone.utc)
+        return raw.astimezone(et).date()
+    session = [t for t in trades if trade_day(t) == today]
+    return {
+        "session_date": today.isoformat(),
+        "session_trades": len(session),
+        "session_closed_trades": len(session),
+        "session_total_pnl": round(sum(t.get("pnl", 0) or 0 for t in session), 2),
+        "session_win_rate": (round(len([t for t in session if (t.get("pnl", 0) or 0) > 0]) / len(session) * 100, 1)
+                             if session else None),
+    }
+
 @api_router.get("/trades/stats")
 async def get_trade_stats():
-    """Get trading statistics"""
+    """Get trading statistics (total_* = all-time; session_* = today ET)."""
     trades = await db.trades.find({"status": "closed", **KPI_SIGNAL_FILTER}, {"_id": 0}).to_list(1000)
-    
+    session = _session_trade_stats(trades)
     if not trades:
         return {
             "total_trades": 0,
@@ -794,13 +825,12 @@ async def get_trade_stats():
             "avg_win": None,
             "avg_loss": None,
             "note": "n/a — no reviewed closed trades",
+            **session,
         }
-    
     total = len(trades)
     winners = [t for t in trades if t.get("pnl", 0) > 0]
     losers = [t for t in trades if t.get("pnl", 0) < 0]
     total_pnl = sum(t.get("pnl", 0) for t in trades)
-    
     return {
         "total_trades": total,
         "winning_trades": len(winners),
@@ -808,7 +838,8 @@ async def get_trade_stats():
         "win_rate": round(len(winners) / total * 100, 1) if total > 0 else 0,
         "total_pnl": round(total_pnl, 2),
         "avg_win": round(sum(t["pnl"] for t in winners) / len(winners), 2) if winners else 0,
-        "avg_loss": round(sum(t["pnl"] for t in losers) / len(losers), 2) if losers else 0
+        "avg_loss": round(sum(t["pnl"] for t in losers) / len(losers), 2) if losers else 0,
+        **session,
     }
 
 # Checklist Routes — per-user: every route requires auth (same resolver as /api/auth/me)

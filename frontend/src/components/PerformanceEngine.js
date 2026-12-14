@@ -41,8 +41,8 @@ const PerformanceEngine = () => {
   const stackBearish = price < ema21 && price < vwap;
 
   const metrics = [
-    { label: "Daily P&L (SIM)", value: hasNum(stats.total_pnl) ? `${stats.total_pnl >= 0 ? "+" : ""}$${formatPrice(stats.total_pnl)}` : "—", color: (stats.total_pnl || 0) >= 0 ? "#34C759" : "#FF3B30", glow: true },
-    { label: "Win Rate (SIM)", value: fmtPct(stats.win_rate), color: !hasNum(stats.win_rate) ? "#a1a1aa" : stats.win_rate >= 50 ? "#34C759" : "#FF3B30", glow: false },
+    { label: "Daily P&L (SIM)", value: hasNum(stats.session_total_pnl) ? `${stats.session_total_pnl >= 0 ? "+" : ""}$${formatPrice(stats.session_total_pnl)}` : "—", color: (stats.session_total_pnl || 0) >= 0 ? "#34C759" : "#FF3B30", glow: true },
+    { label: "Win Rate (SIM)", value: fmtPct(stats.session_win_rate), color: !hasNum(stats.session_win_rate) ? "#a1a1aa" : stats.session_win_rate >= 50 ? "#34C759" : "#FF3B30", glow: false },
     { label: "Avg Win", value: `+$${formatPrice(stats.avg_win || 0)}`, color: "#34C759", glow: false },
     { label: "Avg Loss", value: `$${formatPrice(stats.avg_loss || 0)}`, color: "#FF3B30", glow: false },
     { label: "Signals", value: signalStats.total_signals || 0, color: "#007AFF", glow: false },

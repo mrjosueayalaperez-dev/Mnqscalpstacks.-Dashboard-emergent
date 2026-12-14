@@ -21,20 +21,27 @@ const DOLLAR_PER_TICK = 0.50; // $0.50 per tick for MNQ
 const ExecutionHub = ({ mnqPrice, safeMode }) => {
   const [trades, setTrades] = useState([]);
   const [sessionPnl, setSessionPnl] = useState(0);
+  const [sessionClosed, setSessionClosed] = useState(0);
   const [locked, setLocked] = useState(false);
   const [executing, setExecuting] = useState(null);
 
   const fetchTrades = useCallback(async () => {
     try {
-      const res = await axios.get(`${API}/trades`);
+      const [res, statsRes] = await Promise.all([
+        axios.get(`${API}/trades`),
+        axios.get(`${API}/trades/stats`),
+      ]);
       const todayTrades = res.data.filter(t => {
         const d = new Date(t.entry_date);
         const now = new Date();
         return d.toDateString() === now.toDateString();
       });
       setTrades(todayTrades);
-      const closedPnl = todayTrades.filter(t => t.status === "closed").reduce((sum, t) => sum + (t.pnl || 0), 0);
+      // Single source of truth: server session_* (today ET), same fields
+      // Safety Sentinel and Performance Engine read. No local recomputation.
+      const closedPnl = statsRes.data.session_total_pnl ?? 0;
       setSessionPnl(closedPnl);
+      setSessionClosed(statsRes.data.session_closed_trades ?? 0);
       if (closedPnl <= DAILY_LIMIT) setLocked(true);
     } catch (e) { console.error(e); }
   }, []);
@@ -194,7 +201,7 @@ const ExecutionHub = ({ mnqPrice, safeMode }) => {
           </div>
           <div className="p-2 bg-[#0A0A0A] border border-white/5 rounded-sm text-center">
             <span className="text-[0.5rem] text-zinc-600 uppercase block">Closed</span>
-            <span className="text-base font-mono font-bold text-white">{closedTrades.length}</span>
+            <span className="text-base font-mono font-bold text-white">{sessionClosed}</span>
           </div>
           <div className="p-2 bg-[#0A0A0A] border border-white/5 rounded-sm text-center">
             <span className="text-[0.5rem] text-zinc-600 uppercase block">Limit</span>

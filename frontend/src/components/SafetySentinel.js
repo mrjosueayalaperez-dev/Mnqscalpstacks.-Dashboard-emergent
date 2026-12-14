@@ -30,7 +30,7 @@ const SafetySentinel = () => {
       setStats(statsRes.data);
 
       // Auto-lock at -$100
-      if (statsRes.data.total_pnl <= DAILY_LIMIT) {
+      if ((statsRes.data.session_total_pnl ?? 0) <= DAILY_LIMIT) {
         setLocked(true);
       }
     } catch (e) { console.error(e); }
@@ -42,7 +42,7 @@ const SafetySentinel = () => {
     return () => clearInterval(interval);
   }, [fetchData]);
 
-  const sessionPnl = stats.total_pnl || 0;
+  const sessionPnl = stats.session_total_pnl ?? 0; // today ET, server single source
   const pnlPercent = Math.min(Math.abs(sessionPnl) / Math.abs(DAILY_LIMIT) * 100, 100);
   const isNegative = sessionPnl < 0;
 
@@ -105,12 +105,12 @@ const SafetySentinel = () => {
           <div className="stat-box">
             <span className="stat-label">Win Rate</span>
             <span className={`text-lg font-mono font-bold ${stats.win_rate >= 50 ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-              {fmtPct(stats.win_rate)}
+              {fmtPct(stats.session_win_rate)}
             </span>
           </div>
           <div className="stat-box">
             <span className="stat-label">Trades</span>
-            <span className="text-lg font-mono font-bold text-white">{stats.total_trades || 0}</span>
+            <span className="text-lg font-mono font-bold text-white">{stats.session_trades ?? 0}</span>
           </div>
           <div className="stat-box">
             <span className="stat-label">Open</span>

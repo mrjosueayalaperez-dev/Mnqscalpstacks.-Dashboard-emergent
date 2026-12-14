@@ -316,7 +316,7 @@ export default function PaperBridgePanel() {
           </SectionTitle>
           <div className="space-y-0.5">
             <Row label="Automation">
-              {risk.automation_paused ? "PAUSED" : "NOT PAUSED"}
+              {risk.automation_paused ? "PAUSED" : "ARMED"}
             </Row>
             <Row label="Automated entries">
               {risk.automated_entries || "—"}
