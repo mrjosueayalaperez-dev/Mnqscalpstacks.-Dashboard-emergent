@@ -2913,9 +2913,15 @@ def _ny_session_open() -> bool:
 async def operator_state() -> Dict[str, Any]:
     s = dict(_operator_state)
     # Live connection status derives from the ATI bridge heartbeat
+    # Paper connectivity is separate from broker ATI (hard-disabled P0,
+    # never CONNECTED by design). Report both truthfully.
+    _paper_armed = not s.get("automation_paused", True) and not s.get("kill_switch", False)
     s["connection"] = {
         **s["connection"],
-        "status": "CONNECTED" if (ati.ati_enabled() and ati.bridge_online()) else "DISCONNECTED",
+        "status": "PAPER_ARMED" if _paper_armed else "PAPER_PAUSED",
+        "paper_connected": True,
+        "paper_armed": _paper_armed,
+        "broker_status": "DISCONNECTED_DISABLED",
         "ati_enabled": ati.ati_enabled(),
         "bridge_online": ati.bridge_online(),
     }
