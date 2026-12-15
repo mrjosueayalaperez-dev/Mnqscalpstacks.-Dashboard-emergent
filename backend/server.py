@@ -3188,6 +3188,11 @@ async def _check_bracket_exits(price: float) -> Optional[Dict[str, Any]]:
         elif tp is not None and price <= tp:
             reason, exit_price = "TAKE_PROFIT", tp
     if reason is None:
+        # Mark to market: unrealized was hard-set 0.0 at entry and
+        # never updated, so an open position always displayed $0
+        # even hundreds of points underwater (Dec 15, 2026).
+        pos["unrealized_pnl"] = round(_pnl_for_close(
+            pos["side"], pos["avg_entry"], price, pos["qty"]), 2)
         return None
     pnl = _pnl_for_close(pos["side"], pos["avg_entry"], exit_price, pos["qty"])
     _operator_state["daily_pnl"] = round(_operator_state["daily_pnl"] + pnl, 2)
@@ -3603,6 +3608,7 @@ async def seed_auth() -> None:
     _asyncio.create_task(configured_alert_engine_loop())
     _asyncio.create_task(daily_recap_loop())
     _asyncio.create_task(paper_bridge_time_exit_loop())
+    _asyncio.create_task(paper_exit_monitor_loop())
     _asyncio.create_task(recognition_shadow_loop())
 
 
@@ -3949,6 +3955,37 @@ async def paper_bridge_time_exit_loop() -> None:
             await _asyncio.to_thread(bridge.tick_time_exit)
         except Exception as e:
             logger.error(f"Paper bridge time-exit error: {e}")
+        await _asyncio.sleep(30)
+
+
+async def paper_exit_monitor_loop() -> None:
+    """Bracket-exit monitor (Dec 15, 2026 stop failure).
+
+    Root cause: _check_bracket_exits was only invoked from the
+    TradingView PRICE-action webhook and at fill time. Canonical
+    pipeline alerts (every minute) returned before that handling,
+    and no background loop fed any price to the bridge — so a paper
+    LONG (26469.5, stop 26412) sat open at market 26244 with
+    unrealized $0. Pipeline ingest now feeds each record's price;
+    this loop is the independent backstop: while a paper position
+    is open, poll the (delayed, labeled) Yahoo tape every 30s and
+    drive bridge.on_price so stop/target/time exits fire even if
+    alerts stop. Flat = no tape writes. Paper only; no broker path.
+    """
+    await _asyncio.sleep(20)
+    while True:
+        try:
+            if _operator_state["position"].get("side"):
+                from market_feed import exit_monitor_price
+                snap = await refresh_mnq()
+                price = exit_monitor_price(snap)
+                if price is not None:
+                    bridge = _paper_bridge_api.get_bridge()
+                    await _asyncio.to_thread(
+                        bridge.on_price, price,
+                        datetime.now(timezone.utc).isoformat())
+        except Exception as e:
+            logger.error(f"Paper exit monitor error: {e}")
         await _asyncio.sleep(30)
 
 

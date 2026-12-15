@@ -101,6 +101,30 @@ def ingest_pipeline_event(event: Any, bridge,
     rec = out.get("record") or {}
     result["signal_id"] = rec.get("signal_id")
     if out["status"] == "RECORDED":
+        # Exit monitoring (Dec 15, 2026 stop failure): every recorded
+        # canonical event carries the current market price, but this
+        # route returned before the PRICE-action handling, so the
+        # bracket-exit engine never saw a price after entry — a LONG
+        # sat open through its stop (entry 26469.5, stop 26412,
+        # market 26244). Feed the record's price to the bridge FIRST
+        # so an existing position's stop/target/time exit evaluates
+        # on this minute's print, then evaluate any new entry.
+        _ms = rec.get("market_state") or {}
+        _price = _ms.get("price")
+        if isinstance(_price, (int, float)) and not isinstance(
+                _price, bool):
+            try:
+                _exit = bridge.on_price(
+                    float(_price), rec.get("data_timestamp"))
+            except Exception as exc:  # surface, never mask as INVALID
+                result["exit_error"] = str(exc)
+            else:
+                if _exit:
+                    result["exit"] = {
+                        "reason": _exit.get("exit_reason"),
+                        "fill_price": _exit.get("fill_price"),
+                        "pnl": _exit.get("exit_pnl"),
+                    }
         res = bridge.execute_record(rec)
         result["bridge_status"] = res.get("status")
         result["reason"] = res.get("reason")
