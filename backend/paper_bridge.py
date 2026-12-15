@@ -2740,11 +2740,15 @@ class PaperBridge:
                 "last_reason": row["reason"],
             }
 
+        executions_total = self._db.execute(
+            "SELECT COUNT(*) AS n FROM bridge_executions").fetchone()["n"]
         executions = []
-        for row in self._db.execute(
+        # Bounded: latest 50 only. Unbounded fetchall+json.loads over
+        # 11k+ rows OOM/timeout on 512MiB (Dec 15 502 root cause).
+        for row in reversed(self._db.execute(
                 "SELECT signal_id, status, strategy_id, order_entry,"
                 " exit_entry, reason FROM bridge_executions"
-                " ORDER BY created_ts").fetchall():
+                " ORDER BY created_ts DESC LIMIT 50").fetchall()):
             executions.append({
                 "signal_id": row["signal_id"],
                 "strategy_id": row["strategy_id"],
@@ -2781,6 +2785,8 @@ class PaperBridge:
             "paper": {
                 "position": copy.deepcopy(state["position"]),
                 "executions": executions,
+                "executions_total": int(executions_total),
+                "executions_returned": len(executions),
                 "fills_source": "SIMULATED",
                 "journal_entries": int(journal_count),
             },
