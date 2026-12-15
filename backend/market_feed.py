@@ -257,6 +257,28 @@ def get_last() -> Dict[str, Any]:
     return _label(snap)
 
 
+def exit_monitor_price(snap: Dict[str, Any],
+                       now: Optional[float] = None) -> Optional[float]:
+    """Price safe to drive paper bracket exits, or None.
+
+    The Yahoo tape is DELAYED (~10m) — a delayed print below a stop
+    still proves the stop was crossed, and booking the bracket exit
+    late beats never booking it (Dec 15, 2026 stop failure). But a
+    failed fetch must not re-drive exits on an ancient cached price:
+    require a finite positive price fetched within 180s and not
+    flagged stale."""
+    try:
+        price = float(snap.get("price") or 0)
+    except (TypeError, ValueError):
+        return None
+    if price <= 0 or snap.get("stale"):
+        return None
+    fetched = snap.get("fetched_at") or 0
+    if (now if now is not None else time.time()) - fetched > 180:
+        return None
+    return price
+
+
 def get_bars() -> List[Dict[str, Any]]:
     return list(_minute_bars)
 
