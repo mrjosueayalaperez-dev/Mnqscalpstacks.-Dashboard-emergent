@@ -114,6 +114,7 @@ class MemoryDeliveryStore:
     async def record(self, doc: Dict[str, Any]) -> None:
         async with self._lock:
             self.rows.append(dict(doc))
+            del self.rows[:-500]
 
     async def update(self, delivery_id: str, fields: Dict[str, Any]) -> None:
         async with self._lock:
@@ -142,6 +143,7 @@ class MemoryDeliveryStore:
             if hits:
                 return hits[-1]
             self.rows.append(dict(doc))
+            del self.rows[:-500]
             return None
 
 

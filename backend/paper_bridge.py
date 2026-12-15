@@ -968,11 +968,13 @@ class PaperBridge:
         self._db.commit()
         return entry
 
-    def journal_entries(self) -> list:
+    def journal_entries(self, limit: int = 1000) -> list:
+        # Bounded tail (OOM guard): latest `limit`, chronological.
         with self._lock:
             rows = self._db.execute(
-                "SELECT entry FROM bridge_journal ORDER BY seq").fetchall()
-            return [json.loads(r["entry"]) for r in rows]
+                "SELECT entry FROM bridge_journal ORDER BY seq DESC"
+                " LIMIT ?", (int(limit),)).fetchall()
+            return [json.loads(r["entry"]) for r in reversed(rows)]
 
     # -- Stage 1 shadow mode (Dec 4, 2026) --------------------------------
     # Emission happens ONLY here, at the end of an APPROVED decision
@@ -2441,12 +2443,11 @@ class PaperBridge:
 
         # (a) EXECUTION journal entries with no execution row.
         seen_rows = set()
+        # OOM guard: signal_id column only, no full-entry json.loads.
         for row in self._db.execute(
-                "SELECT entry FROM bridge_journal"
-                " WHERE kind = 'EXECUTION'").fetchall():
-            entry = json.loads(row["entry"])
-            signal_id = (entry.get("bridge") or {}).get("signal_id") \
-                or (entry.get("source_alert") or {}).get("signal_id")
+                "SELECT DISTINCT signal_id FROM bridge_journal"
+                " WHERE kind = 'EXECUTION' AND signal_id IS NOT NULL"):
+            signal_id = row["signal_id"]
             if not signal_id or signal_id in seen_rows:
                 continue
             seen_rows.add(signal_id)

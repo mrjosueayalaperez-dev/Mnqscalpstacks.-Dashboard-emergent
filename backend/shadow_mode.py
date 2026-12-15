@@ -316,7 +316,7 @@ class ShadowStore:
         with self._lock:
             rows = self._db.execute(
                 "SELECT * FROM shadow_intents WHERE status = 'PENDING'"
-                " ORDER BY ts").fetchall()
+                " ORDER BY ts LIMIT 500").fetchall()
             for row in rows:
                 expires = datetime.fromisoformat(row["expires_at"])
                 if expires <= now:

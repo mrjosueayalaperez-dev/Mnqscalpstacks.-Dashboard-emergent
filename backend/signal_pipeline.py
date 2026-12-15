@@ -213,23 +213,24 @@ class SignalStore:
         behind it.
         """
         best: Optional[datetime] = None
+        # OOM guard: extract fields in SQL + stream; never fetchall
+        # 12k+ full record_json blobs per ingest on 512MiB.
         with self._lock:
             rows = self._conn.execute(
-                "SELECT record_json FROM signal_records WHERE strategy_id = ?",
+                "SELECT json_extract(record_json,'$.instrument'),"
+                " json_extract(record_json,'$.timeframe'),"
+                " COALESCE(json_extract(record_json,"
+                "'$.market_state.candle_timestamp'),"
+                " json_extract(record_json,'$.data_timestamp'))"
+                " FROM signal_records WHERE strategy_id = ?",
                 (strategy_id,),
-            ).fetchall()
-        for (payload,) in rows:
-            try:
-                rec = json.loads(payload)
-            except ValueError:
-                continue
-            if rec.get("instrument") != instrument:
-                continue
-            if timeframe is not None and rec.get("timeframe") != timeframe:
-                continue
-            ts = (rec.get("market_state") or {}).get("candle_timestamp") or rec.get(
-                "data_timestamp"
             )
+            extracted = list(rows)
+        for inst, tf, ts in extracted:
+            if inst != instrument:
+                continue
+            if timeframe is not None and tf != timeframe:
+                continue
             if not ts:
                 continue
             try:
@@ -311,30 +312,25 @@ class SignalStore:
         or None. This is the consumer "latest" read finding F-1 was
         about: because out-of-order events never enter the journal, this
         read can never regress to an older observation."""
-        best: Optional[Dict[str, Any]] = None
+        best_id: Optional[str] = None
         best_dt: Optional[datetime] = None
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT record_json FROM signal_records WHERE strategy_id = ?",
+            extracted = list(self._conn.execute(
+                "SELECT signal_id,"
+                " json_extract(record_json,'$.instrument'),"
+                " json_extract(record_json,'$.timeframe'),"
+                " json_extract(record_json,'$.classification.classification'),"
+                " COALESCE(json_extract(record_json,"
+                "'$.market_state.candle_timestamp'),"
+                " json_extract(record_json,'$.data_timestamp'))"
+                " FROM signal_records WHERE strategy_id = ?",
                 (strategy_id,),
-            ).fetchall()
-        for (payload,) in rows:
-            try:
-                rec = json.loads(payload)
-            except ValueError:
+            ))
+        for sid, inst, tf, cls, ts in extracted:
+            if inst != instrument or cls not in ("LONG", "SHORT"):
                 continue
-            if rec.get("instrument") != instrument:
+            if timeframe is not None and tf != timeframe:
                 continue
-            if timeframe is not None and rec.get("timeframe") != timeframe:
-                continue
-            if (rec.get("classification") or {}).get("classification") not in (
-                "LONG",
-                "SHORT",
-            ):
-                continue
-            ts = (rec.get("market_state") or {}).get("candle_timestamp") or rec.get(
-                "data_timestamp"
-            )
             if not ts:
                 continue
             try:
@@ -342,8 +338,14 @@ class SignalStore:
             except (ValueError, TypeError):
                 continue
             if best_dt is None or dt > best_dt:
-                best, best_dt = rec, dt
-        return best
+                best_id, best_dt = sid, dt
+        if best_id is None:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT record_json FROM signal_records WHERE signal_id = ?",
+                (best_id,)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def get_rejections(self) -> list:
         """All audit (out-of-order) rejection records, oldest first."""
@@ -351,7 +353,7 @@ class SignalStore:
             return []
         with self._lock:
             rows = self._conn.execute(
-                f"SELECT record_json FROM {self._AUDIT_TABLE} ORDER BY persisted_at"
+                f"SELECT record_json FROM (SELECT record_json, persisted_at FROM {self._AUDIT_TABLE} ORDER BY persisted_at DESC LIMIT 500) ORDER BY persisted_at"
             ).fetchall()
         return [json.loads(r[0]) for r in rows]
 

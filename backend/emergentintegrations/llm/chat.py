@@ -19,7 +19,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, List, Optional
 
-import litellm
+# litellm imported lazily in send/stream: ~165MiB RSS, OOM on 512MiB
 
 # Hard ceiling on every provider call, matching the xAI/Grok path's 120s
 # timeout in server.py (_copilot_stream). No LLM request may hang forever.
@@ -112,6 +112,7 @@ class LlmChat:
 
     async def send_message(self, message: UserMessage) -> str:
         key = resolve_api_key(self._passed_key)
+        import litellm
         response = await litellm.acompletion(
             model=self._litellm_model(),
             messages=self._messages(message.text),
@@ -122,6 +123,7 @@ class LlmChat:
 
     async def stream_message(self, message: UserMessage) -> AsyncIterator:
         key = resolve_api_key(self._passed_key)
+        import litellm
         stream = await litellm.acompletion(
             model=self._litellm_model(),
             messages=self._messages(message.text),
