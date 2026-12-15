@@ -1534,7 +1534,7 @@ class TestPunchBody(BaseModel):
     side: str = "long"
 
 
-@api_router.post("/signals/test-punch", tags=["signals"])
+@api_router.post("/signals/test-punch", tags=["signals"], dependencies=[Depends(require_write_key)])
 async def signals_test_punch(body: TestPunchBody):
     """Inject a PAPER test punch through the same pipeline (dashboard + Discord)."""
     s = body.side.strip().lower()
@@ -1767,7 +1767,7 @@ api_router.include_router(build_copilot_router(db, auth_module.get_current_user,
 
 
 # Update signal outcome
-@api_router.patch("/signals/{signal_id}")
+@api_router.patch("/signals/{signal_id}", dependencies=[Depends(require_write_key)])
 async def update_signal(signal_id: str, status: str, pnl_points: Optional[float] = None):
     """Update signal status (hit_tp1, hit_tp2, stopped, expired)"""
     update_data = {"status": status}
@@ -1788,7 +1788,7 @@ async def update_signal(signal_id: str, status: str, pnl_points: Optional[float]
 @api_router.get("/signals/stats")
 async def get_signal_stats():
     """Get signal performance metrics (demo/test rows excluded)."""
-    all_signals = await db.signals.find(KPI_SIGNAL_FILTER, {"_id": 0}).to_list(1000)
+    all_signals = await db.signals.find(KPI_SIGNAL_FILTER, {"_id": 0, "outcome": 1, "status": 1, "pnl_points": 1, "created_at": 1}).to_list(1000)
     closed = [s for s in all_signals if s.get("outcome") in ("win", "loss")]
     wins = [s for s in closed if s.get("outcome") == "win"]
     losses = [s for s in closed if s.get("outcome") == "loss"]
@@ -1821,7 +1821,7 @@ async def get_signal_stats():
 
 
 # Kill Switch
-@api_router.post("/signals/kill-switch")
+@api_router.post("/signals/kill-switch", dependencies=[Depends(require_write_key)])
 async def toggle_kill_switch(request: KillSwitchRequest):
     """Enable/disable the kill switch"""
     signal_engine_state["kill_switch"] = request.enabled
@@ -2092,7 +2092,7 @@ async def seed_demo_backtest():
     return {"message": "Demo backtest seeded", "backtest": doc}
 
 # Seed default data
-@api_router.post("/seed")
+@api_router.post("/seed", dependencies=[Depends(require_write_key)])
 async def seed_data():
     """Seed default watchlist and checklist items"""
     # Check if already seeded
@@ -2608,7 +2608,7 @@ async def stripe_live_webhook(request: Request) -> Dict[str, Any]:
 
 # ============== Auto-Trade Logging ==============
 
-@api_router.post("/signals/{signal_id}/auto-log")
+@api_router.post("/signals/{signal_id}/auto-log", dependencies=[Depends(require_write_key)])
 async def auto_log_trade(signal_id: str, outcome: str, pnl_points: Optional[float] = None):
     """Auto-log a trade from signal outcome (TP1/TP2/Stopped)"""
     signal = await db.signals.find_one({"id": signal_id}, {"_id": 0})

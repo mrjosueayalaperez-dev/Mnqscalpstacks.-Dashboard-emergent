@@ -25,6 +25,14 @@ import {
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+// Write-key for mutating signal routes (Dec 15 P0): prompted once,
+// kept in sessionStorage only, sent as X-API-Key. Never bundled.
+const writeHeaders = () => {
+  let k = sessionStorage.getItem("mq_write_key");
+  if (!k) { k = window.prompt("Operator write key") || ""; if (k) sessionStorage.setItem("mq_write_key", k); }
+  return { headers: { "X-API-Key": k } };
+};
+
 const formatPrice = (p) =>
   typeof p === "number"
     ? p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -437,7 +445,7 @@ const SignalDashboard = () => {
   const handleTestPunch = async (side) => {
     setLoading(true);
     try {
-      const res = await axios.post(`${API}/signals/test-punch`, { side });
+      const res = await axios.post(`${API}/signals/test-punch`, { side }, writeHeaders());
       if (res.data.status === "created") {
         toast.success(`PAPER ${side.toUpperCase()} punch injected`);
         await fetchAll();
@@ -461,7 +469,7 @@ const SignalDashboard = () => {
       await axios.post(`${API}/signals/kill-switch`, {
         enabled,
         reason: enabled ? "Manual kill switch" : "Re-enabled",
-      });
+      }, writeHeaders());
       setKillSwitch(enabled);
       toast(enabled ? "Kill switch ACTIVATED" : "Kill switch disabled", {
         className: enabled ? "alert-toast-bearish" : "alert-toast-bullish",
@@ -474,7 +482,7 @@ const SignalDashboard = () => {
 
   const handleUpdateSignal = async (signalId, status, pnlPoints) => {
     try {
-      await axios.patch(`${API}/signals/${signalId}?status=${status}&pnl_points=${pnlPoints}`);
+      await axios.patch(`${API}/signals/${signalId}?status=${status}&pnl_points=${pnlPoints}`, null, writeHeaders());
       toast.success(`PAPER · Signal marked as ${status}`);
       await fetchAll();
     } catch (e) {

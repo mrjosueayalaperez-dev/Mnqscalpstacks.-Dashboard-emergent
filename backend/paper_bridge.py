@@ -2566,8 +2566,12 @@ class PaperBridge:
             return None
 
         async def _read():
-            cursor = engine_db.operator_orders.find({})
-            docs = await asyncio.wait_for(cursor.to_list(None),
+            # OOM guard (Dec 15): query exit rows only, capped — never
+            # load the whole journal (11k+ rows) into a 512MiB instance.
+            cursor = engine_db.operator_orders.find(
+                {"$or": [{"exit_reason": {"$exists": True, "$ne": None}},
+                         {"action": {"$regex": "^EXIT_"}}]})
+            docs = await asyncio.wait_for(cursor.to_list(500),
                                           timeout=5.0)
             return docs
 
