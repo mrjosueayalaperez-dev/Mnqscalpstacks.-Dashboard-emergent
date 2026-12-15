@@ -92,6 +92,7 @@ _SYSTEM = (
 
 # --- mutable runtime state (process-local; reset in tests) ---------
 _cache: Dict[str, Dict[str, Any]] = {}
+_CACHE_MAX = 64
 _day: Optional[str] = None
 _calls_today: int = 0
 _transport: Optional[Callable[..., Any]] = None
@@ -254,5 +255,7 @@ def explain_analysis(analysis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
            "source": cfg["source"], "model": cfg["model"],
            "provider": cfg["provider"], "fingerprint": fp,
            "cached": False}
+    if len(_cache) >= _CACHE_MAX:
+        _cache.pop(next(iter(_cache)), None)
     _cache[fp] = out
     return dict(out)

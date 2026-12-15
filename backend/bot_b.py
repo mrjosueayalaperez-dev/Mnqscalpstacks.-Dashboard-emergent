@@ -355,7 +355,8 @@ class BotBDetector:
 
     def __init__(self, audit_path: Optional[str] = None):
         self.audit_path = audit_path
-        self.records: List[Dict[str, Any]] = []
+        from collections import deque
+        self.records = deque(maxlen=500)  # bounded audit tail, OOM guard
         self._last_key: Any = None
 
     def evaluate(self, bars_1m: Optional[Sequence[Dict[str, Any]]], **kwargs: Any) -> Dict[str, Any]:

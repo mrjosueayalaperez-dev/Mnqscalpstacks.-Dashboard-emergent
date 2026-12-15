@@ -191,7 +191,7 @@ async def refresh_once() -> Dict[str, Any]:
         return get_last()
 
     bars = data["bars"]
-    _minute_bars[:] = bars  # update cached bars
+    _minute_bars[:] = bars[-1500:]  # bounded cache, OOM guard
     _bars_fetched_at = time.time()
 
     indicators = _compute_indicators(bars)

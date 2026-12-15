@@ -183,7 +183,7 @@ class RecognitionLiveRunner:
         if not self.enabled:
             return summary
         try:
-            bars = adapt_bars(raw_bars)
+            bars = adapt_bars(list(raw_bars)[-2000:])  # bounded, OOM guard
             if not bars:
                 summary["session_date"] = session_date
                 return summary
