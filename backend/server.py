@@ -1749,7 +1749,7 @@ async def _copilot_context() -> str:
         f"MNQ last price: {tick.get('price')} (change {tick.get('change')}, {tick.get('change_percent')}%)",
         f"Session high/low: {tick.get('day_high')} / {tick.get('day_low')}",
         f"Open position: {pos.get('side') or 'FLAT'} qty={pos.get('qty', 0)} avg_entry={pos.get('avg_entry', 0)}",
-        f"Daily P&L: ${st.get('daily_pnl', 0)} | trades today: {st.get('daily_trades', 0)}/{st.get('max_daily_trades', 20)} | loss limit: ${st.get('max_daily_loss', -100)}",
+        f"Daily P&L: ${st.get('daily_pnl', 0)} | trades today: {st.get('daily_trades', 0)}/{st.get('max_daily_trades', 20)} | loss limit: ${st.get('max_daily_loss', -300)}",
         f"Kill switch: {st.get('kill_switch', False)}",
     ]
     if active:
@@ -2790,7 +2790,7 @@ _operator_state = {
     "balance": 100000.00,
     "daily_pnl": 0.0,
     "daily_trades": 0,
-    "max_daily_loss": -100.00,
+    "max_daily_loss": -300.00,  # founder ruling Dec 16, 2026: $300 daily max
     "max_daily_trades": 20,
     "session_started_at": datetime.now(timezone.utc).isoformat(),
     # Stage 2 (F2): automation defaults OFF — the founder explicitly enables
@@ -2823,6 +2823,10 @@ _ORDER_COOLDOWN_MS = 1500
 # and the 400-tick ceiling rejected every qualified setup. Paper only.
 MAX_ORDER_QTY = 10
 MAX_BRACKET_TICKS = 6000
+# Founder ruling Dec 16, 2026: paper daily max loss is $300 (was -100,
+# which locked out qualified setups at daily_pnl -114). Fixed constant:
+# persisted state cannot resurrect the old limit.
+MAX_DAILY_LOSS = -300.00
 
 
 # ---- Stage 2: operator-state persistence (readiness finding F1) ----
@@ -2860,12 +2864,17 @@ async def _hydrate_operator_state() -> None:
     """Restore state at startup. FAILS CLOSED: if the saved state cannot be
     read, the process starts with automation unavailable (paused + not ok)
     rather than silently trusting default in-memory state."""
+    _operator_state["max_daily_loss"] = MAX_DAILY_LOSS
     try:
         saved = await db.operator_state.find_one({"_id": _OPERATOR_STATE_ID})
         if saved:
             for k in _OPERATOR_PERSISTED_KEYS:
                 if k in saved:
                     _operator_state[k] = saved[k]
+            # Founder ruling Dec 16, 2026: daily max loss is $300. A
+            # persisted -100 from before the ruling must not resurrect
+            # on restart and lock out qualified paper setups.
+            _operator_state["max_daily_loss"] = MAX_DAILY_LOSS
             logger.info("operator_state hydrated from db (position + risk state restored)")
     except Exception as e:
         _operator_state["persistence_ok"] = False
@@ -3027,7 +3036,7 @@ def _validate_order(order: OperatorOrder, now_ts: float) -> None:
         raise HTTPException(status_code=423, detail="KILL_SWITCH active — orders blocked")
     if _operator_state["automation_paused"] and order.action.startswith(("AUTO_",)):
         raise HTTPException(status_code=423, detail="Automation paused")
-    if _operator_state["daily_pnl"] <= _operator_state["max_daily_loss"]:
+    if _operator_state["daily_pnl"] <= MAX_DAILY_LOSS:
         raise HTTPException(status_code=423, detail="Max daily loss hit — locked out")
     if _operator_state["daily_trades"] >= _operator_state["max_daily_trades"]:
         raise HTTPException(status_code=423, detail="Max daily trades reached")

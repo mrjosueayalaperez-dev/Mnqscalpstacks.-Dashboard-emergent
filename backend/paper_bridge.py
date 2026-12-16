@@ -749,7 +749,7 @@ _PRISTINE_OPERATOR_STATE: Dict[str, Any] = {
     "balance": 100000.00,
     "daily_pnl": 0.0,
     "daily_trades": 0,
-    "max_daily_loss": -100.00,
+    "max_daily_loss": -300.00,  # founder ruling Dec 16, 2026: $300 daily max
     "max_daily_trades": 20,
     "session_started_at": "2026-11-16T00:00:00+00:00",
     "automation_paused": True,   # Stage 2 default: OFF until founder enables
