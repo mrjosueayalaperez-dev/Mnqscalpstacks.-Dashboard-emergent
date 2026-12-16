@@ -318,7 +318,7 @@ def test_engine_safety_fields_untouched_at_runtime(tmp_path):
     for snap_path in snapshots:
         payload = json.loads(snap_path.read_text(
             encoding="utf-8"))["payload"]
-        assert payload["risk"]["max_daily_loss"] == -100.0
+        assert payload["risk"]["max_daily_loss"] == -300.0
         assert payload["risk"]["max_daily_trades"] == 20
     export = json.loads((session_dir / "journal-export.json")
                         .read_text(encoding="utf-8"))

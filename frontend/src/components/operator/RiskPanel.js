@@ -12,7 +12,7 @@ const Bar = ({ value, max, color }) => {
 
 export default function RiskPanel({ state }) {
   const pnl = state?.daily_pnl || 0;
-  const maxLoss = state?.max_daily_loss || -1000;
+  const maxLoss = state?.max_daily_loss || -300;
   const trades = state?.daily_trades || 0;
   const maxTrades = state?.max_daily_trades || 20;
   const cooldown = state?.cooldown_ms_remaining || 0;
