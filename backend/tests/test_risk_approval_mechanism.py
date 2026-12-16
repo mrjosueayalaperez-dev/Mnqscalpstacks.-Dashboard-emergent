@@ -134,8 +134,9 @@ def test_grant_validates_and_caps_expiry_at_session_end():
     assert record["actor"] == "founder"
     assert record["basis"] == BASIS
     assert record["scope"] == pb.RISK_APPROVAL_SCOPE
-    # Capped: 16:00 ET on Dec 2 == 21:00 UTC — never the 3 days asked.
-    assert record["expires_at"] == "2026-12-02T21:00:00+00:00"
+    # Capped: 15:30 ET on Dec 2 == 20:30 UTC (Dec 13 ruling; evening
+    # session Dec 16 caps 04:00 ET) — never the 3 days asked.
+    assert record["expires_at"] == "2026-12-02T20:30:00+00:00"
     assert record["approved_at"] == "2026-12-02T15:00:00+00:00"
     ok, check, _ = pb.evaluate_risk_approval(state, now)
     assert (ok, check) == (True, pb.APPROVAL_CHECK_OK)
