@@ -272,7 +272,7 @@ import os
 import sqlite3
 import threading
 import uuid
-from datetime import date as dt_date, datetime, time as dt_time, timezone
+from datetime import date as dt_date, datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from zoneinfo import ZoneInfo
@@ -377,6 +377,14 @@ B_PAPER_EST_SLIPPAGE_DOLLARS = B_PAPER_EST_SLIPPAGE_TICKS * B_PAPER_TICK_DOLLARS
 #: scheduler (Mechanism 1), or startup recovery (Mechanism 2). This
 #: bridge reads no live feed; its tape is the prices supplied to it.
 B_PAPER_TIME_EXIT_ET = dt_time(15, 30)
+#: Evening session (founder ruling Dec 16, 2026): keep the 15:30 ET
+#: day flatten, but the system may fire back up at 18:00 ET for a
+#: night session running 18:00-04:00 ET. Evening last entry 03:45 ET,
+#: evening flatten 04:00 ET. 1 MNQ / $369 / $300 daily max unchanged.
+B_PAPER_EVENING_START_ET = dt_time(18, 0)
+B_PAPER_EVENING_TIME_EXIT_ET = dt_time(4, 0)
+B_PAPER_EVENING_LAST_ENTRY_ET = dt_time(3, 45)
+B_PAPER_DAY_LAST_ENTRY_ET = dt_time(15, 15)
 #: Session-date and deadline arithmetic is done in exchange-local time.
 ET_ZONE = ZoneInfo("America/New_York")
 
@@ -413,7 +421,9 @@ def strategy_b_paper_profile_block() -> Dict[str, Any]:
         "stop_rule": "the record's structural stop, used exactly as"
                      " recorded; never widened to fit the cap",
         "over_cap_rule": "reject and journal (RISK_CAP_EXCEEDED)",
-        "time_exit": "15:30 ET on the position's session date"
+        "time_exit": "15:30 ET day session / 04:00 ET evening session"
+                     " (18:00-04:00 ET, founder ruling Dec 16, 2026)"
+                     " on the position's session date"
                      " — scheduled exit (Amendment A1 Mechanism 1);"
                      " restart recovery labels an unrecoverable"
                      " deadline exit LATE_EXIT_EXCEPTION"
@@ -566,13 +576,34 @@ def _approval_instant(value: Any) -> Optional[datetime]:
 
 
 def risk_approval_session_end(now: datetime) -> datetime:
-    """The latest expiry the mechanism grants: 15:30 ET on ``now``'s
-    ET session date (the frozen profile's time-exit boundary)."""
+    """Latest expiry granted, by session window (founder Dec 16, 2026):
+    day window (04:00-15:30 ET) expires 15:30 ET same day; evening
+    window (18:00-04:00 ET) expires 04:00 ET next day (same day when
+    granted after midnight). Between 15:30 and 18:00 no session is
+    open: returns that day's 15:30 (already past, so grant rejects
+    until the evening session opens at 18:00 ET)."""
     now_utc = _approval_instant(now)
     if now_utc is None:
         raise ValueError("now must be a datetime or ISO timestamp")
     et = now_utc.astimezone(ET_ZONE)
+    t = et.time()
+    if t >= B_PAPER_EVENING_START_ET:
+        return datetime.combine(et.date() + timedelta(days=1),
+                                B_PAPER_EVENING_TIME_EXIT_ET, tzinfo=ET_ZONE)
+    if t < B_PAPER_EVENING_TIME_EXIT_ET:
+        return datetime.combine(et.date(),
+                                B_PAPER_EVENING_TIME_EXIT_ET, tzinfo=ET_ZONE)
     return datetime.combine(et.date(), B_PAPER_TIME_EXIT_ET, tzinfo=ET_ZONE)
+
+
+def session_window_for_expiry(expiry: datetime) -> str:
+    """'EVENING' when an approval expiry is the 04:00 ET evening
+    flatten, else 'DAY' (15:30 ET)."""
+    et = _approval_instant(expiry)
+    if et is not None and et.astimezone(ET_ZONE).time() == \
+            B_PAPER_EVENING_TIME_EXIT_ET:
+        return "EVENING"
+    return "DAY"
 
 
 def evaluate_risk_approval(state: Dict[str, Any], now: datetime) -> tuple:
@@ -646,7 +677,8 @@ def grant_risk_approval(state: Dict[str, Any], *, actor: str,
     if expiry <= now_utc:
         raise ValueError(
             "approval would already be expired at grant time"
-            " (expiry is capped at the session's 15:30 ET end)")
+            " (day session caps 15:30 ET; evening session opens"
+            " 18:00 ET and caps 04:00 ET)")
     record = {
         "actor": actor,
         "approved_at": now_utc.isoformat(),
@@ -1685,6 +1717,25 @@ class PaperBridge:
         risk["execution_authorization_basis"] = \
             "OPERATIONAL_RISK_APPROVAL" if operational_approval \
             else "TEST_SCOPED"
+        # Session window in force at execution (Dec 16, 2026): an
+        # evening approval (expiry 04:00 ET) flattens 04:00 ET; a day
+        # approval / test-scoped fill keeps the 15:30 ET flatten.
+        _exp = _approval_instant((_approval_record or {}).get("expires_at")) \
+            if operational_approval else None
+        risk["session_window"] = session_window_for_expiry(_exp) \
+            if _exp is not None else "DAY"
+        risk["flatten_deadline_et"] = \
+            _exp.astimezone(ET_ZONE).isoformat() if _exp is not None else None
+        # Evening last entry 03:45 ET (mirror of day 15:15): no new
+        # evening entry in the final 15 minutes before flatten.
+        _now_et = self._now_et()
+        if risk["session_window"] == "EVENING" and \
+                B_PAPER_EVENING_LAST_ENTRY_ET <= _now_et.time() \
+                < B_PAPER_EVENING_TIME_EXIT_ET:
+            return self._reject(
+                record, review, risk, R_RISK_NOT_APPROVED,
+                detail=("evening last entry 03:45 ET has passed;"
+                        " flatten is 04:00 ET"))
 
         # 5) Simulated execution through the real Stage 2 engine. The
         # tape is set from the record's own price via the same feed seam
@@ -2227,9 +2278,8 @@ class PaperBridge:
             # fire on. The position remains open and visible; a
             # past-deadline position is restart recovery's case.
             return None
-        deadline = datetime.combine(session_date, B_PAPER_TIME_EXIT_ET,
-                                      tzinfo=ET_ZONE)
-        if update_et < deadline:
+        deadline = self._deadline_for(open_exec)
+        if deadline is None or update_et < deadline:
             return None
         evidence = {
             "rule": "15:30 ET on the position's session date"
@@ -2273,7 +2323,7 @@ class PaperBridge:
         if open_exec is None:
             return None
         session_date = self._session_date_et(open_exec)
-        if session_date is None or session_date != now_et.date():
+        if session_date is None:
             return None
         if mc.is_cme_full_day_holiday(session_date):
             # J5 correction (Nov 25, 2026): a listed CME full-day
@@ -2284,9 +2334,13 @@ class PaperBridge:
             # e.g. one opened before the calendar existed. It stays
             # open and visible; restart recovery owns it.)
             return None
-        deadline = datetime.combine(session_date, B_PAPER_TIME_EXIT_ET,
-                                      tzinfo=ET_ZONE)
-        if now_et < deadline:
+        deadline = self._deadline_for(open_exec)
+        # Fire at/past the flatten deadline (15:30 day / 04:00
+        # evening, which crosses midnight). A tick a full session
+        # later is a prior-session position — restart recovery's
+        # case, never the scheduler's.
+        if deadline is None or now_et < deadline \
+                or now_et >= deadline + timedelta(hours=12):
             return None
         last = self._last_tape()
         if last is None:
@@ -2396,6 +2450,12 @@ class PaperBridge:
     # -- Amendment A1 Mechanism 2: startup recovery -----------------------
 
     def _deadline_for(self, open_exec) -> Optional[datetime]:
+        stamped = (open_exec.get("risk_decision") or {}).get(
+            "flatten_deadline_et")
+        if stamped:
+            parsed = _to_et(stamped)
+            if parsed is not None:
+                return parsed
         session_date = self._session_date_et(open_exec)
         if session_date is None:
             return None
