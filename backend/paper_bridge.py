@@ -328,6 +328,26 @@ MAX_PRICE_DEVIATION_TICKS = 1000
 #: The band in points: 1,000 ticks x 0.25 = 250.00 points.
 MAX_PRICE_DEVIATION_POINTS = MAX_PRICE_DEVIATION_TICKS * TICK_POINTS
 
+#: Tape re-anchor (Dec 15, 2026 wedge): the deviation band alone can
+#: wedge permanently. Rejected prices never move the reference, so
+#: once the market has legitimately moved more than the band from a
+#: stranded last-accepted tape price (live Dec 15: reference
+#: 26,469.50 from the morning, market ~26,054 by 17:01 ET — 1,660
+#: ticks out), EVERY later print rejects and no exit evaluation ever
+#: runs again. The repair is narrow: only when the reference is
+#: stale beyond the adopted Gate 2A threshold
+#: (``GATE2A_STALENESS_THRESHOLD_SECONDS``, 900 s) may
+#: ``TAPE_REANCHOR_CANDIDATES`` consecutive supplied prices that are
+#: mutually within the deviation band of each other re-anchor the
+#: tape — the third is accepted as the new reference, journaled
+#: ``TAPE_REANCHORED``, recorded on the tape, and run through normal
+#: exit evaluation. A lone (or second) out-of-band print, any print
+#: against a fresh reference, and any print whose reference age
+#: cannot be established still reject exactly as before. Candidate
+#: state is in-memory only: a restart resets it, which only delays a
+#: re-anchor by two prints.
+TAPE_REANCHOR_CANDIDATES = 3
+
 # ---------------------------------------------------------------------------
 # Founder-approved Strategy B paper profile (founder decision,
 # Nov 21, 2026). These are approved PAPER-trading parameters — the
@@ -865,6 +885,14 @@ class PaperBridge:
         #: journaled — the fact is recorded once per process, not on
         #: every scheduler tick.
         self._no_price_miss_journaled: set = set()
+        #: Tape re-anchor candidates (Dec 15, 2026 wedge): consecutive
+        #: out-of-band supplied prices gathered against one stale
+        #: reference, in memory only — a restart resets them, and any
+        #: accepted/within-band/invalid print or reference change
+        #: clears them. ``_reanchor_reference`` pins the tape row the
+        #: candidates were gathered against.
+        self._reanchor_candidates: list = []
+        self._reanchor_reference: Optional[tuple] = None
         self.db_path = db_path or default_bridge_db_path()
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         # check_same_thread=False (finding DR-26): the status endpoint
@@ -1111,7 +1139,8 @@ class PaperBridge:
 
     def _last_tape(self) -> Optional[Dict[str, Any]]:
         row = self._db.execute(
-            "SELECT price, source_epoch, source_ts FROM bridge_price_tape"
+            "SELECT price, source_epoch, source_ts, recorded_ts"
+            " FROM bridge_price_tape"
             " ORDER BY seq DESC LIMIT 1").fetchone()
         return dict(row) if row is not None else None
 
@@ -1773,6 +1802,16 @@ class PaperBridge:
         LATE_EXIT_EXCEPTION otherwise. A ``ts`` that is supplied but
         unparseable is journaled as a PRICE_TIME_GAP (visible, never
         silent) and the price is then treated as timestamp-less.
+
+        Deviation band / tape re-anchor: a price farther than the
+        1,000-tick band from the last accepted tape price rejects
+        (PRICE_DEVIATION_REJECTED) — unless that reference is stale
+        beyond the Gate 2A 900 s threshold and this is the third
+        consecutive supplied price mutually within the band of the
+        previous candidates, in which case it is accepted as the new
+        reference (journaled TAPE_REANCHORED) and evaluated normally,
+        so a crossed stop fires instead of wedging on a stranded
+        reference forever.
         """
         # Input validation (Nov 27, 2026), defense in depth: the HTTP
         # route already rejects invalid prices with a 422; a price
@@ -1783,27 +1822,125 @@ class PaperBridge:
         # check: every comparison against NaN is False, so a bare
         # ``<= 0`` guard would wave it through.
         _p = float(price)
-        if not math.isfinite(_p) or _p <= 0:
-            return None
-        # Deviation band (G1 completion, Nov 27, 2026): a finite,
-        # positive price can still be an implausible print — a typo, a
-        # feed spike, a wrong instrument. A price farther than
-        # MAX_PRICE_DEVIATION_POINTS from the last ACCEPTED tape price
-        # is rejected and journaled (PRICE_DEVIATION_REJECTED) before
-        # it can touch the tape, the live-price display, or any exit
-        # evaluation. The first price after startup has no reference
-        # and is accepted as the reference.
-        last = self._last_tape()
-        if last is not None:
-            reference = float(last["price"])
-            deviation = abs(_p - reference)
-            if deviation > MAX_PRICE_DEVIATION_POINTS:
-                self._journal_price_deviation(_p, reference, deviation)
-                return None
-        srv = self.server
-        srv.market_feed_set_live_price(float(price))
+        # The deviation decision, the re-anchor candidate state, and
+        # the exit evaluation run under one lock hold: the pipeline
+        # route and the background exit monitor can supply prices
+        # from different threads, and candidate counting must see
+        # prints in one serialized order. ``_lock`` is an RLock and
+        # ``_on_price_locked`` already ran under it.
         with self._lock:
+            if not math.isfinite(_p) or _p <= 0:
+                # Not a real print; it also breaks any run of
+                # consecutive re-anchor candidates.
+                self._clear_reanchor_candidates()
+                return None
+            # Deviation band (G1 completion, Nov 27, 2026): a finite,
+            # positive price can still be an implausible print — a
+            # typo, a feed spike, a wrong instrument. A price farther
+            # than MAX_PRICE_DEVIATION_POINTS from the last ACCEPTED
+            # tape price is rejected and journaled
+            # (PRICE_DEVIATION_REJECTED) before it can touch the tape,
+            # the live-price display, or any exit evaluation. The
+            # first price after startup has no reference and is
+            # accepted as the reference.
+            #
+            # Tape re-anchor (Dec 15, 2026 wedge): that guard alone
+            # wedges permanently once the market legitimately moves
+            # more than the band from a stranded reference — rejected
+            # prices never move it. Only when the reference is stale
+            # beyond the Gate 2A 900 s threshold AND this print is the
+            # third consecutive supplied price mutually within the
+            # band of the previous candidates is it accepted instead:
+            # journaled TAPE_REANCHORED, then recorded on the tape and
+            # evaluated normally below (a crossed stop fires). Every
+            # other out-of-band print rejects exactly as before.
+            last = self._last_tape()
+            if last is not None:
+                reference = float(last["price"])
+                deviation = abs(_p - reference)
+                if deviation > MAX_PRICE_DEVIATION_POINTS:
+                    reanchor, age, basis, candidates = \
+                        self._reanchor_candidate(_p, last, ts)
+                    if not reanchor:
+                        self._journal_price_deviation(
+                            _p, reference, deviation)
+                        return None
+                    self._clear_reanchor_candidates()
+                    self._journal_tape_reanchored(
+                        _p, reference, deviation, age, basis, candidates)
+                else:
+                    self._clear_reanchor_candidates()
+            else:
+                self._clear_reanchor_candidates()
+            srv = self.server
+            srv.market_feed_set_live_price(float(price))
             return self._on_price_locked(price, ts)
+
+    def _clear_reanchor_candidates(self) -> None:
+        self._reanchor_candidates = []
+        self._reanchor_reference = None
+
+    def _tape_age_seconds(self, last: Dict[str, Any], ts):
+        """Age of the last accepted tape price against this supplied
+        print, as ``(age_seconds, basis)`` — or ``(None, None)`` when
+        no age can be established, in which case no re-anchor is
+        possible on this print.
+
+        Basis, in order: a parseable supplied timestamp against the
+        tape price's own source epoch (both market-clock); else a
+        parseable supplied timestamp against the tape row's
+        ``recorded_ts`` (the wall-clock instant the bridge accepted
+        it — NOT NULL on every tape row); else, when the print
+        carries no parseable timestamp, the bridge clock against
+        ``recorded_ts`` (both wall-clock). A negative age (supplied
+        stamp before the tape stamp) is returned as computed and is
+        never stale."""
+        supplied_et = _to_et(ts) if ts is not None else None
+        recorded_et = _to_et(last.get("recorded_ts")) \
+            if last.get("recorded_ts") else None
+        if supplied_et is not None:
+            if last.get("source_epoch") is not None:
+                return (supplied_et.timestamp()
+                        - float(last["source_epoch"])), "source_ts"
+            if recorded_et is not None:
+                return (supplied_et.timestamp()
+                        - recorded_et.timestamp()), "recorded_ts"
+            return None, None
+        if recorded_et is not None:
+            return (self._now_et().timestamp()
+                    - recorded_et.timestamp()), "recorded_ts_vs_now"
+        return None, None
+
+    def _reanchor_candidate(self, price: float, last: Dict[str, Any],
+                            ts):
+        """Register one out-of-band supplied price as a tape
+        re-anchor candidate. Returns ``(reanchor, age, basis,
+        candidates)``: ``reanchor`` is True only when the reference
+        is stale beyond the Gate 2A threshold and this print
+        completes ``TAPE_REANCHOR_CANDIDATES`` consecutive candidates
+        mutually within the deviation band. A fresh reference, or an
+        age that cannot be established, clears any candidates and
+        never re-anchors. A candidate inconsistent with the run so
+        far (the run would span more than the band) resets the run,
+        restarting it at this print. Candidates gathered against a
+        different tape row (the reference moved by another route,
+        e.g. an entry fill) are discarded."""
+        age, basis = self._tape_age_seconds(last, ts)
+        if age is None or age <= GATE2A_STALENESS_THRESHOLD_SECONDS:
+            self._clear_reanchor_candidates()
+            return False, age, basis, []
+        reference_key = (float(last["price"]), last.get("source_epoch"),
+                         last.get("recorded_ts"))
+        if self._reanchor_reference != reference_key:
+            self._reanchor_candidates = []
+            self._reanchor_reference = reference_key
+        run = self._reanchor_candidates + [price]
+        if max(run) - min(run) > MAX_PRICE_DEVIATION_POINTS:
+            run = [price]
+        self._reanchor_candidates = run
+        if len(run) >= TAPE_REANCHOR_CANDIDATES:
+            return True, age, basis, list(run)
+        return False, age, basis, list(run)
 
     def _on_price_locked(self, price: float, ts=None) -> Optional[Dict[str, Any]]:
         srv = self.server
@@ -1937,6 +2074,52 @@ class PaperBridge:
             },
         }
         self._journal("PRICE_DEVIATION_REJECTED", entry)
+
+    def _journal_tape_reanchored(self, price: float, reference: float,
+                                 deviation_points: float,
+                                 tape_age_seconds: float, age_basis: str,
+                                 candidate_prices: list) -> None:
+        """A stale-reference re-anchor, journaled visibly (Dec 15,
+        2026 wedge): the last accepted tape price was stale beyond
+        the Gate 2A threshold and three consecutive supplied prices
+        mutually within the deviation band agreed the market had
+        moved, so the third is accepted as the new reference —
+        recorded on the tape and run through normal exit evaluation
+        by the caller, immediately after this entry. Paper only; no
+        risk approval, session, or bracket parameter changes."""
+        open_exec = self.open_execution()
+        entry = {
+            "id": str(uuid.uuid4()),
+            "ts": _now_iso(),
+            "action": "TAPE_REANCHORED",
+            "symbol": "MNQ",
+            "phase": "SIM_LOG_ONLY",
+            "origin": "PAPER_BRIDGE",
+            "bridge": {
+                "signal_id": (open_exec or {}).get("signal_id"),
+                "strategy_id": (open_exec or {}).get("strategy_id"),
+                "old_reference_price": reference,
+                "new_reference_price": price,
+                "candidate_prices": list(candidate_prices),
+                "tape_age_seconds": round(float(tape_age_seconds), 3),
+                "age_basis": age_basis,
+                "staleness_threshold_seconds":
+                    GATE2A_STALENESS_THRESHOLD_SECONDS,
+                "deviation_points": round(deviation_points, 2),
+                "deviation_ticks": int(round(
+                    deviation_points / TICK_POINTS)),
+                "limit_ticks": MAX_PRICE_DEVIATION_TICKS,
+                "note": "the last accepted tape price was stale"
+                        " beyond the Gate 2A threshold and three"
+                        " consecutive supplied prices mutually within"
+                        " the deviation band agreed the market had"
+                        " moved; the third was accepted as the new"
+                        " tape reference and evaluated normally"
+                        " (paper only)",
+                "risk_approval_status": sc.RISK_UNAPPROVED,
+            },
+        }
+        self._journal("TAPE_REANCHORED", entry)
 
     def _session_date_et(self, exec_row) -> Optional[dt_date]:
         """The open position's session date in America/New_York,
