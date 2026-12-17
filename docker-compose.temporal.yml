@@ -18,6 +18,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: mnq-birthcell-main
+      TEMPORAL_WORKER_ENABLED: "true"   # local dev only; cloud worker is founder-activated
       PYTHONUNBUFFERED: "1"
     command: ["sh", "-c", "pip install -q -r temporal/requirements.txt && python -m temporal.worker"]
     depends_on: [temporal]

@@ -1,5 +1,13 @@
 # Temporal worker (birth cell only) — paper-cut 1: heartbeat
 
+> **Activation (Temporal Cloud + Render): see `docs/TEMPORAL-ACTIVATION.md`.**
+> The worker refuses to poll unless `TEMPORAL_WORKER_ENABLED=true` and the env
+> checklist in `temporal/activation.py` passes. `TEMPORAL_ENABLED` (API) stays
+> `false` until the founder flips it last, after heartbeat proof. The $150 is
+> infrastructure credit (not trading capital); the usage-budget guard alerts
+> at 50/75/90% of the estimated monthly action budget and refuses new starts
+> at 100%.
+
 A skeleton worker plus one proof workflow (`HeartbeatWorkflow` → `heartbeat_activity`).
 The worker runs as **its own process or container**. `server.py` does not import it, and
 nothing on Emergent, Render, or Vercel changes. The activity is a no-op (no Mongo, Yahoo, Discord, or ATI).
@@ -14,6 +22,9 @@ Order routing stays disabled.
 | `TEMPORAL_TLS` | `false` | `true` enables TLS |
 | `TEMPORAL_TLS_CERT_PATH` / `TEMPORAL_TLS_KEY_PATH` | — | optional mTLS client cert/key files |
 | `TEMPORAL_API_KEY` | — | optional, Temporal Cloud only |
+| `TEMPORAL_WORKER_ENABLED` | `false` | worker refuses to poll unless `true` (founder activation) |
+| `TEMPORAL_CREDIT_BUDGET_USD` / `TEMPORAL_ACTION_RATE_USD_PER_MILLION` / `TEMPORAL_MONTHLY_ACTION_BUDGET` | `150` / — / — | usage-budget guard; see activation doc |
+| `TEMPORAL_EST_ACTIONS_PER_WORKFLOW` / `TEMPORAL_USAGE_STATE_PATH` / `TEMPORAL_BUDGET_FAIL_CLOSED` | `12` / — / `false` | estimate tuning, restart persistence, fail-closed |
 
 ## Run locally (no Docker: Temporal CLI)
 ```bash

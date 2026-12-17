@@ -92,6 +92,33 @@ services:
         sync: false
       - key: ALERT_DISCORD_BACKOFF_BASE_SECONDS
         sync: false
-      # --- Temporal stays off unless separately approved ---
+      # --- Temporal stays off unless separately approved (docs/TEMPORAL-ACTIVATION.md) ---
+      # TEMPORAL_ENABLED flips to "true" LAST, by founder hand, after the worker
+      # is proven. The worker is deliberately NOT a Blueprint service here:
+      # creating it is a founder tap (it may be a paid Render service), never a
+      # surprise on Blueprint sync. Values below are entered in Render, never committed.
       - key: TEMPORAL_ENABLED
         value: "false"
+      - key: TEMPORAL_ADDRESS
+        sync: false          # <namespace>.<account>.tmprl.cloud:7233
+      - key: TEMPORAL_NAMESPACE
+        sync: false          # <namespace>.<account>
+      - key: TEMPORAL_TASK_QUEUE
+        sync: false          # mnq-birthcell-main unless renamed everywhere
+      - key: TEMPORAL_TLS
+        sync: false          # true for Temporal Cloud
+      - key: TEMPORAL_API_KEY
+        sync: false          # namespace-scoped service-account key; Render only, never chat/git
+      # --- Temporal usage-budget guard ($150 infra credit, not trading capital) ---
+      - key: TEMPORAL_CREDIT_BUDGET_USD
+        sync: false          # 150
+      - key: TEMPORAL_ACTION_RATE_USD_PER_MILLION
+        sync: false          # verify on the Temporal Cloud plan page before activation
+      - key: TEMPORAL_MONTHLY_ACTION_BUDGET
+        sync: false          # optional hard cap; overrides the dollar estimate
+      - key: TEMPORAL_EST_ACTIONS_PER_WORKFLOW
+        sync: false          # default 12; tune from console usage
+      - key: TEMPORAL_USAGE_STATE_PATH
+        sync: false          # optional persistent-disk path so restarts keep the estimate
+      - key: TEMPORAL_BUDGET_FAIL_CLOSED
+        sync: false          # true = refuse starts if budget state cannot persist
