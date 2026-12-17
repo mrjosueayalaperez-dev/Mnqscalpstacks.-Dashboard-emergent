@@ -23,7 +23,7 @@ const STATUS_COPY = {
     flatten: "FLATTEN",
     flattenShort: "FLAT",
     operatorCockpit: "OPERATOR COCKPIT",
-    agentContextTitle: "Agent context — A2/A4/A5/A7/A8/A9",
+    agentContextTitle: "Agent context — A1 Director · A2–A9",
     agentContextSub:
       "Read-only evidence for verifying setups while testing. " +
       "No agent here can arm, approve or place a trade.",
@@ -31,6 +31,10 @@ const STATUS_COPY = {
     unavailable: "Agent context unavailable — nothing is being hidden; the route did not answer.",
     records: "records",
     barsSupplied: "bars supplied",
+    domEstimated: "DOM — ESTIMATED tape, not true depth",
+    directorBrief: "Director brief — supporting only",
+    performanceHonest: "Paper/simulated only. Seeded or demo performance is excluded — never presented as real.",
+    noPerformanceData: "No verified paper performance data yet — nothing fabricated to fill this space.",
     riskLine: "Strategy B paper: 1 MNQ · $369 max planned risk/trade · $300 daily max loss. Education only — futures trading involves substantial risk of loss.",
   },
   es: {
@@ -45,7 +49,7 @@ const STATUS_COPY = {
     flatten: "CERRAR TODO",
     flattenShort: "CERRAR",
     operatorCockpit: "CABINA DEL OPERADOR",
-    agentContextTitle: "Contexto de agentes — A2/A4/A5/A7/A8/A9",
+    agentContextTitle: "Contexto de agentes — A1 Director · A2–A9",
     agentContextSub:
       "Evidencia de solo lectura para verificar configuraciones " +
       "durante las pruebas. Ningún agente aquí puede armar, aprobar " +
@@ -54,6 +58,10 @@ const STATUS_COPY = {
     unavailable: "Contexto de agentes no disponible — no se oculta nada; la ruta no respondió.",
     records: "registros",
     barsSupplied: "velas suministradas",
+    domEstimated: "DOM — cinta ESTIMADA, no profundidad real",
+    directorBrief: "Resumen del Director — solo apoyo",
+    performanceHonest: "Solo paper/simulado. El rendimiento sembrado o demo se excluye — nunca se presenta como real.",
+    noPerformanceData: "Aún no hay datos paper verificados — nada fabricado para llenar este espacio.",
     riskLine: "Estrategia B paper: 1 MNQ · $369 riesgo máximo planificado/operación · $300 pérdida diaria máxima. Solo educación — operar futuros implica un riesgo sustancial de pérdida.",
   },
 };

@@ -2046,50 +2046,20 @@ async def delete_backtest(backtest_id: str):
 
 @api_router.get("/public/backtests")
 async def get_public_backtests():
-    """Public endpoint: Get latest backtest results for performance page"""
-    results = await db.backtests.find({}, {"_id": 0}).sort("created_at", -1).to_list(5)
-    for r in results:
-        r["data_mode"] = "HYPOTHETICAL/DEMO"
-        r["is_verified"] = False
-    return results
+    """Public backtests for /performance: seeded/demo/fabricated rows are
+    excluded, never presented as real (Dec 17, 2026). Kept rows remain
+    labeled hypothetical backtests, not live results."""
+    from performance_honesty import public_backtests
+    results = await db.backtests.find({}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    kept, _excluded = public_backtests(results)
+    return kept[:5]
 
 @api_router.post("/backtests/seed-demo", dependencies=[Depends(require_write_key)])
 async def seed_demo_backtest():
-    """Seed a demo backtest for display"""
-    existing = await db.backtests.count_documents({})
-    if existing > 0:
-        return {"message": "Backtest data already exists"}
-
-    demo = BacktestResult(
-        strategy_name="DEMO · HYPOTHETICAL — MNQ Scalp Stack v2",
-        timeframe="1m",
-        symbol="MNQ",
-        period_start="2025-10-01",
-        period_end="2026-01-15",
-        total_trades=312,
-        winning_trades=218,
-        losing_trades=94,
-        win_rate=69.9,
-        profit_factor=2.14,
-        net_profit=4280.00,
-        max_drawdown=-620.00,
-        max_drawdown_pct=6.2,
-        sharpe_ratio=1.87,
-        avg_trade=13.72,
-        avg_win=28.50,
-        avg_loss=-14.20,
-        largest_win=142.00,
-        largest_loss=-48.00,
-        max_consecutive_wins=11,
-        max_consecutive_losses=4,
-        notes="DEMO / HYPOTHETICAL placeholder — not a real or verified backtest",
-        is_verified=False,
-    )
-    doc = demo.model_dump()
-    doc["created_at"] = doc["created_at"].isoformat()
-    await db.backtests.insert_one(doc)
-    doc.pop("_id", None)
-    return {"message": "Demo backtest seeded", "backtest": doc}
+    """Removed Dec 17, 2026: this seeded a fabricated 69.9% win-rate
+    backtest served on /performance. Seeded performance is never
+    presented as real; existing seeded rows are excluded publicly."""
+    raise HTTPException(status_code=410, detail="Demo backtest seeding removed")
 
 # Seed default data
 @api_router.post("/seed", dependencies=[Depends(require_write_key)])

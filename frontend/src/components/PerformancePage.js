@@ -269,10 +269,30 @@ const RecentSignals = ({ signals }) => (
 );
 
 // ===================== Backtest Display (Public) =====================
-const BacktestDisplay = ({ backtests }) => {
-  if (!backtests || backtests.length === 0) return null;
+// Defense in depth (Dec 17): seeded/demo/fabricated backtests are
+// excluded server-side AND never rendered here as real performance.
+const isSeededBacktest = (bt) => {
+  if (!bt || bt.is_demo || bt.is_test || bt.seeded) return true;
+  const text = `${bt.strategy_name || ""} ${bt.notes || ""}`.toLowerCase();
+  return ["demo", "seed", "placeholder", "fabricated", "not a real"].some(
+    (m) => text.includes(m));
+};
 
-  const bt = backtests[0]; // Show latest backtest
+const BacktestDisplay = ({ backtests }) => {
+  const honest = (backtests || []).filter((b) => !isSeededBacktest(b));
+  if (honest.length === 0) {
+    return (
+      <div className="bg-[#121212] border border-white/10 rounded-sm p-4 text-center" data-testid="backtest-empty-honest">
+        <p className="text-xs text-zinc-400">
+          No verified backtest data yet — nothing fabricated to fill this space.
+        </p>
+        <p className="text-xs text-zinc-500 mt-1">
+          Aún no hay datos de backtest verificados — nada fabricado para llenar este espacio.
+        </p>
+      </div>
+    );
+  }
+  const bt = honest[0]; // Show latest non-seeded backtest
 
   const metrics = [
     { label: "Win Rate", value: `${bt.win_rate}%`, color: bt.win_rate >= 60 ? "text-[#34C759]" : "text-[#FFCC00]" },
@@ -727,8 +747,13 @@ const PerformancePage = () => {
             Signal Log — Paper / Sim / Test
           </h2>
           <p className="text-zinc-500 text-sm max-w-lg mx-auto">
-            {DATA_MODE_NOTE} Every signal logged. Hypothetical and simulated results have inherent
+            {DATA_MODE_NOTE} Every signal logged. Seeded or demo performance is excluded —
+            never presented as real. Hypothetical and simulated results have inherent
             limitations. Past performance is not indicative of future results.
+            <span className="block mt-1">
+              Solo paper/simulado. El rendimiento sembrado o demo se excluye — nunca se
+              presenta como real. El rendimiento pasado no indica resultados futuros.
+            </span>
           </p>
         </div>
 
@@ -769,7 +794,7 @@ const PerformancePage = () => {
         {/* Recent Signals */}
         <RecentSignals signals={data.recent_signals} />
 
-        {/* Verified Backtest */}
+        {/* Backtest (hypothetical; seeded rows excluded) */}
         <BacktestDisplay backtests={backtests} />
 
         {/* Community Leaderboard */}

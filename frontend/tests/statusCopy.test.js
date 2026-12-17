@@ -29,6 +29,15 @@ describe('statusCopy EN/ES parity', () => {
     }
   });
 
+  it('labels DOM estimated and performance honest in both', () => {
+    assert.match(STATUS_COPY.en.domEstimated, /ESTIMATED tape, not true depth/);
+    assert.match(STATUS_COPY.es.domEstimated, /ESTIMADA, no profundidad real/);
+    assert.match(STATUS_COPY.en.performanceHonest, /never presented as real/);
+    assert.match(STATUS_COPY.es.performanceHonest, /nunca se presenta como real/);
+    assert.match(STATUS_COPY.en.agentContextTitle, /A1 Director/);
+    assert.match(STATUS_COPY.es.agentContextTitle, /A1 Director/);
+  });
+
   it('has no empty strings', () => {
     for (const lang of ['en', 'es']) {
       for (const [key, value] of Object.entries(STATUS_COPY[lang])) {
