@@ -92,9 +92,18 @@ LADDER_LABEL_SOURCE = (
 #: (contract §2.4, from the governing spec-as-data session block).
 SESSION_START_ET = (9, 30)    # 09:30 AM ET
 SESSION_END_ET = (16, 0)      # 4:00 PM ET
+# Founder ruling Dec 16, 2026 (PR #56): the paper evening session
+# re-arms 18:00 ET, last entry 03:45, flatten 04:00 ET. Bars starting
+# in [18:00, 24:00) or [00:00, 04:00) ET are therefore in-session;
+# before this, every evening bar was filed DISCREPANCY against a
+# day-only session definition the founder had superseded.
+EVENING_START_ET = (18, 0)    # 6:00 PM ET
+EVENING_END_ET = (4, 0)       # 4:00 AM ET (wraps midnight)
 SESSION_SOURCE = (
     "Interface Contract 2026-12-08 §2.4: session [09:30, 16:00) ET, "
-    "membership by bar start; bars named by bucket start (§2.2)")
+    "membership by bar start; bars named by bucket start (§2.2); "
+    "plus founder Dec 16, 2026 evening session [18:00, 04:00) ET "
+    "(PR #56)")
 
 #: Timeframe durations in minutes, for bar-close / knowability math.
 TIMEFRAME_MINUTES = {"1m": 1, "5m": 5, "15m": 15}

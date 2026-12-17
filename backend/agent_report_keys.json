@@ -1,0 +1,47 @@
+{
+ "cross-market": {
+  "fingerprint": "e575a5132bcabb7bd594d6e2d95d24dbc8724ca323f9b38275abcd63c4b554c6",
+  "public_key": "WlGNniTq6hzvOHSrAy6TqO+ZQpC5d09QtP6+tu0TCPw=",
+  "status": "ISSUED"
+ },
+ "director": {
+  "fingerprint": "db4e1a8179740ef2bb62a4e119dfde5f54b7d8d58a875d9f28ab42d8dfc59122",
+  "public_key": "yQeoJGmVNV6tSZM+QF38rADFkMtkp5NEjAxyP4n1pjQ=",
+  "status": "ISSUED"
+ },
+ "dom": {
+  "fingerprint": "dbdc3f2c0e1672bd2a2a43df7255dc8d04c0a4b58cc6f75ae352854055953bd1",
+  "public_key": "6WnUX2Q0tZ9ypVGUvtiKBb0yZHlAh/EZDl3r3mKphAA=",
+  "status": "ISSUED"
+ },
+ "footprint-delta": {
+  "fingerprint": "e375107fd7ff322a0deba749059ac4dfd3b173d131bec2f14b3169082aede4b8",
+  "public_key": "b1XgFQHMJKUgi9pWKTCDDB+EeqtoEUQZxBhmdbk4NxA=",
+  "status": "ISSUED"
+ },
+ "market-data": {
+  "fingerprint": "877f7c253d622de4737e5be6847161aa221755909f10d5e46b451d6f2834fdf1",
+  "public_key": "H8zInFLvdhieUEMg+EvYyS3/wQUbEnlDC2YQVgN+Qk0=",
+  "status": "ISSUED"
+ },
+ "market-structure": {
+  "fingerprint": "e4ce40af4a4ff093040a916139a67ea5665644d037fc37c5b3bb5cd271592376",
+  "public_key": "g56Y7rsUiFACnUWWk2MQYORVJl05IYW3i5whXhnwSBI=",
+  "status": "ISSUED"
+ },
+ "sentinel": {
+  "fingerprint": "b788ee05212c6af72a0c9c9fc868964fdefc0eb3c632abd059f7aebe802b3fd2",
+  "public_key": "Ptowx6aAbwiIWpltJwhcMeIX8uuFPPLBX8STqH8iYw8=",
+  "status": "ISSUED"
+ },
+ "validator": {
+  "fingerprint": "e7d275e0814c38c22ad7c4a9753001c02fbf927b2dd7c540532691c0c075b2c9",
+  "public_key": "9hxFogXp7FXK3SO1tPKve4FkYyBBLftMlUnTwlcQfU0=",
+  "status": "ISSUED"
+ },
+ "volume-candle": {
+  "fingerprint": "e7ab2303f8fa6b89163436157651d8f975aefc5ca38b75ba973014516aabb0fc",
+  "public_key": "SCFUtcurcXiA9Lxscedd+yKf0nLGHcHl/LfFXW2Fr7k=",
+  "status": "ISSUED"
+ }
+}

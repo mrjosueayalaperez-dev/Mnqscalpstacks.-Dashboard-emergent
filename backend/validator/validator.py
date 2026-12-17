@@ -721,12 +721,17 @@ def _check_timestamp_session(record, ref, now):
         start = _parse_et(key[1])
         if start is not None:
             t = start.time()
-            if not (dt_time(*cfg.SESSION_START_ET) <= t
-                    < dt_time(*cfg.SESSION_END_ET)):
+            in_day = (dt_time(*cfg.SESSION_START_ET) <= t
+                      < dt_time(*cfg.SESSION_END_ET))
+            in_evening = (t >= dt_time(*cfg.EVENING_START_ET)
+                          or t < dt_time(*cfg.EVENING_END_ET))
+            if not (in_day or in_evening):
                 problems.append(
                     f"bar start {t.strftime('%H:%M')} ET is outside "
-                    "the session [09:30, 16:00) — session membership "
-                    "is by bar start (contract §2.4)")
+                    "the sessions [09:30, 16:00) and evening "
+                    "[18:00, 04:00) — session membership is by bar "
+                    "start (contract §2.4; founder Dec 16, 2026 "
+                    "evening ruling)")
             obs = _observation(record)
             decision_raw = obs.get("decision_ts_et") \
                 or record.get("decision_ts_et")
@@ -752,7 +757,8 @@ def _check_timestamp_session(record, ref, now):
         verdict="CONFIRMED",
         observation=("timestamp pair denotes one instant on the ET "
                      "clock; bar identity, where carried, sits "
-                     "inside the session [09:30, 16:00) by bar "
+                     "inside a session ([09:30, 16:00) or evening "
+                     "[18:00, 04:00)) by bar "
                      "start, and no decision stamp precedes its "
                      "bar's close (contract §2)"),
         evidence_refs=[ref])

@@ -105,6 +105,15 @@ export default function AgentContextPanel() {
           <p className="mt-2 text-[0.65rem] text-zinc-500">
             {ctx.bars_supplied} {t.barsSupplied} · {ctx.generated_at}
           </p>
+          {ctx.signed_reports && (
+            <p className="mt-1 text-[0.65rem] text-zinc-500"
+               data-testid="agent-signed-reports">
+              {t.signedReports}: {ctx.signed_reports.signed_count}/9
+              {ctx.signed_reports.unsigned_count > 0
+                ? ` · ${ctx.signed_reports.unsigned_count} ${t.unsignedReports}`
+                : ""}
+            </p>
+          )}
           <p className="mt-2 border-t border-white/5 pt-2 text-[0.65rem] leading-relaxed text-zinc-500">
             {t.riskLine}
           </p>

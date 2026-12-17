@@ -75,7 +75,9 @@ def test_director_and_dom_honest_not_simulated():
     assert agents["A3"]["status"] == "NO_DATA"
     assert agents["A3"]["is_true_depth"] is False
     assert agents["A3"]["depth_available"] is False
-    assert agents["A6"]["status"] == "WIRED_ELSEWHERE"
+    # A6 gamma unified into the cycle (Dec 17): no gamma supplied
+    # here, so NO_DATA is stated honestly, route retained for detail.
+    assert agents["A6"]["status"] == "NO_DATA"
     assert agents["A6"]["route"] == "/api/gamma-context"
 
 
