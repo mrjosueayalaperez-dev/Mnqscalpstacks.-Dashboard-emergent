@@ -1017,6 +1017,15 @@ class PaperBridge:
         self._db.commit()
 
     def _journal(self, kind: str, entry: Dict[str, Any]) -> Dict[str, Any]:
+        # Dec 17, 2026: every journal row carries the current daily
+        # P&L. Rows that omitted it (price deviation, tape re-anchor,
+        # approval expiry, shadow failures...) became the LAST row
+        # before a deploy restart, and rehydration read only that
+        # row — resetting daily_pnl to 0 midday while a position was
+        # open (+$46 erased; status then showed only the last exit).
+        if not isinstance(entry.get("daily_pnl"), (int, float)) \
+                or isinstance(entry.get("daily_pnl"), bool):
+            entry["daily_pnl"] = self.server._operator_state["daily_pnl"]
         self._db.execute(
             "INSERT INTO bridge_journal (ts, signal_id, kind, entry)"
             " VALUES (?, ?, ?, ?)",
@@ -1134,13 +1143,18 @@ class PaperBridge:
             pos = entry.get("resulting_position")
             if pos:
                 srv._operator_state["position"] = copy.deepcopy(pos)
-        last = self._db.execute(
-            "SELECT entry FROM bridge_journal ORDER BY seq DESC LIMIT 1"
-        ).fetchone()
-        if last is not None:
-            entry = json.loads(last["entry"])
-            if isinstance(entry.get("daily_pnl"), (int, float)):
-                srv._operator_state["daily_pnl"] = entry["daily_pnl"]
+        # Latest row CARRYING a numeric daily_pnl, not merely the
+        # last row: legacy trailing rows without the field (written
+        # before Dec 17, 2026) must not erase the day's P&L on a
+        # deploy restart. Scan newest-first until one carries it.
+        row = self._db.execute(
+            "SELECT json_extract(entry, '$.daily_pnl') AS daily_pnl"
+            " FROM bridge_journal"
+            " WHERE typeof(json_extract(entry, '$.daily_pnl'))"
+            " IN ('integer', 'real')"
+            " ORDER BY seq DESC LIMIT 1").fetchone()
+        if row is not None:
+            srv._operator_state["daily_pnl"] = row["daily_pnl"]
         count = self._db.execute(
             "SELECT COUNT(*) AS n FROM bridge_executions"
             " WHERE status IN ('OPEN', 'CLOSED')").fetchone()
