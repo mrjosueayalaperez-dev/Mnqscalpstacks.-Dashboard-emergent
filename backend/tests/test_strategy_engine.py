@@ -367,3 +367,27 @@ def test_snapshot_freshness_accepts_iso_strings_and_bar_time():
     assert eng.snapshot_freshness({"fetched_at": iso}, now=_NOW) == (True, "ok")
     bar_time = int((_NOW - timedelta(seconds=60)).timestamp())
     assert eng.snapshot_freshness({"time": bar_time}, now=_NOW) == (True, "ok")
+
+
+def test_strategy_b_breakout_long_catches_trend_moment():
+    """Dec 17: close beyond upper boundary + engulfing + alignment = LONG breakout, not short reversal."""
+    t0 = 1_699_999_200  # 15m-aligned
+    bars = _trend(26940, 120, 1, t0=t0)          # grind to 27060, EMA history
+    bars += _trend(27060, 15, 6, t0=t0 + 120 * 60)  # accelerate through 27100, engulfing 15m
+    out = eng.evaluate_strategy_b(bars, range_high=27100, range_low=26900,
+                                  risk_limit_dollars=369, approved=True,
+                                  exit_conditions="PAPER: stop structural, target measured move, flatten 15:30 ET")
+    assert out["fire"] is True, out
+    assert out["direction"] == "LONG" and out["setup_mode"] == "BREAKOUT"
+    assert out["target_price"] == 27300
+    assert out["dollar_risk_per_contract"] <= 369
+
+
+def test_strategy_b_breakout_overextended_is_wait_no_chasing():
+    t0 = 1_699_999_200  # 15m-aligned
+    bars = _trend(26940, 120, 1, t0=t0)
+    bars += _trend(27060, 15, 30, t0=t0 + 120 * 60)  # far beyond width
+    out = eng.evaluate_strategy_b(bars, range_high=27100, range_low=26900,
+                                  risk_limit_dollars=369, approved=True,
+                                  exit_conditions="PAPER")
+    assert out["fire"] is False and "no chasing" in out["trigger"]

@@ -70,6 +70,7 @@ _RULE_LABELS = {
     "R5": "R5 indicators supporting only, never a setup alone",
     "R6": "R6 structural invalidation + dollar risk inside the supplied limit",
     "R7": "R7 exit conditions defined before entry",
+    "R8": "R8 breakout not over-extended beyond boundary (no chasing)",
 }
 
 
@@ -226,10 +227,12 @@ def evaluate_bot_b(
     )
     rec["evaluator"] = ev
     rules: Dict[str, Any] = ev.get("rules") or {}
-    rec["conditions_passed"] = [_RULE_LABELS[k] for k in sorted(rules) if rules[k]]
-    rec["conditions_failed"] = [_RULE_LABELS[k] for k in sorted(rules) if not rules[k]]
+    rec["conditions_passed"] = [_RULE_LABELS.get(k, k) for k in sorted(rules) if rules[k]]
+    rec["conditions_failed"] = [_RULE_LABELS.get(k, k) for k in sorted(rules) if not rules[k]]
     rec["parameters_pending"] = ev.get("parameters_pending") or rec["parameters_pending"]
     direction = ev.get("direction") if ev.get("direction") in ("LONG", "SHORT") else None
+    rec["setup_mode"] = ev.get("setup_mode")
+    rec["target_price"] = ev.get("target_price")
 
     tfs = ev.get("timeframes") or {}
     if "5m" in tfs:
@@ -253,6 +256,8 @@ def evaluate_bot_b(
             "exit_conditions": exit_conditions,
             "data_label": "PAPER",
             "classification": "VALIDATED PAPER SIGNAL",
+            "setup_mode": ev.get("setup_mode"),
+            "target_price": ev.get("target_price"),
             "timestamp": rec["timestamp"],
         }
         rec["explanation"] = (

@@ -945,6 +945,8 @@ class SignalPipeline:
                 "rsi14": det.get("rsi14_5m"),
                 "range_high": rng.get("high"),
                 "range_low": rng.get("low"),
+                "setup_mode": det.get("setup_mode"),
+                "target_price": det.get("target_price"),
                 # For Strategy B the supplied range boundaries ARE the
                 # operative S/R levels (mapping row 27).
                 "confirmed_sr_level": (rng.get("low") if direction == "LONG" else rng.get("high"))
