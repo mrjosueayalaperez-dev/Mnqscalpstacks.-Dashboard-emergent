@@ -6,7 +6,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 /**
  * Agent context panel (Dec 17, 2026): renders GET /api/agent-context —
- * the A2/A4/A5/A7/A8/A9 evidence cycle — with an EN/ES toggle.
+ * the A1 Director + A2–A9 evidence cycle — with an EN/ES toggle.
  * Read-only and supporting-only: this panel can never arm, approve
  * or place a trade, and it says so in both languages.
  */
@@ -91,8 +91,10 @@ export default function AgentContextPanel() {
                   <span className={`rounded-sm px-1.5 py-0.5 text-[0.6rem] font-black tracking-wider ${
                     agent.status === "ERROR"
                       ? "bg-[#FF3B30]/15 text-[#FF3B30]"
-                      : agent.status === "NOT_BUILT" || agent.status === "FORMAT_ONLY"
+                      : ["NOT_BUILT","FORMAT_ONLY","NO_DATA"].includes(agent.status)
                         ? "bg-zinc-700/40 text-zinc-400"
+                        : ["ATTENTION","DEGRADED","ESTIMATED","UNVERIFIABLE"].includes(agent.status)
+                          ? "bg-amber-400/15 text-amber-400"
                         : "bg-[#34C759]/15 text-[#34C759]"}`}>
                     {agent.status}
                   </span>

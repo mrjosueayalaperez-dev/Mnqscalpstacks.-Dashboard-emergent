@@ -207,7 +207,7 @@ const DomView = ({ candles, lastClose, lines }) => {
     <div>
       <div className="flex items-center justify-between mb-1">
         <span className="text-[0.6rem] font-mono text-zinc-500">
-          TAPE LADDER · SELL × BUY AT PRICE (1m × {candles.length}) · {fmtV(ladder.step)}-PT ROWS
+          ESTIMATED TAPE LADDER · SELL × BUY AT PRICE (EST.) (1m × {candles.length}) · {fmtV(ladder.step)}-PT ROWS
         </span>
         {readText && (
           <span className={`text-[0.6rem] font-mono font-bold ${read.testing.length ? "text-[#FFCC00]" : "text-[#007AFF]"}`} data-testid="dom-line-read">
@@ -302,7 +302,7 @@ const DomView = ({ candles, lastClose, lines }) => {
   );
 };
 
-const TITLES = { footprint: "FOOTPRINT", delta: "DELTA", volume_profile: "VOLUME PROFILE", dom: "DOM" };
+const TITLES = { footprint: "FOOTPRINT (EST.)", delta: "DELTA (EST.)", volume_profile: "VOLUME PROFILE", dom: "DOM · ESTIMATED TAPE — NOT TRUE DEPTH" };
 
 /** Order-flow style chart views computed from the live MNQ 1m candle feed. */
 export default function OrderFlowChart({ mode }) {
@@ -365,7 +365,7 @@ export default function OrderFlowChart({ mode }) {
         <span className="font-mono text-sm font-bold text-white" data-testid="orderflow-price">{fmtP(lastClose)}</span>
       </div>
       {candles.length === 0 ? (
-        <div className="h-40 flex items-center justify-center text-xs text-zinc-500">Loading live candles…</div>
+        <div className="h-40 flex items-center justify-center text-xs text-zinc-500">Loading delayed candles… / Cargando velas retrasadas…</div>
       ) : mode === "delta" ? (
         <DeltaView candles={candles} />
       ) : mode === "volume_profile" ? (
@@ -375,7 +375,7 @@ export default function OrderFlowChart({ mode }) {
       ) : (
         <FootprintView candles={candles} />
       )}
-      <p className="mt-2 text-[0.5rem] text-zinc-700">Approximated from live OHLCV (Yahoo NQ=F) — not exchange bid/ask order-flow data.</p>
+      <p className="mt-2 text-[0.5rem] text-zinc-700">Estimated from delayed OHLCV (Yahoo NQ=F) — not exchange bid/ask, not true depth / Estimado desde OHLCV retrasado — no es profundidad real.</p>
     </div>
   );
 }

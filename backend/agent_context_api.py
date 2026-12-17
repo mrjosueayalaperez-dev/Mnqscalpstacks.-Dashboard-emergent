@@ -6,8 +6,9 @@ volcandle, A7 cross_market, A8 validator and A9 sentinel were merged
 (PR #47 era) but imported nowhere outside their own tests — merged !=
 wired. A6 gamma context is already wired at /api/gamma-context
 (PRs #59-#61); this route points at it instead of double-fetching.
-A1/A3 have no module in this repo; they are reported NOT_BUILT here,
-never simulated.
+A1 Director (director.py) summarizes the cycle and A3 DOM
+(dom_context.py) serves an ESTIMATED tape ladder — never true depth.
+Both are supporting only; nothing is simulated as live/depth.
 
 GET /api/agent-context
   Runs each agent once over the dashboard's own current inputs (the
@@ -46,9 +47,9 @@ MAX_RECORDS_PER_AGENT = 5
 
 # Bilingual labels (EN/ES parity): every agent carries both.
 AGENT_LABELS = {
-    "A1": {"en": "A1 — (no module in repo)", "es": "A1 — (sin módulo en el repo)"},
+    "A1": {"en": "A1 — Director brief (supporting)", "es": "A1 — Resumen del Director (de apoyo)"},
     "A2": {"en": "A2 — Market Data / feed truth", "es": "A2 — Datos de mercado / verdad del feed"},
-    "A3": {"en": "A3 — Evidence envelope (shared format)", "es": "A3 — Sobre de evidencia (formato compartido)"},
+    "A3": {"en": "A3 — DOM estimated tape (not true depth)", "es": "A3 — DOM cinta estimada (no profundidad real)"},
     "A4": {"en": "A4 — Footprint & delta (estimated)", "es": "A4 — Footprint y delta (estimado)"},
     "A5": {"en": "A5 — Volume & candle classification", "es": "A5 — Clasificación de volumen y velas"},
     "A6": {"en": "A6 — Gamma context (delayed, supporting)", "es": "A6 — Contexto gamma (retrasado, de apoyo)"},
@@ -110,11 +111,15 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
     bars = list(bars or [])
     agents: Dict[str, Dict[str, Any]] = {}
 
-    agents["A1"] = _entry("A1", "NOT_BUILT", [],
-                          "No A1 module exists in this repo; not simulated.")
-    agents["A3"] = _entry("A3", "FORMAT_ONLY", [],
-                          "A3 is the shared evidence envelope the other "
-                          "agents emit; it has no standalone runtime.")
+    def _a3():
+        from dom_context import build_dom_context
+        dom = build_dom_context(bars)
+        return {"cycle_status": dom["cycle_status"], "records": [dom],
+                "is_true_depth": False, "depth_available": False,
+                "dom_label": dom["label"]}
+    agents["A3"] = _run("A3", _a3,
+                        "ESTIMATED tape ladder from 1m bars; not true "
+                        "depth, no order book / Level 2 in this feed.")
 
     def _a2():
         from market_data import evaluate_cycle
@@ -201,6 +206,18 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
     agents["A9"] = _run("A9", _a9,
                         "Read-only watch over paper status/journal; "
                         "cannot authorize, block or override anything.")
+
+    def _a1():
+        from director import build_director_brief
+        brief = build_director_brief(
+            [agents[k] for k in sorted(agents)], bars_supplied=len(bars))
+        return {"cycle_status": brief["cycle_status"],
+                "records": [brief],
+                "agents_ok": brief["agents_ok"],
+                "agents_attention": brief["agents_attention"]}
+    agents["A1"] = _run("A1", _a1,
+                        "Director brief over this cycle (EN/ES); "
+                        "supporting only, no directional trade call.")
 
     return {
         "status": "OK",

@@ -2,7 +2,8 @@
 
 The merged-but-inert agents A2/A4/A5/A7/A8/A9 now run in one read-only
 cycle. These tests pin the honesty contract: supporting only,
-trade_permission always False, A1/A3 never simulated, A7 UNVERIFIABLE
+trade_permission always False, A1 Director brief + A3 ESTIMATED
+DOM (never true depth), A7 UNVERIFIABLE
 without a second leg, one agent's failure never 500s the cycle, and
 EN/ES labels on every agent.
 """
@@ -62,12 +63,18 @@ def test_cycle_shape_and_no_trade_permission():
         assert agent["label"]["en"] and agent["label"]["es"]
 
 
-def test_absent_agents_are_honest_not_simulated():
+def test_director_and_dom_honest_not_simulated():
     agents = _by_id(build_agent_context(bars=[], status=_status(),
                                         journal=[], now=NOW))
-    assert agents["A1"]["status"] == "NOT_BUILT"
-    assert agents["A1"]["record_count"] == 0
-    assert agents["A3"]["status"] == "FORMAT_ONLY"
+    # A1 Director built Dec 17: brief over the cycle, EN/ES, no permission.
+    assert agents["A1"]["record_count"] == 1
+    brief = agents["A1"]["records"][0]
+    assert brief["trade_permission"] is False
+    assert brief["summary"]["en"] and brief["summary"]["es"]
+    # A3 DOM with no bars fails closed; never claims true depth.
+    assert agents["A3"]["status"] == "NO_DATA"
+    assert agents["A3"]["is_true_depth"] is False
+    assert agents["A3"]["depth_available"] is False
     assert agents["A6"]["status"] == "WIRED_ELSEWHERE"
     assert agents["A6"]["route"] == "/api/gamma-context"
 
@@ -83,6 +90,9 @@ def test_agents_actually_run_on_bars():
     assert "UNVERIFIABLE" in agents["A7"]["classifications"]
     # A8 reports coverage over this cycle's A4/A5 records.
     assert "coverage" in agents["A8"]
+    # A3 DOM estimated tape on real bars, never true depth.
+    assert agents["A3"]["status"] == "ESTIMATED"
+    assert agents["A3"]["records"][0]["is_true_depth"] is False
     # A9 ran and disclosed its expectation basis.
     assert agents["A9"]["record_count"] >= 1
     assert agents["A9"]["expectation_basis"]
