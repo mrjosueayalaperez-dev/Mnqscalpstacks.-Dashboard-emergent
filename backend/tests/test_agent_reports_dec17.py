@@ -132,3 +132,36 @@ def test_signed_report_roundtrip_and_tamper_fails(monkeypatch):
     refused = agent_reports.sign_agent_report(entry, NOW.isoformat())
     assert refused["signed"] is False
     assert "does not match" in refused["unsigned_reason"]["en"]
+
+
+def test_build_report_carries_connect_intake_schema():
+    # Connect scripts/review_packet.py intake requires
+    # {agent_id, verdict, summary, evidence[], gaps[]} signed by the
+    # matching role; verdict derives from status, never upgraded.
+    allowed = {"PASS", "CONDITIONAL_PASS", "FAIL", "NOT_BUILT",
+               "FORMAT_ONLY", "UNVERIFIABLE", "WATCH_ONLY"}
+    cases = {"A1": ("ATTENTION", "CONDITIONAL_PASS"),
+             "A3": ("ESTIMATED", "FORMAT_ONLY"),
+             "A5": ("OK", "CONDITIONAL_PASS"),
+             "A7": ("UNVERIFIABLE", "UNVERIFIABLE"),
+             "A8": ("DISCREPANCY", "CONDITIONAL_PASS")}
+    for agent_id, (status, verdict) in cases.items():
+        entry = {"agent_id": agent_id, "status": status,
+                 "record_count": 1, "classifications": {},
+                 "note": "honest note"}
+        if agent_id == "A5":
+            entry["thresholds_status"] = "PROPOSED_UNRATIFIED"
+        report = agent_reports.build_report(entry, NOW.isoformat())
+        assert report["agent_id"] == agent_id
+        assert report["verdict"] == verdict in allowed
+        assert report["summary"].strip()
+        assert report["evidence"] and all(
+            isinstance(e, str) and e.strip() for e in report["evidence"])
+        assert report["gaps"] and all(
+            isinstance(g, str) for g in report["gaps"])
+        assert report["trade_permission"] is False
+    a5 = agent_reports.build_report(
+        {"agent_id": "A5", "status": "OK", "record_count": 0,
+         "classifications": {}, "note": "n",
+         "thresholds_status": "PROPOSED_UNRATIFIED"}, NOW.isoformat())
+    assert any("PROPOSED_UNRATIFIED" in g for g in a5["gaps"])

@@ -109,12 +109,69 @@ def _public_bytes(private_key) -> bytes:
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
+# Connect review-packet intake verdicts (mqconnect.review_packet
+# ALLOWED_VERDICTS). A clean supporting OK is still only conditional:
+# delayed/estimated paper context is never an unconditional PASS, and
+# a signed report is not a LIVE_CONNECTED registration.
+_VERDICT_BY_STATUS = {
+    "OK": "CONDITIONAL_PASS",
+    "OK_DELAYED": "CONDITIONAL_PASS",
+    "WIRED_ELSEWHERE": "CONDITIONAL_PASS",
+    "ATTENTION": "CONDITIONAL_PASS",
+    "DISCREPANCY": "CONDITIONAL_PASS",
+    "ESTIMATED": "FORMAT_ONLY",
+    "UNVERIFIABLE": "UNVERIFIABLE",
+    "NOT_BUILT": "NOT_BUILT",
+}
+
+
 def build_report(agent_entry: Dict[str, Any], generated_at: str) -> Dict[str, Any]:
-    """The signed payload: one agent's status, honestly labeled."""
+    """The signed payload: one agent's status, honestly labeled.
+
+    Carries the Connect review-packet intake schema
+    {agent_id, verdict, summary, evidence[], gaps[]} so a signed
+    dashboard report intakes directly (scripts/review_packet.py);
+    verdict is derived from the live status, never upgraded.
+    """
+    agent_id = agent_entry.get("agent_id")
+    status = agent_entry.get("status")
+    note = str(agent_entry.get("note") or "").strip()
+    evidence = [
+        f"status={status} record_count={agent_entry.get('record_count')} "
+        f"classifications={agent_entry.get('classifications') or {}} "
+        f"at {generated_at} (mnq-dashboard /api/agent-context)"]
+    if note:
+        evidence.append(note)
+    gaps = ["Paper/watch only, supporting only, trade_permission=False; "
+            "a signed report proves authorship, not a Connect "
+            "LIVE_CONNECTED registration (0 live)."]
+    if status not in ("OK", "OK_DELAYED"):
+        gaps.append(f"Status {status} is not a clean OK this cycle; "
+                    "see classifications/evidence.")
+    if agent_entry.get("thresholds_status"):
+        gaps.append("Thresholds status: "
+                    f"{agent_entry['thresholds_status']} — founder "
+                    "ratification still owed.")
+    if agent_id == "A3":
+        gaps.append("ESTIMATED tape only: not true depth, no order "
+                    "book / Level 2 feed connected.")
+    if agent_id == "A7":
+        gaps.append("No NQ second-leg feed connected; divergence "
+                    "UNVERIFIABLE until both legs share timestamps.")
     return {
-        "agent_id": agent_entry.get("agent_id"),
-        "role": ROLE_BY_AGENT.get(agent_entry.get("agent_id")),
-        "status": agent_entry.get("status"),
+        "agent_id": agent_id,
+        "role": ROLE_BY_AGENT.get(agent_id),
+        "status": status,
+        # An OK wrapper whose only records are UNVERIFIABLE (A7 with
+        # no NQ leg) is UNVERIFIABLE, not a conditional pass.
+        "verdict": ("UNVERIFIABLE"
+                    if set(agent_entry.get("classifications") or {})
+                    == {"UNVERIFIABLE"}
+                    else _VERDICT_BY_STATUS.get(status, "UNVERIFIABLE")),
+        "summary": (f"{agent_id} status {status} this cycle. "
+                    f"{note}").strip(),
+        "evidence": evidence,
+        "gaps": gaps,
         "record_count": agent_entry.get("record_count"),
         "classifications": agent_entry.get("classifications") or {},
         "generated_at": generated_at,
