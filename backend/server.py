@@ -3546,6 +3546,8 @@ api_router.include_router(_gamma_api.build_gamma_router())
 # Supporting only; trade_permission always False; paper rules untouched.
 import agent_context_api as _agent_context_api  # noqa: E402
 api_router.include_router(_agent_context_api.build_agent_context_router())
+import e2e_proof as _e2e_proof  # noqa: E402
+api_router.include_router(_e2e_proof.build_e2e_proof_router())
 # Stage 1 shadow mode (Dec 4, 2026): the host agent's key-guarded
 # surface — pending intents, single-use consumption, outcome ingest,
 # and the shadow journal. Flag-gated by SHADOW_MODE_ENABLED (default
