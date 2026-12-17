@@ -60,7 +60,7 @@ def gex_at(contracts, S):
 def gamma_levels(payload, scale_to_nq=None, now=None, window=0.15):
     spot, cs = contracts_from_cboe(payload, now)
     if not spot or not cs:
-        return {"status": "NO_DATA", "supporting_only": True,
+        return {"status": "NO_DATA", "supporting_only": True, "trade_permission": False,
                 "note": "No usable chain; levels not fabricated."}
     near = [c for c in cs if abs(c["strike"]/spot - 1) <= window]
     by = {}
@@ -110,3 +110,33 @@ def morning_brief(levels, symbol="QQQ→MNQ"):
             f"Put wall {levels['put_wall']} (NQ~{nq.get('put_wall')}) · "
             f"Flip {levels['gamma_flip']} (NQ~{nq.get('gamma_flip')}) · "
             f"Expected move ±{levels['expected_move']}")
+
+# --- Wiring (Dec 17): agent context + 7:30 AM brief. Supporting only. ---
+def agent_context(levels, mnq_price=None):
+    """A6 Market Structure / A7 Cross-Market context block.
+
+    Verification evidence only: trade_permission is always False, this never
+    qualifies, blocks, arms, or overrides any Strategy B / safety decision.
+    """
+    base = {"agent_roles": ["A6_MARKET_STRUCTURE", "A7_CROSS_MARKET"],
+            "supporting_only": True, "trade_permission": False,
+            "status": levels.get("status", "NO_DATA")}
+    if levels.get("status") != "OK_DELAYED":
+        return {**base, "note": "Gamma NO_DATA; agents proceed without it. Levels not fabricated."}
+    nq = levels.get("nq_estimate") or {}
+    ctx = {**base, "regime": levels.get("regime"),
+           "net_gex_usd_per_1pct": levels.get("net_gex_usd_per_1pct"),
+           "nq_call_wall": nq.get("call_wall"), "nq_put_wall": nq.get("put_wall"),
+           "nq_gamma_flip": nq.get("gamma_flip"),
+           "expected_move_qqq": levels.get("expected_move"),
+           "data_honesty": levels.get("data_honesty")}
+    if mnq_price and nq.get("gamma_flip"):
+        ctx["mnq_vs_flip"] = "ABOVE_FLIP" if mnq_price >= nq["gamma_flip"] else "BELOW_FLIP"
+        ctx["mnq_price"] = mnq_price
+    if mnq_price and nq.get("call_wall") and nq.get("put_wall"):
+        ctx["mnq_inside_walls"] = bool(nq["put_wall"] <= mnq_price <= nq["call_wall"])
+    return ctx
+
+def brief_due(now_et):
+    """True in the 7:30-7:59 AM ET window, weekdays only (brief output time)."""
+    return now_et.weekday() < 5 and now_et.hour == 7 and 30 <= now_et.minute < 60
