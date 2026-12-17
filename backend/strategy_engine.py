@@ -420,25 +420,46 @@ def evaluate_strategy_b(
     # supplied levels themselves.
     at_upper = bar["high"] >= range_high and price >= mid
     at_lower = bar["low"] <= range_low and price <= mid
-    if at_upper and not at_lower:
-        direction = "SHORT"
-        rules["R2"] = True
+    # Dec 17 founder order: catch trend moments at the boundary.
+    # Breakout mode: 15m CLOSE beyond boundary + engulfing (15m,
+    # or 5m trend continuation) trades WITH the break; reversal
+    # remains default inside range. Mid-range never initiates.
+    bull15 = len(bars_15) >= 2 and bullish_engulfing(bars_15[-2], bars_15[-1])
+    bear15 = len(bars_15) >= 2 and bearish_engulfing(bars_15[-2], bars_15[-1])
+    bull5 = len(bars_5) >= 2 and bullish_engulfing(bars_5[-2], bars_5[-1])
+    bear5 = len(bars_5) >= 2 and bearish_engulfing(bars_5[-2], bars_5[-1])
+    # Trend candles rarely textbook-engulf (no dip to contain).
+    # Breakout confirmation also accepts a strong directional 15m
+    # body closing beyond the boundary, body >= prior 15m body.
+    def _body(b): return abs(b["close"] - b["open"])
+    bull_mom = len(bars_15) >= 2 and bars_15[-1]["close"] > bars_15[-1]["open"] and _body(bars_15[-1]) >= _body(bars_15[-2])
+    bear_mom = len(bars_15) >= 2 and bars_15[-1]["close"] < bars_15[-1]["open"] and _body(bars_15[-1]) >= _body(bars_15[-2])
+    bull5 = bull5 or bull_mom
+    bear5 = bear5 or bear_mom
+    setup_mode = "REVERSAL"
+    if at_upper and not at_lower and price > range_high and (bull15 or bull5):
+        direction, setup_mode = "LONG", "BREAKOUT"; rules["R2"] = True
+    elif at_lower and not at_upper and price < range_low and (bear15 or bear5):
+        direction, setup_mode = "SHORT", "BREAKOUT"; rules["R2"] = True
+    elif at_upper and not at_lower:
+        direction = "SHORT"; rules["R2"] = True
     elif at_lower and not at_upper:
-        direction = "LONG"
-        rules["R2"] = True
+        direction = "LONG"; rules["R2"] = True
     else:
         rules["R2"] = False
         return {**_wait("B Outer Range Extremes", "R2: price is not at a supplied 15m range extreme — WAIT (middle or mixed)", instrument, tf, label), "rules": rules}
-
-    # R3 engulfing at the boundary on the 15m confirmation bar
+    range_width = range_high - range_low
+    extension = (price - range_high) if setup_mode == "BREAKOUT" and direction == "LONG" else (range_low - price) if setup_mode == "BREAKOUT" else 0.0
+    if setup_mode == "BREAKOUT" and extension > range_width:
+        rules["R3"] = True; rules["R8"] = False
+        return {**_wait("B Outer Range Extremes", f"R8: breakout extended {extension:.2f} pts beyond boundary (> range width {range_width:.2f}) — WAIT, no chasing", instrument, tf, label, direction), "rules": rules, "setup_mode": setup_mode, "direction": direction}
     if len(bars_15) < 2:
         rules["R3"] = False
-        return {**_wait("B Outer Range Extremes", "R3: need at least two 15m bars for engulfing confirmation", instrument, tf, label, direction), "rules": rules}
-    prev15, cur15 = bars_15[-2], bars_15[-1]
-    engulf = bullish_engulfing(prev15, cur15) if direction == "LONG" else bearish_engulfing(prev15, cur15)
+        return {**_wait("B Outer Range Extremes", "R3: need at least two 15m bars for engulfing confirmation", instrument, tf, label, direction), "rules": rules, "setup_mode": setup_mode, "direction": direction}
+    engulf = ((bull15 or bull5) if direction == "LONG" else (bear15 or bear5)) if setup_mode == "BREAKOUT" else (bull15 if direction == "LONG" else bear15)
     rules["R3"] = bool(engulf)
     if not engulf:
-        return {**_wait("B Outer Range Extremes", "R3: no engulfing confirmation at the boundary (a single wick is not sufficient)", instrument, tf, label, direction), "rules": rules}
+        return {**_wait("B Outer Range Extremes", "R3: no engulfing confirmation at the boundary (a single wick is not sufficient)", instrument, tf, label, direction), "rules": rules, "setup_mode": setup_mode, "direction": direction}
 
     # R4 three-chart: 15m already confirmed; 5m bias close vs EMA 21; 1m refinement same direction
     a5 = timeframe_alignment(bars_5, 21, direction)
@@ -498,6 +519,9 @@ def evaluate_strategy_b(
         "timeframes": {"5m": a5, "1m": a1, "15m_context": "range + engulfing"},
         "invalidation": invalidation,
         "dollar_risk_per_contract": dollar_risk,
+        "setup_mode": setup_mode,
+        "direction": direction,
+        "target_price": (range_high + range_width) if setup_mode == "BREAKOUT" and direction == "LONG" else (range_low - range_width) if setup_mode == "BREAKOUT" else None,
     }
 
 

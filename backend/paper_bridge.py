@@ -1719,8 +1719,14 @@ class PaperBridge:
             #     the range data, the exit framework is incomplete:
             #     reject; never invent a target, and never fall back
             #     to a derived R target for Strategy B.
-            target = market.get("range_high") if direction == "LONG" \
-                else market.get("range_low")
+            # Breakout (Dec 17): measured-move target carried on the
+            # record; reversal: opposite boundary. Never invented here.
+            if market.get("setup_mode") == "BREAKOUT" and isinstance(
+                    market.get("target_price"), (int, float)):
+                target = market.get("target_price")
+            else:
+                target = market.get("range_high") if direction == "LONG" \
+                    else market.get("range_low")
             if not isinstance(target, (int, float)) \
                     or isinstance(target, bool) \
                     or (direction == "LONG" and target <= entry_ref) \
@@ -1744,7 +1750,7 @@ class PaperBridge:
             risk.update({
                 "target_ticks": target_ticks,
                 "target": target,
-                "target_derivation": "opposite 15-minute range boundary"
+                "target_derivation": ("measured move from broken boundary" if market.get("setup_mode") == "BREAKOUT" else "opposite 15-minute range boundary") +
                                      " from the record's own range"
                                      " fields (founder-approved"
                                      " Strategy B paper profile,"
