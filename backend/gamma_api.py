@@ -23,6 +23,7 @@ from fastapi import APIRouter
 
 from gamma_context import (gamma_levels, morning_brief, agent_context, brief_due,
                            flashalpha_levels, tradier_levels)
+from gamma_briefing import brief_email, chart_levels, recap_due
 
 logger = logging.getLogger(__name__)
 CBOE_QQQ = "https://cdn.cboe.com/api/global/delayed_quotes/options/QQQ.json"
@@ -154,7 +155,23 @@ def build_gamma_router():
         now_et = datetime.now(ZoneInfo("America/New_York"))
         return {"brief": morning_brief(levels), "brief_due_now": brief_due(now_et),
                 "brief_time_et": "07:30", "status": levels.get("status"),
-                "source": levels.get("source"),
+                "source": levels.get("source"), "email": brief_email(levels, "morning"),
                 "supporting_only": True, "trade_permission": False}
+
+    @router.get("/gamma-context/recap")
+    async def gamma_recap_route():
+        levels = dict(await _fetch_levels())
+        levels.pop("_mnq_price", None)
+        now_et = datetime.now(ZoneInfo("America/New_York"))
+        return {"recap_due_now": recap_due(now_et), "recap_time_et": "16:00",
+                "status": levels.get("status"), "source": levels.get("source"),
+                "email": brief_email(levels, "evening"),
+                "supporting_only": True, "trade_permission": False}
+
+    @router.get("/gamma-context/chart-levels")
+    async def gamma_chart_levels_route():
+        levels = dict(await _fetch_levels())
+        mnq_price = levels.pop("_mnq_price", None)
+        return chart_levels(levels, mnq_price)
 
     return router
