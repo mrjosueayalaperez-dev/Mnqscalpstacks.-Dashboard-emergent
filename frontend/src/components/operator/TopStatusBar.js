@@ -13,7 +13,7 @@ export default function TopStatusBar({ state, onFlatten }) {
   const pnl = state?.daily_pnl || 0;
   const balance = state?.balance || 0;
   const sessionSec = state?.session_seconds || 0;
-  const broker = state?.connection?.broker || "NinjaTrader";
+  const broker = state?.connection?.broker || "PAPER";
   const account = state?.connection?.account || "—";
 
   return (
@@ -28,7 +28,7 @@ export default function TopStatusBar({ state, onFlatten }) {
         </div>
         <div className="leading-tight">
           <div className="text-[0.7rem] font-black tracking-tight text-white">MNQ SCALP STACKS</div>
-          <div className="text-[0.5rem] font-bold tracking-wider text-[#34C759]">OPERATOR COCKPIT</div>
+          <div className="text-[0.5rem] font-bold tracking-wider text-[#34C759]">OPERATOR COCKPIT · PAPER ONLY</div>
         </div>
       </div>
 
@@ -44,11 +44,11 @@ export default function TopStatusBar({ state, onFlatten }) {
       {/* RIGHT: stats + flatten */}
       <div className="flex items-center gap-2 md:gap-4">
         <div className="hidden sm:block text-right">
-          <div className="text-[0.5rem] font-bold tracking-wider text-zinc-500">BALANCE</div>
+          <div className="text-[0.5rem] font-bold tracking-wider text-zinc-500">BALANCE (PAPER)</div>
           <div className="text-xs font-mono font-bold text-white" data-testid="topbar-balance">${balance.toLocaleString()}</div>
         </div>
         <div className="text-right">
-          <div className="text-[0.5rem] font-bold tracking-wider text-zinc-500">DAILY PNL</div>
+          <div className="text-[0.5rem] font-bold tracking-wider text-zinc-500">DAILY PNL (PAPER)</div>
           <div
             className={`text-xs font-mono font-bold ${pnl > 0 ? "text-[#34C759]" : pnl < 0 ? "text-[#FF3B30]" : "text-zinc-300"}`}
             data-testid="topbar-pnl"
