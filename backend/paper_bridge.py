@@ -1531,6 +1531,14 @@ class PaperBridge:
         expected = QUALIFIED_STATUS.get(record.get("strategy_id"))
         if expected is None or q_status != expected or direction not in (
                 "LONG", "SHORT"):
+            # Observability (Dec 17): journal WHY, not just the status.
+            # A breakout above the range reads pending_parameters_or_
+            # confirmation every minute; without the failed rule/range
+            # the founder cannot tell correct WAIT from a dead system.
+            _ms = record.get("market_state") or {}
+            _failed = [k for k, v in (cls.get("gate_results") or {}).items()
+                       if v == "FAIL"]
+            _reasons = cls.get("rejection_reasons") or []
             return self._reject(
                 record, None, {"outcome": "NOT_EVALUATED"},
                 R_NOT_QUALIFIED,
@@ -1538,7 +1546,11 @@ class PaperBridge:
                         f" classification={direction!r}; this bridge only"
                         f" executes records qualified under their own"
                         f" strategy's logic (expected {expected!r} for"
-                        f" {record.get('strategy_id')!r})"))
+                        f" {record.get('strategy_id')!r});"
+                        f" price={_ms.get('price')!r}"
+                        f" range={_ms.get('range_low')!r}-{_ms.get('range_high')!r}"
+                        f" failed_gates={_failed!r}"
+                        f" reasons={_reasons!r}"))
 
         # 3) Analyst review — the record is reviewed exactly as emitted.
         review = self.analyst.review_signal(copy.deepcopy(record))

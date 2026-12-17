@@ -448,6 +448,10 @@ def test_not_qualified_record_rejected_by_bridge(harness):
     res = harness.bridge.execute_record(rec)
     assert res["status"] == "REJECTED"
     assert res["reason"] == pb.R_NOT_QUALIFIED
+    # Dec 17 observability: journal detail names price/range/failed gates
+    detail = res["journal_entry"]["bridge"]["risk_decision"]["detail"]
+    assert "price=" in detail and "range=" in detail
+    assert "failed_gates=" in detail and "reasons=" in detail
 
 
 def test_second_signal_blocked_while_position_open(harness):
