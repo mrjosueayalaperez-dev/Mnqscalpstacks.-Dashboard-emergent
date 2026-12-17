@@ -3566,6 +3566,11 @@ api_router.include_router(pnl_journal.build_pnl_journal_router(db, auth_module.g
 # this router here creates no import cycle.
 import paper_bridge_api as _paper_bridge_api  # noqa: E402
 api_router.include_router(_paper_bridge_api.build_paper_bridge_router())
+# Gamma context (PR #59 module, wired Dec 17): read-only supporting
+# context at /api/gamma-context + /api/gamma-context/brief (7:30 AM ET).
+# trade_permission always False; honest NO_DATA if CBOE blocks.
+import gamma_api as _gamma_api  # noqa: E402
+api_router.include_router(_gamma_api.build_gamma_router())
 # Stage 1 shadow mode (Dec 4, 2026): the host agent's key-guarded
 # surface — pending intents, single-use consumption, outcome ingest,
 # and the shadow journal. Flag-gated by SHADOW_MODE_ENABLED (default
