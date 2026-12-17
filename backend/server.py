@@ -3571,6 +3571,11 @@ api_router.include_router(_paper_bridge_api.build_paper_bridge_router())
 # trade_permission always False; honest NO_DATA if CBOE blocks.
 import gamma_api as _gamma_api  # noqa: E402
 api_router.include_router(_gamma_api.build_gamma_router())
+# Agent context (Dec 17, 2026): wires merged-but-inert A2/A4/A5/A7/A8/A9
+# into one read-only evidence surface at /api/agent-context.
+# Supporting only; trade_permission always False; paper rules untouched.
+import agent_context_api as _agent_context_api  # noqa: E402
+api_router.include_router(_agent_context_api.build_agent_context_router())
 # Stage 1 shadow mode (Dec 4, 2026): the host agent's key-guarded
 # surface — pending intents, single-use consumption, outcome ingest,
 # and the shadow journal. Flag-gated by SHADOW_MODE_ENABLED (default

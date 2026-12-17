@@ -26,6 +26,7 @@ import { ReferralCard } from "@/components/ReferralCard";
 import { CopilotChat } from "@/components/CopilotChat";
 import OrderFlowChart from "@/components/dashboard/OrderFlowChart";
 import FreeBanner from "@/components/dashboard/FreeBanner";
+import AgentContextPanel from "@/components/dashboard/AgentContextPanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -216,6 +217,11 @@ export default function Dashboard() {
           {/* ROW 1: SIGNAL ENGINE — prominent stats + live feed */}
           <div id="signals-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-12 gap-3 md:gap-4">
             <SignalDashboard />
+          </div>
+
+          {/* AGENT CONTEXT — A2/A4/A5/A7/A8/A9 read-only evidence, EN/ES */}
+          <div id="agent-context-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <AgentContextPanel />
           </div>
 
           {/* AI COPILOT — streaming GPT chat with live desk context */}
