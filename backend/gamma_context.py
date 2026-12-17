@@ -140,3 +140,76 @@ def agent_context(levels, mnq_price=None):
 def brief_due(now_et):
     """True in the 7:30-7:59 AM ET window, weekdays only (brief output time)."""
     return now_et.weekday() < 5 and now_et.hour == 7 and 30 <= now_et.minute < 60
+
+# --- Fallback sources (Dec 17): CBOE blocked VM + Render. ---
+def flashalpha_levels(payload, scale_to_nq=None, authenticated=False):
+    """Map FlashAlpha free summary (documented public endpoint; unauth =
+    previous trading session, delayed; free key = 5 req/day delayed).
+    Their computed walls/flip/net GEX, labeled as such — not our chain math."""
+    exp = (payload or {}).get("exposure") or {}
+    price = (payload or {}).get("price") or {}
+    spot = price.get("last") or price.get("mid")
+    if not spot or exp.get("call_wall") is None or exp.get("put_wall") is None:
+        return {"status": "NO_DATA", "supporting_only": True, "trade_permission": False,
+                "note": "FlashAlpha summary missing levels; not fabricated."}
+    net = exp.get("net_gex")
+    flip = exp.get("gamma_flip")
+    atm_iv = ((payload.get("volatility") or {}).get("atm_iv") or 0) / 100.0
+    em = round(spot * atm_iv / math.sqrt(252), 2) if atm_iv else None  # 1-day IV estimate
+    def sc(x): return round(x*scale_to_nq, 2) if (x and scale_to_nq) else x
+    return {"status": "OK_DELAYED", "supporting_only": True, "trade_permission": False,
+            "source": "flashalpha_free_summary", "spot": spot,
+            "as_of": payload.get("as_of"), "snapshot_as_of": (payload.get("snapshot_as_of") or {}).get("captured_at"),
+            "net_gex_usd_per_1pct": round(net) if net is not None else None,
+            "regime": "LONG_GAMMA" if (net or 0) > 0 else "SHORT_GAMMA",
+            "call_wall": exp["call_wall"], "put_wall": exp["put_wall"],
+            "gamma_flip": round(flip, 2) if flip else None, "expected_move": em,
+            "nq_estimate": {"call_wall": sc(exp["call_wall"]), "put_wall": sc(exp["put_wall"]),
+                            "gamma_flip": sc(round(flip,2) if flip else None)} if scale_to_nq else None,
+            "data_honesty": ("FlashAlpha free summary, delayed"
+                             + (" (free key, 5/day)" if authenticated else " previous-session snapshot, unauthenticated")
+                             + "; walls/flip/net GEX computed by FlashAlpha from EOD OI; expected move = 1-day ATM-IV estimate; context only.")}
+
+def _bs_price(S,K,T,iv,is_call,r=0.04):
+    if min(S,K,T,iv) <= 0: return 0.0
+    d1=(math.log(S/K)+(r+0.5*iv*iv)*T)/(iv*math.sqrt(T)); d2=d1-iv*math.sqrt(T)
+    N=lambda x: 0.5*(1+math.erf(x/math.sqrt(2)))
+    return (S*N(d1)-K*math.exp(-r*T)*N(d2)) if is_call else (K*math.exp(-r*T)*N(-d2)-S*N(-d1))
+
+def solve_iv(price,S,K,T,is_call):
+    if not price or price<=0 or T<=0: return 0.0
+    lo,hi=0.01,3.0
+    if _bs_price(S,K,T,hi,is_call) < price: return 0.0
+    for _ in range(60):
+        mid=(lo+hi)/2
+        if _bs_price(S,K,T,mid,is_call) < price: lo=mid
+        else: hi=mid
+    return (lo+hi)/2
+
+def tradier_levels(spot, options, scale_to_nq=None, now=None):
+    """Our GEX math on Tradier sandbox chain (free w/ account, 15-min delayed,
+    no greeks in sandbox -> IV solved from bid/ask mid). options: Tradier rows."""
+    now = now or datetime.now(timezone.utc)
+    cs=[]
+    for o in options or []:
+        p=parse_occ(o.get("symbol"))
+        oi=o.get("open_interest") or 0
+        if not p or oi<=0 or p["expiry"]<now: continue
+        T=max((p["expiry"]-now).total_seconds(),1800)/(365.25*86400)
+        bid,ask=o.get("bid"),o.get("ask")
+        mid=(bid+ask)/2 if bid and ask and ask>=bid else (o.get("last") or 0)
+        iv=((o.get("greeks") or {}).get("mid_iv") or 0) or solve_iv(mid,spot,p["strike"],T,p["is_call"])
+        if iv<=0: continue
+        cs.append({**p,"oi":float(oi),"iv":float(iv),"T":T,"bid":bid,"ask":ask})
+    if not spot or not cs:
+        return {"status":"NO_DATA","supporting_only":True,"trade_permission":False,
+                "note":"Tradier chain unusable; levels not fabricated."}
+    # reuse gamma_levels math via synthetic CBOE-shaped payload
+    payload={"data":{"current_price":spot,"options":[
+        {"option":f"{c['root']}{c['expiry']:%y%m%d}{'C' if c['is_call'] else 'P'}{int(c['strike']*1000):08d}",
+         "open_interest":c["oi"],"iv":c["iv"],"bid":c["bid"],"ask":c["ask"]} for c in cs]}}
+    lv=gamma_levels(payload,scale_to_nq=scale_to_nq,now=now)
+    if lv.get("status")=="OK_DELAYED":
+        lv["source"]="tradier_sandbox_chain"
+        lv["data_honesty"]="Tradier sandbox 15-min delayed chain, IV solved from mid (no sandbox greeks), OI daily, dealer-sign assumed; context only."
+    return lv
