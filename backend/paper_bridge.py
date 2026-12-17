@@ -1176,6 +1176,127 @@ class PaperBridge:
             " ORDER BY seq DESC LIMIT 1").fetchone()
         return dict(row) if row is not None else None
 
+    # -- feed truth labeling (Dec 17, 2026) -----------------------------
+    # The status surface said LOCAL_ONLY in prose but carried no
+    # last-price / source-ts / age / stale fields, and bracket exits
+    # (STOP_LOSS / TAKE_PROFIT) journaled no trigger or feed evidence
+    # at all — the Dec 16 stop row and the (never-yet-fired live)
+    # target route were indistinguishable from a live-feed fill.
+    # These helpers state the supplied-tape truth in fields a reader
+    # (or a test) can check. Labeling only: no exit, price, or risk
+    # behavior changes.
+
+    def _staleness_verdict(self, age_seconds) -> Dict[str, Any]:
+        """Gate 2A staleness fields for one price age. Uninjected
+        bridge: threshold NOT_SET and no verdict (``stale: None``) —
+        the same convention the scheduled-exit evidence uses. Age
+        unknown is also ``stale: None``, never a fabricated False."""
+        threshold = self._staleness_threshold_seconds
+        if threshold is None:
+            return {"staleness_threshold": "NOT_SET", "stale": None}
+        return {
+            "staleness_threshold_seconds": float(threshold),
+            "stale": None if age_seconds is None
+                     else bool(age_seconds > float(threshold)),
+        }
+
+    def _feed_truth_locked(self) -> Dict[str, Any]:
+        """The bridge's price-feed truth at call time, from its own
+        recorded tape: basis, last supplied price, its source
+        timestamp, its age against the bridge clock, and the Gate 2A
+        stale verdict. ``live_feed`` is always False — this bridge
+        reads no market feed; prices arrive supplied by signal
+        records / price updates, and a delayed source shows up here
+        as age, not as a fresh-looking quote."""
+        now_et = self._now_et()
+        last = self._last_tape()
+        truth: Dict[str, Any] = {
+            "price_basis": "SUPPLIED_TAPE",
+            "live_feed": False,
+            "checked_at_et": now_et.isoformat(),
+        }
+        if last is None:
+            truth.update({
+                "last_price": None,
+                "price_source_ts": None,
+                "price_recorded_ts": None,
+                "price_age_seconds": None,
+                "age_basis": None,
+                "label": "NO_PRICE_SUPPLIED — no price has ever been "
+                         "supplied to this bridge; it reads no live "
+                         "feed",
+            })
+            truth.update(self._staleness_verdict(None))
+            return truth
+        age_seconds = None
+        age_basis = None
+        if last.get("source_epoch") is not None:
+            age_seconds = round(now_et.timestamp()
+                                - float(last["source_epoch"]), 3)
+            age_basis = "source_ts"
+        elif last.get("recorded_ts"):
+            recorded_et = _to_et(last["recorded_ts"])
+            if recorded_et is not None:
+                age_seconds = round(now_et.timestamp()
+                                    - recorded_et.timestamp(), 3)
+                age_basis = "recorded_ts"
+        truth.update({
+            "last_price": float(last["price"]),
+            "price_source_ts": last.get("source_ts"),
+            "price_recorded_ts": last.get("recorded_ts"),
+            "price_age_seconds": age_seconds,
+            "age_basis": age_basis,
+        })
+        truth.update(self._staleness_verdict(age_seconds))
+        if age_seconds is None:
+            age_text = "of unknown age"
+        else:
+            age_text = f"{age_seconds:.0f}s old"
+        verdict = ("STALE" if truth["stale"] is True
+                   else "not stale" if truth["stale"] is False
+                   else "staleness not judged (threshold NOT_SET)"
+                   if self._staleness_threshold_seconds is None
+                   else "staleness unknown")
+        truth["label"] = (
+            "SUPPLIED_TAPE — no live feed is read by this bridge; "
+            f"last supplied price is {age_text} ({verdict})")
+        return truth
+
+    def _attach_bracket_evidence(self, exit_entry, *,
+                                 trigger_price, price_source_ts,
+                                 price_age_seconds,
+                                 position_before):
+        """Attach trigger + feed evidence to a bracket exit entry
+        before it is mirrored into the bridge journal, so STOP_LOSS
+        and TAKE_PROFIT rows state what price crossed which bracket
+        and how old that supplied price was. The engine's own journal
+        row is written inside ``_check_bracket_exits`` before this
+        runs; the bridge EXIT row is the joined record and carries
+        the evidence. Fill model unchanged: fills AT the bracket
+        price, zero slippage/fees (Stage 2 stated model)."""
+        if not exit_entry \
+                or exit_entry.get("order_type") != "BRACKET_EXIT":
+            return exit_entry
+        pos = position_before or {}
+        evidence: Dict[str, Any] = {
+            "trigger_price": float(trigger_price),
+            "bracket_price": exit_entry.get("fill_price"),
+            "sl_price": pos.get("sl_price"),
+            "tp_price": pos.get("tp_price"),
+            "avg_entry": pos.get("avg_entry"),
+            "price_basis": "SUPPLIED_TAPE",
+            "price_source_ts": price_source_ts,
+            "price_age_seconds": price_age_seconds,
+            "fill_basis": "fills AT the bracket price itself "
+                          "(Stage 2 stated fill model: zero "
+                          "slippage, zero fees); the trigger is the "
+                          "supplied tape price that crossed it — the "
+                          "bridge reads no market feed",
+        }
+        evidence.update(self._staleness_verdict(price_age_seconds))
+        exit_entry["bracket_exit"] = evidence
+        return exit_entry
+
     # -- Analyst proposal wiring seams (Dec 3, 2026) -------------------
     # Read/write seams for analyst_wiring (flag-gated, proposal-only).
     # They expose the recorded tape and the durable journal; they set
@@ -2000,7 +2121,20 @@ class PaperBridge:
         if ts is not None and update_et is None:
             self._journal_price_time_gap(ts)
         self._record_tape(price, update_et)
+        position_before = dict(srv._operator_state["position"])
         exit_entry = _run(srv._check_bracket_exits(price))
+        if exit_entry:
+            age_seconds = None
+            if update_et is not None:
+                age_seconds = round(
+                    self._now_et().timestamp()
+                    - update_et.timestamp(), 3)
+            self._attach_bracket_evidence(
+                exit_entry, trigger_price=price,
+                price_source_ts=update_et.isoformat()
+                if update_et is not None else None,
+                price_age_seconds=age_seconds,
+                position_before=position_before)
         if not exit_entry:
             # Bracket levels get first claim on the update (a crossed
             # bracket fills at its own price under the engine's fill
@@ -2281,18 +2415,26 @@ class PaperBridge:
         deadline = self._deadline_for(open_exec)
         if deadline is None or update_et < deadline:
             return None
+        age_seconds = round(self._now_et().timestamp()
+                            - update_et.timestamp(), 3)
         evidence = {
-            "rule": "15:30 ET on the position's session date"
-                    " (founder-approved Strategy B paper"
-                    " profile, Nov 21, 2026)",
+            "rule": "flatten deadline on the position's session"
+                    " (15:30 ET day session / 04:00 ET evening"
+                    " session 18:00-04:00 ET, founder rulings"
+                    " Nov 21 + Dec 16, 2026; Strategy B paper"
+                    " profile)",
             "mechanism": "SUPPLIED_PRICE",
             "session_date": session_date.isoformat(),
             "deadline_et": deadline.isoformat(),
             "update_ts_et": update_et.isoformat(),
+            "price": float(price),
+            "price_source_ts": update_et.isoformat(),
+            "price_age_seconds": age_seconds,
             "price_basis": "SUPPLIED_TAPE",
             "fill_basis": "the supplied update price; the"
                           " bridge reads no market feed",
         }
+        evidence.update(self._staleness_verdict(age_seconds))
         return self._book_close_locked(price, "TIME_EXIT",
                                        "time_exit", evidence)
 
@@ -2357,8 +2499,19 @@ class PaperBridge:
                 open_exec, session_date, deadline, now_et)
             return None
         price = float(last["price"])
+        position_before = dict(
+            self.server._operator_state["position"])
         exit_entry = _run(self.server._check_bracket_exits(price))
         if exit_entry:
+            bracket_age = None
+            if last.get("source_epoch") is not None:
+                bracket_age = round(now_et.timestamp()
+                                    - float(last["source_epoch"]), 3)
+            self._attach_bracket_evidence(
+                exit_entry, trigger_price=price,
+                price_source_ts=last.get("source_ts"),
+                price_age_seconds=bracket_age,
+                position_before=position_before)
             return self._mirror_exit_locked(exit_entry)
         age_seconds = None
         if last.get("source_epoch") is not None:
@@ -3117,6 +3270,10 @@ class PaperBridge:
                 "market_data": "LOCAL_ONLY — no live feed is read by"
                                " this bridge; the tape is set from"
                                " signal records and supplied prices",
+                # Dec 17, 2026: the prose above is now backed by
+                # checkable fields — last supplied price, its
+                # source timestamp, age, and stale verdict.
+                "feed": self._feed_truth_locked(),
             },
         }
 
