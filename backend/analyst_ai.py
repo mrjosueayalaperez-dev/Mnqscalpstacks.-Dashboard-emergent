@@ -138,6 +138,17 @@ def connected() -> bool:
     return ai_enabled() and has_key()
 
 
+def calls_today() -> int:
+    """Provider calls made today (UTC day, process-local counter).
+
+    Read-only surface for the A9 Sentinel's analyst-cap watch
+    (Dec 17, 2026): without it A9 honestly filed UNVERIFIABLE every
+    cycle. Process-local: a restart resets the count to 0, which the
+    sentinel record's basis discloses via its snapshot source.
+    """
+    return _calls_today if _day == _today() else 0
+
+
 def daily_cap() -> int:
     raw = os.environ.get("ANALYST_AI_DAILY_CAP", "")
     try:

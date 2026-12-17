@@ -4,8 +4,9 @@
 Audit finding this closes: A2 market_data, A4 footprint_delta, A5
 volcandle, A7 cross_market, A8 validator and A9 sentinel were merged
 (PR #47 era) but imported nowhere outside their own tests — merged !=
-wired. A6 gamma context is already wired at /api/gamma-context
-(PRs #59-#61); this route points at it instead of double-fetching.
+wired. A6 gamma context (PRs #59-#61) is unified into this cycle: the route
+fetches the cached gamma levels once and A6 reports them here, with
+/api/gamma-context retained as the detailed surface.
 A1 Director (director.py) summarizes the cycle and A3 DOM
 (dom_context.py) serves an ESTIMATED tape ladder — never true depth.
 Both are supporting only; nothing is simulated as live/depth.
@@ -101,6 +102,8 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
                         bars_fetched_at: Optional[float] = None,
                         status: Optional[Dict[str, Any]] = None,
                         journal: Optional[List[Dict[str, Any]]] = None,
+                        gamma: Optional[Dict[str, Any]] = None,
+                        analyst_calls_today: Optional[float] = None,
                         now: Optional[datetime] = None) -> Dict[str, Any]:
     """Assemble one agent-context cycle from plain inputs (testable).
 
@@ -156,12 +159,37 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
         return records
     agents["A5"] = _run("A5", _a5,
                         "Bubble/candle classes under the Strategy B spec; "
-                        "confirmation evidence only, thresholds unratified.")
+                        "confirmation evidence only. Thresholds are "
+                        "PROPOSED (table PROPOSED-0.1), not founder-"
+                        "ratified; classes are evidence, never permission.")
+    if agents["A5"]["status"] != "ERROR":
+        agents["A5"].update({
+            "thresholds_status": "PROPOSED_UNRATIFIED",
+            "thresholds_label": {
+                "en": "Thresholds PROPOSED — awaiting founder ratification",
+                "es": "Umbrales PROPUESTOS — en espera de ratificación "
+                      "del fundador"}})
 
-    agents["A6"] = _entry("A6", "WIRED_ELSEWHERE", [],
-                          "Gamma levels live at /api/gamma-context "
-                          "(delayed, supporting only); not re-fetched here.",
-                          {"route": "/api/gamma-context"})
+    def _a6():
+        levels = dict(gamma or {})
+        levels.pop("_mnq_price", None)
+        status = str(levels.get("status") or "NO_DATA")
+        record = {"classification": status,
+                  "source": levels.get("source"),
+                  "spot": levels.get("spot"),
+                  "gamma_flip": levels.get("gamma_flip"),
+                  "call_wall": levels.get("call_wall"),
+                  "put_wall": levels.get("put_wall"),
+                  "as_of": levels.get("as_of") or levels.get("date"),
+                  "attempts": levels.get("attempts") or []}
+        return {"cycle_status": status, "records": [record],
+                "route": "/api/gamma-context",
+                "delayed": True}
+    agents["A6"] = _run("A6", _a6,
+                        "Gamma levels unified into this cycle from the "
+                        "cached /api/gamma-context fetch (delayed, "
+                        "supporting only); NO_DATA is stated, never "
+                        "fabricated.")
 
     def _a7():
         from cross_market.cross_market import compare_pair
@@ -179,7 +207,32 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
         return validate_records(bars, a4_records + a5_records, now=now)
     agents["A8"] = _run("A8", _a8,
                         "Independent check of this cycle's A4/A5 records "
-                        "against the source bars; coverage is reported.")
+                        "against the source bars; coverage is reported. "
+                        "DISCREPANCY means a claim failed re-derivation "
+                        "and is not trusted — it blocks nothing and "
+                        "grants nothing.")
+    if agents["A8"]["status"] != "ERROR":
+        _disc = [r for r in agents["A8"]["records"]
+                 if r.get("classification") == "DISCREPANCY"]
+        _by_check = Counter(str(r.get("check")) for r in _disc)
+        agents["A8"]["discrepancy_detail"] = {
+            "discrepancies_in_last_records": len(_disc),
+            "by_check": dict(_by_check),
+            "examples": [
+                {"check": r.get("check"),
+                 "checked_agent_id": r.get("checked_agent_id"),
+                 "observation": str(r.get("observation"))[:240]}
+                for r in _disc[:3]],
+            "meaning": {
+                "en": ("A8 re-derived A4/A5 claims from the source "
+                       "bars; DISCREPANCY claims disagreed (see "
+                       "by_check/examples and coverage counts) and "
+                       "must not be relied on. Paper/watch only."),
+                "es": ("A8 re-derivó las afirmaciones de A4/A5 desde "
+                       "las velas fuente; las marcadas DISCREPANCY no "
+                       "coincidieron (ver by_check/examples y la "
+                       "cobertura) y no deben usarse. Solo paper/"
+                       "observación.")}}
 
     def _a9():
         from sentinel.sentinel import evaluate_cycle
@@ -197,7 +250,8 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
                      "AGENT_CONTEXT_EXPECTED_AUTOMATION_PAUSED to arm "
                      "this check)")
         result = evaluate_cycle(
-            {"status": status or {}, "journal": journal or []},
+            {"status": status or {}, "journal": journal or [],
+             "analyst_calls_today": analyst_calls_today},
             {"kill_switch": False, "automation_paused": expected_paused,
              "flags": {}},
             now=now)
@@ -205,7 +259,30 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
         return result
     agents["A9"] = _run("A9", _a9,
                         "Read-only watch over paper status/journal; "
-                        "cannot authorize, block or override anything.")
+                        "cannot authorize, block or override anything. "
+                        "UNVERIFIABLE names the unreadable condition; "
+                        "it is never assumed compliant.")
+    if agents["A9"]["status"] != "ERROR":
+        _unv = [r for r in agents["A9"]["records"]
+                if r.get("classification") == "UNVERIFIABLE"]
+        agents["A9"]["unverifiable_detail"] = {
+            "unverifiable_in_last_records": len(_unv),
+            "conditions": [
+                {"watched_condition": r.get("watched_condition"),
+                 "reason": str(r.get("uncertainty") or
+                               r.get("observation"))[:240]}
+                for r in _unv[:5]],
+            "analyst_calls_today_supplied": analyst_calls_today,
+            "meaning": {
+                "en": ("Each UNVERIFIABLE condition could not be read "
+                       "from the paper surfaces this cycle; the "
+                       "reason is stated per condition. Supplying "
+                       "the missing input (not assuming it) is the "
+                       "fix."),
+                "es": ("Cada condición UNVERIFIABLE no pudo leerse de "
+                       "las superficies paper en este ciclo; el "
+                       "motivo se indica por condición. La corrección "
+                       "es aportar el dato faltante, no suponerlo.")}}
 
     def _a1():
         from director import build_director_brief
@@ -219,7 +296,7 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
                         "Director brief over this cycle (EN/ES); "
                         "supporting only, no directional trade call.")
 
-    return {
+    context = {
         "status": "OK",
         "generated_at": now.isoformat(),
         "paper_only": True,
@@ -235,13 +312,25 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
                     "para operar ni cambia las reglas paper de la "
                     "Estrategia B (1 MNQ, $369/operación, $300/día)."),
     }
+    try:
+        from agent_reports import sign_agent_reports
+        context["signed_reports"] = sign_agent_reports(context)
+    except Exception as exc:  # reporting must never 500 the cycle
+        logger.warning("agent signed reports failed: %s", exc)
+        context["signed_reports"] = {
+            "status": "ERROR", "signed_count": 0, "reports": [],
+            "trade_permission": False,
+            "note": "Signed-report generation failed; no signature "
+                    "fabricated.",
+            "note_es": "La generación de informes firmados falló; "
+                       "no se fabricó ninguna firma."}
+    return context
 
 
 def build_agent_context_router() -> APIRouter:
     router = APIRouter(tags=["agent-context"])
 
-    @router.get("/agent-context")
-    def agent_context_route() -> Dict[str, Any]:
+    async def _cycle() -> Dict[str, Any]:
         bars, tick, fetched_at, status, journal = [], None, None, None, []
         try:
             from market_feed import get_bars, get_last
@@ -258,8 +347,42 @@ def build_agent_context_router() -> APIRouter:
                        .get("journal", {}).get("entries", []))
         except Exception as exc:
             logger.warning("agent-context bridge read failed: %s", exc)
+        gamma = None
+        try:
+            from gamma_api import _fetch_levels
+            gamma = await _fetch_levels()
+        except Exception as exc:
+            logger.warning("agent-context gamma read failed: %s", exc)
+            gamma = {"status": "NO_DATA",
+                     "attempts": [{"source": "gamma_api",
+                                   "result": type(exc).__name__}]}
+        analyst_calls = None
+        try:
+            from analyst_ai import calls_today
+            analyst_calls = calls_today()
+        except Exception as exc:
+            logger.warning("agent-context analyst usage read failed: %s",
+                           exc)
         return build_agent_context(bars=bars, tick=tick,
                                    bars_fetched_at=fetched_at,
-                                   status=status, journal=journal)
+                                   status=status, journal=journal,
+                                   gamma=gamma,
+                                   analyst_calls_today=analyst_calls)
+
+    @router.get("/agent-context")
+    async def agent_context_route() -> Dict[str, Any]:
+        return await _cycle()
+
+    @router.get("/agent-reports")
+    async def agent_reports_route() -> Dict[str, Any]:
+        """Per-agent Connect-signed reports for this cycle (A1-A9).
+
+        Signed only when the founder has placed each role seed in
+        this runtime; otherwise each envelope is honestly UNSIGNED.
+        """
+        context = await _cycle()
+        return context.get("signed_reports") or {
+            "status": "ERROR", "signed_count": 0, "reports": [],
+            "trade_permission": False}
 
     return router
