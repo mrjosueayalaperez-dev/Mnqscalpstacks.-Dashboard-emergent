@@ -16,6 +16,7 @@ from temporal.activities import tv_ingest as tv_acts
 from temporal.activities.heartbeat import heartbeat_activity
 from temporal.config import TemporalConfigError, connect
 from temporal.workflows.heartbeat import HeartbeatWorkflow
+from temporal.shadow import shadow_enabled, shadow_registration
 from temporal.workflows.tv_ingest import TvIngestWorkflow
 
 log = logging.getLogger("temporal.worker")
@@ -29,11 +30,14 @@ async def main() -> None:
     log.info("usage budget status at startup: %s", get_budget().status())
     client = await connect()
     queue = task_queue()
+    shadow_wfs, shadow_acts = shadow_registration()  # [] unless TEMPORAL_SHADOW_ENABLED
+    log.info("shadow mode: %s (observe-only, shadow_ collections, no broker)",
+             "ENABLED" if shadow_enabled() else "off (default)")
     worker = Worker(
         client, task_queue=queue,
-        workflows=[HeartbeatWorkflow, TvIngestWorkflow],
+        workflows=[HeartbeatWorkflow, TvIngestWorkflow, *shadow_wfs],
         activities=[heartbeat_activity, tv_acts.validate_and_price, tv_acts.persist_signal,
-                    tv_acts.notify_discord, tv_acts.write_audit],
+                    tv_acts.notify_discord, tv_acts.write_audit, *shadow_acts],
         identity=f"mnq-paper-worker@{socket.gethostname()}",
     )
     log.info("worker started: namespace=%s task_queue=%s identity=%s — polling (paper only)",
