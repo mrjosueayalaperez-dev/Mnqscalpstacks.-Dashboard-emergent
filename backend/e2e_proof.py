@@ -15,7 +15,7 @@ def _item(key, en, es, status, evidence):
             "status": status, "evidence": evidence}
 
 
-def build_e2e_proof(status=None, journal=None, env=None):
+def build_e2e_proof(status=None, journal=None, env=None, temporal_proof=None):
     status = status or {}
     journal = journal or []
     env = os.environ if env is None else env
@@ -32,8 +32,8 @@ def build_e2e_proof(status=None, journal=None, env=None):
         _item("signal_journaled", "Signals journaled", "Señales registradas",
               "PROVEN" if status.get("pipeline", {}).get("records_journaled") else "OPEN",
               {"records_journaled": status.get("pipeline", {}).get("records_journaled")}),
-        _item("risk_checks", "Risk approval + $369/$300 caps",
-              "Aprobación de riesgo + límites $369/$300",
+        _item("risk_checks", "Risk approval + $369/$600 caps",
+              "Aprobación de riesgo + límites $369/$600",
               "PROVEN" if risk.get("risk_approval_status") == "APPROVED"
               and risk.get("max_daily_loss") == -600 else "OPEN",
               {"risk_approval_status": risk.get("risk_approval_status"),
@@ -62,9 +62,12 @@ def build_e2e_proof(status=None, journal=None, env=None):
                "live_feed": feed.get("live_feed"),
                "price_age_seconds": feed.get("price_age_seconds")}),
         _item("temporal", "Temporal orchestration", "Orquestación Temporal",
+              "PROVEN" if temporal_on and temporal_proof
+              and temporal_proof.get("fresh") else
               "CONFIGURED_NOT_PROVEN" if temporal_on else "OPEN",
               {"temporal_enabled": temporal_on, "worker_flag_on_this_service": worker_on,
-               "note": "Operational only after worker heartbeat + workflow proof."}),
+               "heartbeat_proof": temporal_proof,
+               "note": "PROVEN only with fresh (<24h) worker heartbeat proof in Mongo."}),
     ]
     proven = sum(1 for c in checklist if c["status"] == "PROVEN")
     return {"status": "OK", "paper_only": True, "trade_permission": False,
@@ -91,6 +94,13 @@ def build_e2e_proof_router() -> APIRouter:
                        .get("journal", {}).get("entries", []))
         except Exception:
             pass
-        return build_e2e_proof(status=status, journal=journal)
+        proof = None
+        try:
+            from temporal.heartbeat_proof import read_proof
+            proof = read_proof()
+        except Exception:
+            pass
+        return build_e2e_proof(status=status, journal=journal,
+                               temporal_proof=proof)
 
     return router
