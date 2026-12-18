@@ -380,7 +380,7 @@ B_PAPER_TIME_EXIT_ET = dt_time(15, 30)
 #: Evening session (founder ruling Dec 16, 2026): keep the 15:30 ET
 #: day flatten, but the system may fire back up at 18:00 ET for a
 #: night session running 18:00-04:00 ET. Evening last entry 03:45 ET,
-#: evening flatten 04:00 ET. 1 MNQ / $369 / $300 daily max unchanged.
+#: evening flatten 04:00 ET. 1 MNQ / $369 / $600 daily max (Dec 17 ruling).
 B_PAPER_EVENING_START_ET = dt_time(18, 0)
 B_PAPER_EVENING_TIME_EXIT_ET = dt_time(4, 0)
 B_PAPER_EVENING_LAST_ENTRY_ET = dt_time(3, 45)
@@ -781,7 +781,7 @@ _PRISTINE_OPERATOR_STATE: Dict[str, Any] = {
     "balance": 100000.00,
     "daily_pnl": 0.0,
     "daily_trades": 0,
-    "max_daily_loss": -300.00,  # founder ruling Dec 16, 2026: $300 daily max
+    "max_daily_loss": -600.00,  # founder ruling Dec 17, 2026: $600 daily max (keep $369/trade)
     "max_daily_trades": 20,
     "session_started_at": "2026-11-16T00:00:00+00:00",
     "automation_paused": True,   # Stage 2 default: OFF until founder enables

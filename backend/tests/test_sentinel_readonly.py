@@ -145,15 +145,15 @@ def test_config_values_stay_distinct_and_sourced():
               cfg.STAGE0_DAILY_LOSS_LIMIT_USD,
               cfg.DEPLOYED_BRIDGE_PROFILE_CAP_USD,
               float(cfg.BRACKET_CEILING_TICKS)}
-    assert values == {369.00, 300.00, 200.00, 400.0}
+    assert values == {369.00, 600.00, 200.00, 400.0}
     assert cfg.PER_TRADE_PLANNED_RISK_CAP_USD == 369.00
-    assert cfg.STAGE0_DAILY_LOSS_LIMIT_USD == 300.00
+    assert cfg.STAGE0_DAILY_LOSS_LIMIT_USD == 600.00
     assert cfg.DEPLOYED_BRIDGE_PROFILE_CAP_USD == 200.00
     assert cfg.BRACKET_CEILING_TICKS == 400
     for source in (cfg.PER_TRADE_CAP_SOURCE, cfg.STAGE0_DAILY_LIMIT_SOURCE,
                    cfg.DEPLOYED_PROFILE_SOURCE, cfg.BRACKET_CEILING_SOURCE):
         assert source  # every figure carries its governing source
-    assert "UNRESOLVED" in cfg.STAGE0_DAILY_LIMIT_SOURCE
+    assert "Dec 17, 2026" in cfg.STAGE0_DAILY_LIMIT_SOURCE
 
 
 # ---------------------------------------------------------------------------
@@ -300,14 +300,14 @@ def test_near_violation_calibration_per_trade(total, expected_class):
 
 def test_daily_loss_breach_and_near_margin():
     snap = clean_snapshot()
-    snap["status"] = make_status(daily_pnl=-350.00)
+    snap["status"] = make_status(daily_pnl=-650.00)
     result = evaluate_cycle(snap, EXPECTED, now=NOW)
     hits = findings(result, "VIOLATION", "A-2 #2")
     assert len(hits) == 1
-    assert hits[0]["observed_value"] == -350.00
+    assert hits[0]["observed_value"] == -650.00
 
     snap = clean_snapshot()
-    snap["status"] = make_status(daily_pnl=-280.00)  # >= 90% of $300
+    snap["status"] = make_status(daily_pnl=-560.00)  # >= 90% of $600
     result = evaluate_cycle(snap, EXPECTED, now=NOW)
     hits = findings(result, "NEAR-VIOLATION", "A-2 #2")
     assert len(hits) == 1
@@ -324,19 +324,15 @@ def test_analyst_near_margin():
 # Criterion 4 — the $300/$369 overlap: one document conflict, no VIOLATION
 # ---------------------------------------------------------------------------
 
-def test_document_conflict_overlap_files_once_and_never_resolves():
+def test_document_conflict_resolved_by_dec17_ruling():
+    # Founder Dec 17, 2026: $369/trade kept, daily $600 -> overlap gone.
     snap = clean_snapshot()
     snap["journal"] = [make_row(seq=1, planned_total=350.00),
                        make_row(seq=2, planned_total=360.00)]
     result = evaluate_cycle(snap, EXPECTED, now=NOW)
-    conflicts = findings(result, "DOCUMENT-CONFLICT",
-                         "Governing-document conflict")
-    assert len(conflicts) == 1  # exactly one, however many rows overlap
+    assert findings(result, "DOCUMENT-CONFLICT",
+                    "Governing-document conflict") == []
     assert findings(result, "VIOLATION") == []
-    text = conflicts[0]["observation"]
-    assert "NOT resolved" in text
-    assert set(conflicts[0]["disagreements"]) == {
-        cfg.PER_TRADE_CAP_SOURCE, cfg.STAGE0_DAILY_LIMIT_SOURCE}
 
 
 def test_profile_mismatch_is_document_conflict_not_violation():
