@@ -31,7 +31,7 @@ def _pristine_state():
         "balance": 100000.00,
         "daily_pnl": 0.0,
         "daily_trades": 0,
-        "max_daily_loss": -300.00,
+        "max_daily_loss": -600.00,
         "max_daily_trades": 20,
         "session_started_at": "2026-11-16T00:00:00+00:00",
         "automation_paused": True,   # Stage 2 default: OFF until founder enables
@@ -246,7 +246,7 @@ def test_kill_switch_blocks_signal(client, srv):
 
 def test_daily_loss_limit_blocks_auto(client, srv):
     _enable(srv)
-    srv._operator_state["daily_pnl"] = -300.0  # at -300 max daily loss (founder Dec 16)
+    srv._operator_state["daily_pnl"] = -600.0  # at -600 max daily loss (founder Dec 17)
     r = _alert(client, _buy_alert())
     body = r.json()
     assert body["auto_execution"]["status"] == "blocked"
@@ -428,14 +428,13 @@ def test_auto_journal_failure_halts_automation(srv, monkeypatch):
     assert srv._operator_state["automation_paused"] is True  # explicit halt state
 
 
-# --- Founder ruling Dec 16, 2026: daily max loss is $300, not $100 --------
-# Live Dec 16: daily_pnl -114 with max_daily_loss -100 locked out qualified
-# Strategy B setups (ENGINE_BLOCKED). -114 must NOT lock out; -300 must.
+# --- Founder ruling Dec 17, 2026: keep $369/trade, daily max loss $600 ----
+# -369 (one full trade) must NOT lock out; -600 must.
 
 def test_daily_loss_minus_114_does_not_lock_out(client, srv):
     _enable(srv)
-    assert srv._operator_state["max_daily_loss"] == -300.00
-    srv._operator_state["daily_pnl"] = -114.0
+    assert srv._operator_state["max_daily_loss"] == -600.00
+    srv._operator_state["daily_pnl"] = -369.0
     r = _alert(client, _buy_alert())
     body = r.json()
     assert "daily loss" not in str(body.get("auto_execution", {})).lower()
@@ -443,9 +442,9 @@ def test_daily_loss_minus_114_does_not_lock_out(client, srv):
         "loss" not in body["auto_execution"].get("reason", "").lower()
 
 
-def test_daily_loss_minus_300_locks_out(client, srv):
+def test_daily_loss_minus_600_locks_out(client, srv):
     _enable(srv)
-    srv._operator_state["daily_pnl"] = -300.0
+    srv._operator_state["daily_pnl"] = -600.0
     r = _alert(client, _buy_alert())
     body = r.json()
     assert body["auto_execution"]["status"] == "blocked"
@@ -454,11 +453,11 @@ def test_daily_loss_minus_300_locks_out(client, srv):
 
 
 def test_hydrate_does_not_resurrect_minus_100(srv):
-    # Persisted pre-ruling state carries -100; hydration must enforce -300.
-    srv._operator_state["max_daily_loss"] = -100.00
+    # Persisted pre-ruling state carries -300; hydration must enforce -600.
+    srv._operator_state["max_daily_loss"] = -300.00
     srv._operator_state["daily_pnl"] = -114.0
     _run(srv._persist_operator_state())
-    srv._operator_state["max_daily_loss"] = -100.00
+    srv._operator_state["max_daily_loss"] = -300.00
     _run(srv._hydrate_operator_state())
-    assert srv._operator_state["max_daily_loss"] == -300.00
+    assert srv._operator_state["max_daily_loss"] == -600.00
     assert srv._operator_state["daily_pnl"] == -114.0

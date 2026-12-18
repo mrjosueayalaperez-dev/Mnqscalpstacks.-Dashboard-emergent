@@ -55,7 +55,7 @@ TARGET_ACCOUNT = "Sim101"
 #: Founder-decided Stage 1 limits (Stage 0 §7, Dec 4, 2026). These
 #: are the values the host agent syncs at session arm time; they are
 #: never editable on the host.
-DAILY_LOSS_LIMIT_DOLLARS = 300.00
+DAILY_LOSS_LIMIT_DOLLARS = 600.00  # founder ruling Dec 17, 2026
 MAX_TRADES_PER_DAY = 6
 ENTRIES_CLOSE_ET = "15:15"        # no new entries after 15:15 ET
 FLATTEN_DEADLINE_ET = "15:30"     # engine-side flatten deadline

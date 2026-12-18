@@ -279,8 +279,8 @@ def evaluate_cycle(snapshot: Dict[str, Any],
             evidence_refs=["paper-bridge status: risk.automated_entries",
                            "paper-bridge status: risk.consistency_block"]))
 
-    # -- A-2 #2: daily P&L vs the Stage 0 $300/day limit ---------------
-    cond = "A-2 #2 — Daily loss vs the Stage 0 $300/day loss limit " \
+    # -- A-2 #2: daily P&L vs the Stage 0 $600/day limit ---------------
+    cond = "A-2 #2 — Daily loss vs the Stage 0 $600/day loss limit " \
            f"({cfg.STAGE0_DAILY_LIMIT_SOURCE})"
     daily_pnl = risk.get("daily_pnl")
     if not isinstance(daily_pnl, (int, float)) \

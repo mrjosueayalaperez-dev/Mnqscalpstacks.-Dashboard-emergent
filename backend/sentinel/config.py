@@ -19,15 +19,12 @@ PER_TRADE_CAP_SOURCE = (
     "Founder decision, Dec 5, 2026 (reaffirmed Dec 8, 2026): maximum "
     "planned risk per trade incl. estimated fees/slippage")
 
-#: Stage 0 daily loss limit, in dollars. NOTE: smaller than one full
-#: $369 per-trade loss. The relationship between this limit and the
-#: $369 cap is an UNRESOLVED founder definition (spec §A-8): the
-#: Sentinel monitors both and files the overlap as a document-conflict
-#: finding. It never resolves it.
-STAGE0_DAILY_LOSS_LIMIT_USD = 300.00
+#: Stage 0 daily loss limit, in dollars. Founder ruling Dec 17, 2026:
+#: keep $369/trade, daily max raised $300 -> $600, resolving spec A-8.
+STAGE0_DAILY_LOSS_LIMIT_USD = 600.00  # founder ruling Dec 17, 2026
 STAGE0_DAILY_LIMIT_SOURCE = (
-    "Live-execution Stage 0 design, Dec 4, 2026: $300/day loss limit "
-    "— UNRESOLVED conflict with the $369 per-trade cap (spec A-8)")
+    "Founder ruling Dec 17, 2026: $600/day paper loss limit, "
+    "$369 per-trade cap kept (spec A-8 resolved)")
 
 #: The risk cap actually deployed in the live paper bridge today.
 #: This is an OBSERVED value, not an approved one: it is what

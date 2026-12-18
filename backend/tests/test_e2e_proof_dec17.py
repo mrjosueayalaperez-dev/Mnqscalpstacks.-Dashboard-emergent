@@ -3,7 +3,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from e2e_proof import build_e2e_proof
 
 STATUS = {"pipeline": {"records_journaled": 10},
-          "risk": {"risk_approval_status": "APPROVED", "max_daily_loss": -300, "daily_pnl": 46},
+          "risk": {"risk_approval_status": "APPROVED", "max_daily_loss": -600, "daily_pnl": 46},
           "connectivity": {"provider": "NOT_CONNECTED",
                            "feed": {"live_feed": False, "price_basis": "SUPPLIED_TAPE", "price_age_seconds": 7}},
           "paper": {"position": {"side": "LONG", "qty": 1}}}

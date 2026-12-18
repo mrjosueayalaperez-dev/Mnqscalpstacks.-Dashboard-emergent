@@ -35,7 +35,7 @@ def build_e2e_proof(status=None, journal=None, env=None):
         _item("risk_checks", "Risk approval + $369/$300 caps",
               "Aprobación de riesgo + límites $369/$300",
               "PROVEN" if risk.get("risk_approval_status") == "APPROVED"
-              and risk.get("max_daily_loss") == -300 else "OPEN",
+              and risk.get("max_daily_loss") == -600 else "OPEN",
               {"risk_approval_status": risk.get("risk_approval_status"),
                "max_daily_loss": risk.get("max_daily_loss"),
                "daily_pnl": risk.get("daily_pnl")}),

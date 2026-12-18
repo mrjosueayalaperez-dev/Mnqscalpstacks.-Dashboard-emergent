@@ -1749,7 +1749,7 @@ async def _copilot_context() -> str:
         f"MNQ last price: {tick.get('price')} (change {tick.get('change')}, {tick.get('change_percent')}%)",
         f"Session high/low: {tick.get('day_high')} / {tick.get('day_low')}",
         f"Open position: {pos.get('side') or 'FLAT'} qty={pos.get('qty', 0)} avg_entry={pos.get('avg_entry', 0)}",
-        f"Daily P&L: ${st.get('daily_pnl', 0)} | trades today: {st.get('daily_trades', 0)}/{st.get('max_daily_trades', 20)} | loss limit: ${st.get('max_daily_loss', -300)}",
+        f"Daily P&L: ${st.get('daily_pnl', 0)} | trades today: {st.get('daily_trades', 0)}/{st.get('max_daily_trades', 20)} | loss limit: ${st.get('max_daily_loss', -600)}",
         f"Kill switch: {st.get('kill_switch', False)}",
     ]
     if active:
@@ -2760,7 +2760,7 @@ _operator_state = {
     "balance": 100000.00,
     "daily_pnl": 0.0,
     "daily_trades": 0,
-    "max_daily_loss": -300.00,  # founder ruling Dec 16, 2026: $300 daily max
+    "max_daily_loss": -600.00,  # founder ruling Dec 17, 2026: $600 daily max (keep $369/trade)
     "max_daily_trades": 20,
     "session_started_at": datetime.now(timezone.utc).isoformat(),
     # Stage 2 (F2): automation defaults OFF — the founder explicitly enables
@@ -2796,7 +2796,7 @@ MAX_BRACKET_TICKS = 6000
 # Founder ruling Dec 16, 2026: paper daily max loss is $300 (was -100,
 # which locked out qualified setups at daily_pnl -114). Fixed constant:
 # persisted state cannot resurrect the old limit.
-MAX_DAILY_LOSS = -300.00
+MAX_DAILY_LOSS = -600.00  # founder ruling Dec 17, 2026
 
 
 # ---- Stage 2: operator-state persistence (readiness finding F1) ----
