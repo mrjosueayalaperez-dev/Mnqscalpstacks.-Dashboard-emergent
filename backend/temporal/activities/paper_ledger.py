@@ -1,8 +1,8 @@
 """Atomic risk-reservation ledger + idempotent paper store (v2 spec §3-§7).
 
-PAPER ONLY, broker NOT_CONNECTED. SQLite with BEGIN IMMEDIATE = serialized
-single-writer transaction; in production the same contract maps to a Mongo
-transaction / row lock. Unique keys make at-least-once activities
+PAPER ONLY, broker NOT_CONNECTED. SQLite is a LOCAL TEST ADAPTER ONLY (serialized BEGIN IMMEDIATE).
+Production contract = MongoPaperLedger in paper_mongo_ledger.py
+(conditional find_one_and_update on session doc version, v2.1 P0-3). Unique keys make at-least-once activities
 effectively-once. No execution authority beyond simulated paper booking.
 """
 from __future__ import annotations

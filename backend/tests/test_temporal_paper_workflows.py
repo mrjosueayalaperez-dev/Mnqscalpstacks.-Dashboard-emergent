@@ -63,7 +63,12 @@ def test_workflows_time_skipping():
     from temporal.workflows.paper import PaperExecutionWorkflow, AgentCycleWorkflow, PaperSessionWorkflow
     from temporal.activities import paper_activities as pa
     async def main():
-        async with await WorkflowEnvironment.start_time_skipping() as env:
+        _bin = next((b for b in [os.environ.get("TEMPORAL_TEST_SERVER"),
+            "/tmp/temporal-test-server-sdk-python-1.35.0",
+            os.path.expanduser("~/.cache/temporal-test-server/temporal-test-server-sdk-python-1.34.0")]
+            if b and os.path.exists(b)), None)
+        async with await WorkflowEnvironment.start_time_skipping(
+                test_server_existing_path=_bin) as env:
             async with Worker(env.client, task_queue="paper-drill",
                               workflows=[PaperExecutionWorkflow, AgentCycleWorkflow, PaperSessionWorkflow],
                               activities=[pa.reserve_risk, pa.execute_paper, pa.book_exit,
