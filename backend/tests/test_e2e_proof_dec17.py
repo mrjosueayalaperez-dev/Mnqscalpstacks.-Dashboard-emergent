@@ -25,3 +25,18 @@ def test_temporal_flag_not_operational_claim():
 def test_empty_is_open_not_fabricated():
     d = build_e2e_proof({}, [], env={})
     assert d["proven"] == 0 and d["broker_disabled"] is False
+
+def test_label_600_and_temporal_heartbeat_proof():
+    fresh = {"worker_host": "srv-x", "ts": "2026-12-18T09:00:00+00:00",
+             "age_seconds": 60, "fresh": True}
+    d = build_e2e_proof(STATUS, JOURNAL, env={"TEMPORAL_ENABLED": "true"},
+                        temporal_proof=fresh)
+    by = {c["key"]: c for c in d["checklist"]}
+    assert "$600" in by["risk_checks"]["label"]["en"]
+    assert "$300" not in by["risk_checks"]["label"]["en"]
+    assert by["temporal"]["status"] == "PROVEN"
+    stale = dict(fresh, fresh=False, age_seconds=999999)
+    d2 = build_e2e_proof(STATUS, JOURNAL, env={"TEMPORAL_ENABLED": "true"},
+                         temporal_proof=stale)
+    assert {c["key"]: c["status"] for c in d2["checklist"]}["temporal"] \
+        == "CONFIGURED_NOT_PROVEN"
