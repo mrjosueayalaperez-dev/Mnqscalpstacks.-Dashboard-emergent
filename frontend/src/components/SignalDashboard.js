@@ -22,6 +22,9 @@ import {
   ChevronUp,
 } from "lucide-react";
 
+import { useAuth } from "@/context/AuthContext";
+import { canSeeOperatorControls } from "@/components/dashboard/studentTrainingLogic";
+
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
@@ -44,7 +47,7 @@ const etTime = (iso) => {
   catch { return "—"; }
 };
 
-const ReceiverPanel = ({ rs, onTest, testing }) => {
+const ReceiverPanel = ({ rs, onTest, testing, operator = false }) => {
   const [copied, setCopied] = useState("");
   if (!rs) return null;
   const copy = (label, text) => {
@@ -65,6 +68,7 @@ const ReceiverPanel = ({ rs, onTest, testing }) => {
           {rs.receiver_live ? "RECEIVER CONNECTED" : "NO ALERTS RECEIVED"}
         </span>
         <div className="flex items-center gap-2">
+          {operator && (
           <button
             onClick={async () => {
               try {
@@ -83,6 +87,7 @@ const ReceiverPanel = ({ rs, onTest, testing }) => {
           >
             {eng.aggressive ? "MODE: AGGRESSIVE" : "MODE: STRICT"}
           </button>
+          )}
           <span className={`text-[0.6rem] font-mono ${eng.session_open ? "text-[#34C759]" : "text-[#FFCC00]"}`} data-testid="session-status">
             {eng.session_open ? `SESSION OPEN · ${eng.now_et}` : `SESSION CLOSED — signals paused · ${eng.now_et}`}
           </span>
@@ -93,6 +98,7 @@ const ReceiverPanel = ({ rs, onTest, testing }) => {
         <p className="text-[0.65rem] text-zinc-400">No TradingView alerts have hit this server yet. Copy the webhook URL + alert message below into a TradingView alert to go live.</p>
       )}
 
+      {operator && (
       <div className="flex flex-wrap gap-2">
         <button onClick={() => copy("Webhook URL", publicWebhookUrl)} className="flex items-center gap-1 px-2 py-1 text-[0.6rem] font-bold bg-[#007AFF]/15 text-[#007AFF] rounded-sm hover:bg-[#007AFF]/25" data-testid="copy-webhook-url-btn">
           {copied === "Webhook URL" ? <CheckCircle className="w-3 h-3" /> : <Copy className="w-3 h-3" />} Webhook URL
@@ -110,6 +116,7 @@ const ReceiverPanel = ({ rs, onTest, testing }) => {
           SEND TEST HOLD
         </button>
       </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-3 gap-y-0.5 text-[0.55rem] font-mono text-zinc-500">
         <span>Last inbound: <span className="text-zinc-300">{rs.last_inbound ? etTime(rs.last_inbound.ts) : "never"}</span></span>
@@ -128,7 +135,7 @@ const ReceiverPanel = ({ rs, onTest, testing }) => {
 };
 
 // ===================== Signal Feed =====================
-const SignalFeed = ({ signals, onUpdateSignal }) => {
+const SignalFeed = ({ signals, onUpdateSignal, operator = false }) => {
   if (!signals.length)
     return (
       <div className="text-center text-zinc-500 py-10">
@@ -246,8 +253,8 @@ const SignalFeed = ({ signals, onUpdateSignal }) => {
               </div>
             )}
 
-            {/* Quick resolve buttons for active signals */}
-            {sig.status === "active" && (
+            {/* Quick resolve buttons for active signals — operator only (PR B) */}
+            {operator && sig.status === "active" && (
               <div className="flex gap-2 mt-2">
                 <button
                   onClick={() => onUpdateSignal(sig.id, "hit_tp1", isLong ? 10 : 10)}
@@ -280,7 +287,7 @@ const SignalFeed = ({ signals, onUpdateSignal }) => {
 };
 
 // ===================== System Health =====================
-const SystemHealth = ({ health, killSwitch, onToggleKill }) => {
+const SystemHealth = ({ health, killSwitch, onToggleKill, operator = false }) => {
   const statusColors = {
     healthy: "text-[#34C759]",
     warning: "text-[#FFCC00]",
@@ -300,6 +307,7 @@ const SystemHealth = ({ health, killSwitch, onToggleKill }) => {
             {health.status}
           </span>
         </div>
+        {operator ? (
         <button
           onClick={() => onToggleKill(!killSwitch)}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-bold uppercase transition-all ${
@@ -312,6 +320,11 @@ const SystemHealth = ({ health, killSwitch, onToggleKill }) => {
           {killSwitch ? <ShieldOff className="w-3.5 h-3.5" /> : <Shield className="w-3.5 h-3.5" />}
           {killSwitch ? "KILL ACTIVE" : "Kill Switch"}
         </button>
+        ) : (
+          <span className="text-[0.6rem] font-bold uppercase text-zinc-500" data-testid="kill-switch-status">
+            {killSwitch ? "KILL ACTIVE (operator)" : "Kill switch: operator only"}
+          </span>
+        )}
       </div>
 
       {/* Metrics grid */}
@@ -407,6 +420,8 @@ const PineScriptPanel = ({ pineData }) => {
 
 // ===================== Main Signal Dashboard =====================
 const SignalDashboard = () => {
+  const { user } = useAuth();
+  const operator = canSeeOperatorControls(user);
   const [signals, setSignals] = useState([]);
   const [stats, setStats] = useState({});
   const [health, setHealth] = useState({});
@@ -443,6 +458,7 @@ const SignalDashboard = () => {
   }, [fetchAll]);
 
   const handleTestPunch = async (side) => {
+    if (!operator) return; // PR B: students never reach operator controls
     setLoading(true);
     try {
       const res = await axios.post(`${API}/signals/test-punch`, { side }, writeHeaders());
@@ -465,6 +481,7 @@ const SignalDashboard = () => {
   const handleTestSignal = () => handleTestPunch("long");
 
   const handleToggleKill = async (enabled) => {
+    if (!operator) return; // PR B: kill-switch is operator-only
     try {
       await axios.post(`${API}/signals/kill-switch`, {
         enabled,
@@ -481,6 +498,7 @@ const SignalDashboard = () => {
   };
 
   const handleUpdateSignal = async (signalId, status, pnlPoints) => {
+    if (!operator) return; // PR B: signal resolution is operator-only
     try {
       await axios.patch(`${API}/signals/${signalId}?status=${status}&pnl_points=${pnlPoints}`, null, writeHeaders());
       toast.success(`PAPER · Signal marked as ${status}`);
@@ -503,6 +521,7 @@ const SignalDashboard = () => {
             SIGNAL ENGINE
           </h3>
           <div className="flex items-center gap-2">
+            {operator && (
             <button
               onClick={handleTestSignal}
               disabled={loading || killSwitch}
@@ -512,6 +531,7 @@ const SignalDashboard = () => {
               {loading ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />}
               PAPER Test Signal
             </button>
+            )}
             <button
               onClick={fetchAll}
               className="p-1 hover:bg-white/10 rounded transition-colors"
@@ -522,7 +542,7 @@ const SignalDashboard = () => {
           </div>
         </div>
         <div className="widget-content">
-          <ReceiverPanel rs={receiverStatus} onTest={handleTestPunch} testing={loading} />
+          <ReceiverPanel rs={receiverStatus} onTest={handleTestPunch} testing={loading} operator={operator} />
 
           {/* Stats row */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
@@ -556,7 +576,7 @@ const SignalDashboard = () => {
             </div>
           </div>
 
-          <SignalFeed signals={signals} onUpdateSignal={handleUpdateSignal} />
+          <SignalFeed signals={signals} onUpdateSignal={handleUpdateSignal} operator={operator} />
         </div>
       </div>
 
@@ -570,7 +590,7 @@ const SignalDashboard = () => {
             </h3>
           </div>
           <div className="widget-content">
-            <SystemHealth health={health} killSwitch={killSwitch} onToggleKill={handleToggleKill} />
+            <SystemHealth health={health} killSwitch={killSwitch} onToggleKill={handleToggleKill} operator={operator} />
           </div>
         </div>
 
