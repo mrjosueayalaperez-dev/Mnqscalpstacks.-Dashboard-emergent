@@ -27,7 +27,7 @@ const LINE_DEFS = [
  * prints), honest DELAYED/STALE feed label, no RSI / no EMA9.
  * Active signal entry/stop/TP levels drawn as price lines.
  */
-export const SignalChart = ({ interval = "1m" }) => {
+export const SignalChart = ({ interval = "1m", indicators }) => {
   const holderRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef({});
@@ -66,7 +66,7 @@ export const SignalChart = ({ interval = "1m" }) => {
       lastValueVisible: true,
     });
     const mkLine = (color) =>
-      chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      chart.addSeries(LineSeries, { color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     seriesRef.current = { candles, ema21: mkLine(CHART_MATCH_COLORS.ema21), vwap: mkLine(CHART_MATCH_COLORS.vwap) };
     markersRef.current = createSeriesMarkers(candles, []);
     chartRef.current = chart;
@@ -88,7 +88,9 @@ export const SignalChart = ({ interval = "1m" }) => {
         seriesRef.current.ema21.setData(shift(data.ema21 || []));
         seriesRef.current.vwap.setData(shift(data.vwap || []));
         // ESTIMATED volume bubbles from bar volume only (chartMatch.js).
-        markersRef.current?.setMarkers(estimatedBubbles(shifted));
+        markersRef.current?.setMarkers(
+          indicators?.bubbles === false ? [] : estimatedBubbles(shifted)
+        );
         setFeed(chartFeedLabel(data));
         if (first) {
           chartRef.current?.timeScale().fitContent();
@@ -101,7 +103,16 @@ export const SignalChart = ({ interval = "1m" }) => {
     load();
     const t = setInterval(load, 20000);
     return () => { stop = true; clearInterval(t); };
-  }, [interval]);
+  }, [interval, indicators?.bubbles]);
+
+  // Indicator toggles (founder panel): VWAP / EMA21 / orange price line
+  useEffect(() => {
+    const s = seriesRef.current;
+    if (!s.candles) return;
+    s.vwap?.applyOptions({ visible: indicators?.vwap !== false });
+    s.ema21?.applyOptions({ visible: indicators?.ema21 !== false });
+    s.candles.applyOptions({ priceLineVisible: indicators?.price !== false });
+  }, [indicators?.vwap, indicators?.ema21, indicators?.price]);
 
   // Active signal levels (falls back to the latest punch)
   useEffect(() => {
@@ -152,7 +163,9 @@ export const SignalChart = ({ interval = "1m" }) => {
       <div className="absolute top-1.5 right-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10" data-testid="chart-match-legend">
         <span className="flex items-center gap-1.5 text-[0.55rem] font-black tracking-widest">
           {LEGEND.en.map((l) => (
-            <span key={l.key} style={{ color: l.color }}>— {l.label}</span>
+            <span key={l.key} style={{ color: l.color, opacity: indicators?.[l.key] === false ? 0.3 : 1 }}>
+              — {l.label}{indicators?.[l.key] === false ? " OFF" : ""}
+            </span>
           ))}
         </span>
         <span className="block text-[0.5rem] font-mono text-zinc-400" data-testid="chart-feed-label">

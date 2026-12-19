@@ -15,7 +15,7 @@ export const TV_SYMBOL = process.env.REACT_APP_TV_SYMBOL || "CAPITALCOM:US100";
 export const IS_PROXY = TV_SYMBOL !== "CME_MINI:MNQ1!";
 export const PROXY_LABEL = IS_PROXY ? "Proxy: US100 CFD (not MNQ futures)" : "CME_MINI:MNQ1!";
 
-export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDateRanges = false } = {}) {
+export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDateRanges = false, indicators } = {}) {
   const params = new URLSearchParams({
     symbol: TV_SYMBOL,
     interval,
@@ -31,14 +31,21 @@ export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDa
   });
   // Frame 5m to the session; leave 1m at default zoom (recent candles, like the TV app)
   if (interval === "5") params.set("range", "1D");
-  // JSON studies array supports per-instance inputs (repeated params can't set two EMA lengths)
-  params.set("studies", JSON.stringify([
-    { id: "MAExp@tv-basicstudies", inputs: { length: 21 } },
-    { id: "VWAP@tv-basicstudies" },
-    { id: "Volume@tv-basicstudies" },
-  ]));
+  // Founder TradingView MNQ.SCALP.STACKS indicators, toggleable from the
+  // dashboard indicator panel: white EMA21, RED VWAP, volume. No RSI.
+  // (EST bubbles + orange price line live on the native SIGNAL chart —
+  // the anonymous TV embed cannot draw tick bubbles.)
+  const ind = indicators || {};
+  const studies = [];
+  if (ind.ema21 !== false) studies.push({ id: "MAExp@tv-basicstudies", inputs: { length: 21 } });
+  if (ind.vwap !== false) studies.push({ id: "VWAP@tv-basicstudies" });
+  if (ind.volume !== false) studies.push({ id: "Volume@tv-basicstudies" });
+  params.set("studies", JSON.stringify(studies));
   params.set("studies_overrides", JSON.stringify({
     "moving average exponential.plot.color": "#FFFFFF",
+    "moving average exponential.plot.linewidth": 2,
+    "vwap.vwap.color": "#FF3B30",
+    "vwap.vwap.linewidth": 2,
   }));
   return `https://www.tradingview-widget.com/widgetembed/?${params.toString()}`;
 }

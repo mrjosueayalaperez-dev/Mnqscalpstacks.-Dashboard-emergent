@@ -4,6 +4,7 @@ import { Activity, Wifi, WifiOff, TrendingUp, TrendingDown, Minus } from "lucide
 import useMnqLive from "@/components/operator/useMnqLive";
 import { buildTvEmbedUrl, PROXY_LABEL, IS_PROXY } from "@/lib/tvEmbedUrl";
 import SignalChart from "@/components/dashboard/SignalChart";
+import { INDICATOR_DEFS, normalizeIndicators } from "@/components/dashboard/chartMatch";
 
 const INTERVALS = [
   { label: "SIGNAL", tv: "signal" },
@@ -27,11 +28,11 @@ const fmt = (v) =>
  * tape above the chart shows the TRUE MNQ price from our own WebSocket feed;
  * the chart plots CAPITALCOM:US100, a 1:1 MNQ structure proxy.
  */
-const TvEmbed = ({ interval }) => (
+const TvEmbed = ({ interval, indicators }) => (
   <iframe
-    key={interval}
+    key={`${interval}-${JSON.stringify(indicators || {})}`}
     title="MNQ terminal chart"
-    src={buildTvEmbedUrl({ interval, hideSideToolbar: true, withDateRanges: false })}
+    src={buildTvEmbedUrl({ interval, hideSideToolbar: true, withDateRanges: false, indicators })}
     className="absolute inset-0 w-full h-full border-0"
     allowFullScreen
   />
@@ -127,6 +128,53 @@ const SignalBar = ({ tick }) => {
 };
 
 /**
+ * Indicator panel — founder TradingView MNQ.SCALP.STACKS list with
+ * toggles (Dec 19, 2026): red VWAP, white EMA21, orange price, EST
+ * bubbles (native SIGNAL chart), volume, RSI locked OFF (not in the
+ * founder layout). Toggles drive both the TradingView embed studies
+ * and the native SignalChart series; persisted per browser.
+ */
+const IndicatorPanel = ({ indicators, onToggle }) => (
+  <div
+    className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-white/10 bg-black/40"
+    data-testid="indicator-panel"
+  >
+    <span className="text-[0.55rem] uppercase tracking-[0.2em] text-zinc-500 mr-1">
+      Indicators · MNQ.SCALP.STACKS
+    </span>
+    {INDICATOR_DEFS.map((d) => {
+      const on = indicators[d.key] !== false && !d.lockedOff;
+      return (
+        <button
+          key={d.key}
+          type="button"
+          disabled={d.lockedOff}
+          onClick={() => onToggle(d.key)}
+          data-testid={`indicator-toggle-${d.key}`}
+          aria-pressed={on}
+          title={d.lockedOff ? "RSI is not in the founder TradingView layout" : d.note.en}
+          className={`flex items-center gap-1.5 px-2 py-1 rounded-sm border text-[0.6rem] font-mono font-bold tracking-wider transition-colors ${
+            on
+              ? "bg-white/10 border-white/25 text-white"
+              : "bg-white/[0.02] border-white/10 text-zinc-500"
+          } ${d.lockedOff ? "cursor-not-allowed opacity-60" : "hover:bg-white/15"}`}
+        >
+          <span
+            className="inline-block w-3 h-[3px] rounded-full"
+            style={{ background: d.color, opacity: on ? 1 : 0.35 }}
+          />
+          {d.label.en}
+          <span className={on ? "text-[#34C759]" : "text-zinc-600"}>{on ? "ON" : "OFF"}</span>
+        </button>
+      );
+    })}
+    <span className="text-[0.55rem] font-mono text-zinc-500" data-testid="indicator-panel-note">
+      EST bubbles + orange price: SIGNAL view · bubbles ESTIMATED, not BigTrades
+    </span>
+  </div>
+);
+
+/**
  * LiveTerminalChart — full-width dashboard terminal: official TradingView
  * Advanced Chart (CAPITALCOM:US100 — MNQ 1:1 proxy) framed by a live WebSocket tape
  * (price / session levels / indicators) and a real-time confluence signal bar.
@@ -134,6 +182,19 @@ const SignalBar = ({ tick }) => {
 export default function LiveTerminalChart() {
   const { tick, connected } = useMnqLive();
   const [interval, setInterval_] = useState(() => localStorage.getItem("terminal_tf") || "stack");
+  const [indicators, setIndicators] = useState(() => {
+    try {
+      return normalizeIndicators(JSON.parse(localStorage.getItem("mnq_indicators_v1") || "null"));
+    } catch {
+      return normalizeIndicators(null);
+    }
+  });
+  const toggleIndicator = (key) =>
+    setIndicators((prev) => {
+      const next = normalizeIndicators({ ...prev, [key]: !prev[key] });
+      localStorage.setItem("mnq_indicators_v1", JSON.stringify(next));
+      return next;
+    });
   const pickInterval = (tv) => {
     setInterval_(tv);
     localStorage.setItem("terminal_tf", tv);
@@ -207,12 +268,14 @@ export default function LiveTerminalChart() {
         </div>
       </div>
 
-      {/* Chart — SIGNAL (native candles + signal level lines), stacked 15m/5m/1m TV, or single TV timeframe */}
+      <IndicatorPanel indicators={indicators} onToggle={toggleIndicator} />
+
+      {/* Chart — SIGNAL (native candles + signal level lines), stacked 1m/5m/15m TV, or single TV timeframe */}
       {interval === "signal" ? (
         <div data-testid="terminal-signal-stack">
-          {[{ tf: "15m", label: "15m · RANGE" }, { tf: "5m", label: "5m · BIAS" }, { tf: "1m", label: "1m · ENTRY" }].map((p) => (
+          {[{ tf: "1m", label: "1m · ENTRY" }, { tf: "5m", label: "5m · BIAS" }, { tf: "15m", label: "15m · RANGE" }].map((p) => (
             <div key={p.tf} className="relative w-full h-[300px] md:h-[360px] bg-[#0A0A0A] border-b border-white/10 last:border-b-0">
-              <SignalChart interval={p.tf} />
+              <SignalChart interval={p.tf} indicators={indicators} />
               <div className="absolute bottom-8 left-2 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10">
                 <span className="text-[0.55rem] font-black tracking-widest text-[#007AFF]">MNQ · {p.label}</span>
               </div>
@@ -221,9 +284,9 @@ export default function LiveTerminalChart() {
         </div>
       ) : interval === "stack" ? (
         <div data-testid="terminal-chart-stack">
-          {[{ tv: "15", label: "15m · RANGE" }, { tv: "5", label: "5m · BIAS" }, { tv: "1", label: "1m · ENTRY" }].map((p) => (
+          {[{ tv: "1", label: "1m · ENTRY" }, { tv: "5", label: "5m · BIAS" }, { tv: "15", label: "15m · RANGE" }].map((p) => (
             <div key={p.tv} className="relative w-full h-[300px] md:h-[360px] bg-[#0A0A0A] border-b border-white/10 last:border-b-0">
-              <TvEmbed interval={p.tv} />
+              <TvEmbed interval={p.tv} indicators={indicators} />
               <div className="absolute bottom-8 left-14 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10">
                 <span className="text-[0.55rem] font-black tracking-widest text-[#007AFF]">MNQ · {p.label}</span>
               </div>
@@ -232,7 +295,7 @@ export default function LiveTerminalChart() {
         </div>
       ) : (
         <div className="relative w-full h-[420px] md:h-[560px] bg-[#0A0A0A]">
-          <TvEmbed interval={interval} />
+          <TvEmbed interval={interval} indicators={indicators} />
           <div className="absolute bottom-2 right-14 z-10 pointer-events-none select-none opacity-30">
             <span className="text-[0.55rem] font-black tracking-widest text-white/40">MNQ • SCALP STACKS</span>
           </div>

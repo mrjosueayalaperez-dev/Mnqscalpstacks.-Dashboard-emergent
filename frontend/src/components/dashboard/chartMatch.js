@@ -19,6 +19,31 @@ const CHART_MATCH_COLORS = {
   bubbleSell: "rgba(255,59,48,0.85)",
 };
 
+// Founder TradingView MNQ.SCALP.STACKS indicator list (Dec 19, 2026):
+// the dashboard panel toggles exactly these. RSI is listed OFF — it is
+// not in the founder layout and is never added by default.
+const INDICATOR_DEFS = [
+  { key: "vwap", label: { en: "VWAP", es: "VWAP" }, color: CHART_MATCH_COLORS.vwap, note: { en: "red · location", es: "rojo · ubicación" } },
+  { key: "ema21", label: { en: "EMA21", es: "EMA21" }, color: CHART_MATCH_COLORS.ema21, note: { en: "white · spine", es: "blanca · columna" } },
+  { key: "price", label: { en: "PRICE", es: "PRECIO" }, color: CHART_MATCH_COLORS.price, note: { en: "orange · last price", es: "naranja · último precio" } },
+  { key: "bubbles", label: { en: "EST BUBBLES", es: "BURBUJAS EST" }, color: CHART_MATCH_COLORS.bubbleBuy, note: { en: "estimated · SIGNAL view", es: "estimadas · vista SIGNAL" } },
+  { key: "volume", label: { en: "VOLUME", es: "VOLUMEN" }, color: "#8E8E93", note: { en: "bar volume", es: "volumen de vela" } },
+  { key: "rsi", label: { en: "RSI", es: "RSI" }, color: "#636366", note: { en: "off · not in layout", es: "off · fuera del layout" }, lockedOff: true },
+];
+
+const DEFAULT_INDICATORS = { vwap: true, ema21: true, price: true, bubbles: true, volume: true, rsi: false };
+
+function normalizeIndicators(saved) {
+  const out = { ...DEFAULT_INDICATORS };
+  if (saved && typeof saved === "object") {
+    for (const d of INDICATOR_DEFS) {
+      if (d.lockedOff) { out[d.key] = false; continue; }
+      if (typeof saved[d.key] === "boolean") out[d.key] = saved[d.key];
+    }
+  }
+  return out;
+}
+
 const BUBBLE_LABEL = {
   en: "ESTIMATED volume bubbles — bar volume only, not BigTrades tick prints",
   es: "Burbujas de volumen ESTIMADAS — solo volumen de vela, no impresiones BigTrades",
@@ -71,7 +96,7 @@ function estimatedBubbles(candles, options) {
       position: buyBias ? "belowBar" : "aboveBar",
       color: buyBias ? CHART_MATCH_COLORS.bubbleBuy : CHART_MATCH_COLORS.bubbleSell,
       shape: "circle",
-      size: ratio >= 4 ? 2.2 : ratio >= 3 ? 1.6 : 1.1,
+      size: ratio >= 4 ? 3.2 : ratio >= 3 ? 2.4 : 1.7,
       text: "EST",
       estimated: true,
       volumeRatio: Math.round(ratio * 10) / 10,
@@ -93,6 +118,9 @@ function chartFeedLabel(payload) {
 
 module.exports = {
   CHART_MATCH_COLORS,
+  INDICATOR_DEFS,
+  DEFAULT_INDICATORS,
+  normalizeIndicators,
   BUBBLE_LABEL,
   LEGEND,
   median,
