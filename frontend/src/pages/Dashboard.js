@@ -62,7 +62,7 @@ export default function Dashboard() {
     setLoading((l) => ({ ...l, mnq: true }));
     try {
       const res = await axios.get(`${API}/futures/mnq`);
-      setMnqData(res.data);
+      setMnqData(res.data && typeof res.data === "object" ? res.data : null);
     } catch (e) {
       console.error("Error fetching MNQ:", e);
     }
@@ -72,7 +72,7 @@ export default function Dashboard() {
   const fetchChecklist = useCallback(async () => {
     try {
       const res = await axios.get(`${API}/checklist`, { withCredentials: true });
-      setChecklist(res.data);
+      setChecklist(Array.isArray(res.data) ? res.data : []);
     } catch (e) {
       console.error("Error fetching checklist:", e);
     }
@@ -81,7 +81,7 @@ export default function Dashboard() {
   const fetchAlerts = useCallback(async () => {
     try {
       const res = await axios.get(`${API}/alerts`);
-      setAlerts(res.data);
+      setAlerts(Array.isArray(res.data) ? res.data : []);
     } catch (e) {
       console.error("Error fetching alerts:", e);
     }
