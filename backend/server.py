@@ -2785,6 +2785,67 @@ _operator_state = {
 # Order cooldown (server-side, ms)
 _ORDER_COOLDOWN_MS = 1500
 
+# Phantom-P&L fix (Dec 19, 2026): the PaperBridge registers itself
+# here at construction (paper_bridge.PaperBridge.__init__) so the
+# operator paths below can mirror closes into the bridge journal.
+# The Dec 18 manual close flattened only in memory; the bridge
+# execution stayed OPEN and restart recovery booked a duplicate
+# +$1,018 exit on Dec 19. None when no bridge exists in-process.
+_active_paper_bridge = None
+
+
+def _get_active_bridge():
+    bridge = globals().get("_active_paper_bridge")
+    if bridge is not None:
+        return bridge
+    api = globals().get("_paper_bridge_api")
+    return getattr(api, "_bridge", None) if api is not None else None
+
+
+def _notify_bridge_close(exit_reason, fill_price, exit_pnl,
+                         position_before, operator_action) -> bool:
+    """Mirror an operator-path close into the bridge journal
+    (EXIT + execution CLOSED). Fail-closed: a failed notification
+    pauses automation and counts a journal failure — a close the
+    bridge never heard about is exactly the phantom-exit setup."""
+    bridge = _get_active_bridge()
+    if bridge is None:
+        return False
+    try:
+        bridge.notify_operator_close(
+            exit_reason=exit_reason, fill_price=fill_price,
+            exit_pnl=exit_pnl, position_before=position_before,
+            operator_action=operator_action)
+        return True
+    except Exception as e:
+        _operator_state["journal_failures"] = \
+            _operator_state.get("journal_failures", 0) + 1
+        _operator_state["automation_paused"] = True
+        logger.error(
+            f"bridge close notification FAILED ({exit_reason}) — "
+            f"automation paused until reconciled: {e}")
+        return False
+
+
+def _notify_bridge_session_reset() -> bool:
+    """Journal SESSION_RESET daily_pnl=0 in the bridge so the
+    zeroed day survives a restart (Dec 19, 2026). Fail-closed
+    like _notify_bridge_close."""
+    bridge = _get_active_bridge()
+    if bridge is None:
+        return False
+    try:
+        bridge.notify_session_reset()
+        return True
+    except Exception as e:
+        _operator_state["journal_failures"] = \
+            _operator_state.get("journal_failures", 0) + 1
+        _operator_state["automation_paused"] = True
+        logger.error(
+            "bridge SESSION_RESET notification FAILED — automation "
+            f"paused until reconciled: {e}")
+        return False
+
 # Stage 2 safety ceilings (Zelator PR #24 review, finding 2): hard caps on
 # every order path — a malformed alert must never size an outsized position.
 # Bracket ceiling raised 400 -> 6,000 ticks by founder ruling, Dec 11, 2026
@@ -3217,6 +3278,8 @@ async def _execute_order(order: OperatorOrder, origin: str = "MANUAL",
     _operator_state["daily_trades"] += 1
 
     fill_price = await _resolve_fill_price(order)
+    _pos_before = dict(_operator_state["position"])
+    _pnl_before = _operator_state["daily_pnl"]
     _apply_fill(order, fill_price)
 
     entry = _build_journal_entry(order, fill_price, origin=origin, source_alert=source_alert)
@@ -3227,6 +3290,23 @@ async def _execute_order(order: OperatorOrder, origin: str = "MANUAL",
         _operator_state["automation_paused"] = True
         logger.error("AUTO execution journal FAILED — automation halted until reconciled")
     await _persist_operator_state()
+    # Phantom-P&L fix (Dec 19, 2026): a CLOSE_* (or an opposing
+    # BUY/SELL that fully closes) must reach the bridge journal —
+    # EXIT MANUAL_CLOSE/AUTO_CLOSE + execution CLOSED — or restart
+    # recovery resurrects the position and books a duplicate exit.
+    _closed_bridge_position = bool(
+        _pos_before.get("side") and _pos_before.get("qty")
+        and (order.action in ("CLOSE_LONG", "CLOSE_SHORT")
+             or (order.action in ("BUY", "SELL")
+                 and _pos_before["side"] != (
+                     "LONG" if order.action == "BUY" else "SHORT")
+                 and order.qty >= _pos_before["qty"])))
+    if _closed_bridge_position:
+        _notify_bridge_close(
+            "MANUAL_CLOSE" if origin == "MANUAL" else "AUTO_CLOSE",
+            fill_price,
+            round(_operator_state["daily_pnl"] - _pnl_before, 2),
+            _pos_before, order.action)
     await _check_bracket_exits(fill_price)
 
     return {
@@ -3250,12 +3330,18 @@ async def operator_control(action: str) -> Dict[str, Any]:
     """Master controls: flatten | pause | resume | kill | reset_session"""
     action = action.lower()
     if action == "flatten":
+        _pos_before = dict(_operator_state["position"])
         _operator_state["position"] = _flat_position()
         await _journal_operator({
             "id": str(uuid.uuid4()), "ts": datetime.now(timezone.utc).isoformat(),
             "action": "FLATTEN_ALL", "phase": "SIM_LOG_ONLY",
+            "resulting_position": _operator_state["position"],
+            "daily_pnl": _operator_state["daily_pnl"],
         })
         await _persist_operator_state()
+        if _pos_before.get("side") and _pos_before.get("qty"):
+            _notify_bridge_close("FLATTEN_ALL", None, 0.0,
+                                 _pos_before, "FLATTEN_ALL")
         return {"ok": True, "action": "FLATTEN", "position": _operator_state["position"]}
     if action == "pause":
         _operator_state["automation_paused"] = True
@@ -3266,20 +3352,44 @@ async def operator_control(action: str) -> Dict[str, Any]:
         await _persist_operator_state()
         return {"ok": True, "automation_paused": False}
     if action == "kill":
+        _pos_before = dict(_operator_state["position"])
         _operator_state["kill_switch"] = True
         _operator_state["position"] = _flat_position()
+        await _journal_operator({
+            "id": str(uuid.uuid4()), "ts": datetime.now(timezone.utc).isoformat(),
+            "action": "KILL_SWITCH", "phase": "SIM_LOG_ONLY",
+            "resulting_position": _operator_state["position"],
+            "daily_pnl": _operator_state["daily_pnl"],
+        })
         await _persist_operator_state()
+        if _pos_before.get("side") and _pos_before.get("qty"):
+            _notify_bridge_close("KILL_SWITCH", None, 0.0,
+                                 _pos_before, "KILL_SWITCH")
         return {"ok": True, "kill_switch": True}
     if action == "unkill":
         _operator_state["kill_switch"] = False
         await _persist_operator_state()
         return {"ok": True, "kill_switch": False}
     if action == "reset_session":
+        _pos_before = dict(_operator_state["position"])
+        if _pos_before.get("side") and _pos_before.get("qty"):
+            # Close the bridge execution first (pre-reset daily_pnl
+            # on the EXIT row), then the SESSION_RESET row zeroes
+            # the day durably (Dec 19, 2026).
+            _notify_bridge_close("SESSION_RESET", None, 0.0,
+                                 _pos_before, "SESSION_RESET")
         _operator_state["daily_pnl"] = 0.0
         _operator_state["daily_trades"] = 0
         _operator_state["session_started_at"] = datetime.now(timezone.utc).isoformat()
         _operator_state["position"] = _flat_position()
+        await _journal_operator({
+            "id": str(uuid.uuid4()), "ts": datetime.now(timezone.utc).isoformat(),
+            "action": "SESSION_RESET", "phase": "SIM_LOG_ONLY",
+            "resulting_position": _operator_state["position"],
+            "daily_pnl": 0.0, "daily_trades": 0,
+        })
         await _persist_operator_state()
+        _notify_bridge_session_reset()
         return {"ok": True, "action": "RESET_SESSION"}
     raise HTTPException(status_code=400, detail=f"Unknown control action: {action}")
 
