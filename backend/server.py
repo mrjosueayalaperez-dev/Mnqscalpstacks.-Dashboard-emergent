@@ -3640,6 +3640,21 @@ api_router.include_router(proof.build_proof_router(db, require_write_key))
 api_router.include_router(auth_module.build_auth_router(db))
 api_router.include_router(analytics.build_analytics_router(db))
 api_router.include_router(pnl_journal.build_pnl_journal_router(db, auth_module.get_current_user))
+# Student isolation PR B (Dec 19, 2026): isolated per-student training
+# ledger at /api/training/* — session-scoped, simulated 1 MNQ,
+# $369/$600 caps, server-price fills. No operator state, no
+# arm/flatten/kill path exists in this router; students never reach
+# the operator ExecutionPanel controls (frontend role gate + the
+# existing write-key gate on /operator/* writes).
+import student_training as _student_training  # noqa: E402
+
+
+async def _training_price():
+    return get_last_mnq().get("price") or (await refresh_mnq()).get("price") or None
+
+
+api_router.include_router(_student_training.build_student_training_router(
+    db, auth_module.get_current_user, _training_price))
 # Paper bridge status surface (Phase 2 paper-readiness mission, Stage 3):
 # read-only joined-chain status at /api/paper-bridge/status. The bridge
 # module imports server lazily inside its own functions, so including

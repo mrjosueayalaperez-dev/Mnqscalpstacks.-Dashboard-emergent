@@ -15,6 +15,9 @@ import { TradingViewPanel, MarketSidebar } from "@/components/PromoModules";
 import LiveTerminalChart from "@/components/LiveTerminalChart";
 import { Header } from "@/components/dashboard/Header";
 import ExecutionPanel from "@/components/dashboard/ExecutionPanel";
+import StudentTrainingPanel from "@/components/dashboard/StudentTrainingPanel";
+import { isOperator, TRAINING_MODE_URL } from "@/components/dashboard/studentTrainingLogic";
+import { useAuth } from "@/context/AuthContext";
 import { MNQTracker } from "@/components/dashboard/MNQTracker";
 import { Checklist } from "@/components/dashboard/Checklist";
 import { AIAnalysis } from "@/components/dashboard/AIAnalysis";
@@ -42,6 +45,8 @@ const TOAST_OPTIONS = {
 };
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const operator = isOperator(user);
   const [mnqData, setMnqData] = useState(null);
   const [checklist, setChecklist] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -201,14 +206,45 @@ export default function Dashboard() {
             <FreeBanner />
           </div>
 
-          {/* ROW -1: MOBILE-FIRST EXECUTION STRIP — live price + one-thumb trading + signal card */}
+          {/* TRAINING MODE CTA (PR B, Dec 19): University Training Mode is
+              live — guided lessons first, then practice in this dashboard. */}
+          <div className="col-span-1 md:col-span-4 lg:col-span-12">
+            <a
+              href={TRAINING_MODE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="flex flex-wrap items-center justify-between gap-2 border border-[#007AFF]/40 bg-[#007AFF]/5 hover:bg-[#007AFF]/10 rounded-sm px-3 py-2 transition-colors"
+              data-testid="training-mode-cta"
+            >
+              <span>
+                <span className="block text-xs font-black text-white">
+                  M&amp;Q UNIVERSITY — TRAINING MODE / MODO ENTRENAMIENTO
+                </span>
+                <span className="block text-[0.65rem] text-zinc-400">
+                  Guided lessons + simulated charts, then your own isolated training ledger here. Free · education only · no profit promises.
+                </span>
+              </span>
+              <span className="text-[0.65rem] font-black text-[#007AFF] whitespace-nowrap">
+                OPEN TRAINING MODE →
+              </span>
+            </a>
+          </div>
+
+          {/* ROW -1: EXECUTION STRIP — ROLE GATE (PR B, Dec 19): the
+              operator ExecutionPanel (arm/flatten/kill surfaces) renders
+              ONLY for role=admin. Students get their isolated
+              per-student training panel + ledger instead. */}
           <div id="exec-top" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-12 gap-3 md:gap-4">
-            <ExecutionPanel
-              checklistDone={checklist.filter((i) => i.completed).length}
-              checklistTotal={checklist.length}
-              chartMode={chartMode}
-              onChartMode={setChartMode}
-            />
+            {operator ? (
+              <ExecutionPanel
+                checklistDone={checklist.filter((i) => i.completed).length}
+                checklistTotal={checklist.length}
+                chartMode={chartMode}
+                onChartMode={setChartMode}
+              />
+            ) : (
+              <StudentTrainingPanel chartMode={chartMode} onChartMode={setChartMode} />
+            )}
             <RiskDisclaimer />
           </div>
 

@@ -7,6 +7,8 @@ import { shareTradeCard } from "@/lib/shareCard";
 import { playSignalSound } from "@/lib/signalSound";
 import { ChartModeSwitcher } from "@/components/dashboard/ChartModeSwitcher";
 import { DISPLAY_LABEL, displaySignalMeta } from "@/components/dashboard/displaySignal";
+import { useAuth } from "@/context/AuthContext";
+import { canSeeOperatorControls, trainingCopy } from "@/components/dashboard/studentTrainingLogic";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const QTYS = [1, 2, 3, 5, 10];
@@ -63,6 +65,7 @@ const SignalCard = ({ signal, onExecute, busy }) => {
  * Orders route through the same server-side engine as the operator cockpit.
  */
 export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, chartMode = "standard", onChartMode }) {
+  const { user } = useAuth();
   const { tick, connected } = useMnqLive();
   const [qty, setQty] = useState(1);
   const [state, setState] = useState(null);
@@ -92,6 +95,7 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
   };
 
   const refresh = useCallback(async () => {
+    if (!canSeeOperatorControls(user)) return; // PR B: no operator reads for students
     try {
       const [s, sig] = await Promise.all([
         axios.get(`${API}/operator/state`),
@@ -105,7 +109,7 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
     } catch (e) {
       console.warn("[Exec] refresh failed:", e?.message || e);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     refresh();
@@ -152,6 +156,23 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
     }
     setBusy(false);
   };
+
+  // ROLE GATE (PR B, Dec 19): operator execution is admin-only.
+  // Students get StudentTrainingPanel (isolated ledger); this panel
+  // renders no controls and its order/flatten handlers are unreachable.
+  if (!canSeeOperatorControls(user)) {
+    return (
+      <div
+        className="col-span-1 md:col-span-4 lg:col-span-12 bg-[#0D0D0F] border border-white/10 rounded-sm p-3"
+        data-testid="execution-panel-operator-only"
+      >
+        <p className="text-xs font-black text-zinc-300">{trainingCopy("en").operatorOnly}</p>
+        <p className="text-[0.65rem] text-zinc-500 mt-1">
+          Students train in their own isolated ledger — no arm, flatten, or kill-switch access.
+        </p>
+      </div>
+    );
+  }
 
   const up = (tick?.change ?? 0) >= 0;
   const pnl = state?.daily_pnl ?? 0;
