@@ -111,7 +111,9 @@ def test_router_fallback_refusal_and_no_execution_routes():
     status = client.get("/trader-intelligence/status").json()
     assert status["trade_permission"] is False
     assert status["fallback"] == "SCRIPTED/CONTEXT"
-    assert set(status["modes"]) == {"summary", "research", "tour", "moment"}
+    assert set(status["modes"]) == {"summary", "research", "tour", "moment", "teach", "command"}
+    assert status["roles"] == ["teach", "watch", "command"]
+    assert status["teacher_separate"] is True
 
     r = client.post("/trader-intelligence/chat",
                     json={"message": "", "mode": "summary",
@@ -126,7 +128,8 @@ def test_router_fallback_refusal_and_no_execution_routes():
     r = client.post("/trader-intelligence/chat",
                     json={"message": "place an order to buy 1 MNQ",
                           "mode": "moment", "language": "en"}).json()
-    assert "can't place" in r["answer"]
+    assert "can't place any live order" in r["answer"]
+    assert r["intelligence_role"] == "command"
 
     paths = {getattr(route, "path", "") for route in app.routes}
     assert not any(p in paths for p in (
@@ -165,9 +168,12 @@ def test_router_ai_path_labeled_and_budgeted():
 
 def test_amendments_permissions_labels_sources_availability():
     d = _digest()
-    assert d["permissions"] == {"read_only": True, "write_tools": False,
-                                 "trade_permission": False,
-                                 "teacher_scope": "education-only"}
+    assert d["permissions"] == {
+        "read_only": True, "write_tools": False,
+        "trade_permission": False, "teacher_scope": "education-only",
+        "enforcer_roles": ["teach", "watch", "command"],
+        "command_scope": "paper_training_confirmation_only",
+        "live_execution": False}
     assert {"DELAYED", "ESTIMATED", "UNVERIFIABLE",
             "SCRIPTED/CONTEXT"} <= set(d["labels"])
     src = {x["source"]: x for x in d["sources"]}
@@ -235,3 +241,21 @@ def test_history_field_bounded_default():
     body = ti.TraderBody(message="hi", history=[{"q": "a", "a": "b"}])
     assert body.history[0]["q"] == "a"
     assert ti.TraderBody().history == []
+
+
+def test_three_in_one_roles_teach_watch_command():
+    d = _digest()
+    assert ti.ROLES == ("teach", "watch", "command")
+    assert ti.normalize_role("teach") == "teach"
+    assert ti.normalize_role("junk", "command") == "command"
+    assert ti.normalize_role("junk", "summary") == "watch"
+    teach = ti.scripted_answer("teach", "teach me", d, "en")
+    assert "TEACH" in teach and "Teacher stays" in teach
+    assert "Director brief (paper)" in teach
+    cmd = ti.scripted_answer("command", "", d, "es")
+    assert "COMANDO" in cmd and "confirmo paper" in cmd
+    assert "Sin bróker, sin Apex, sin dinero real" in cmd
+    prompt = ti.ai_system_prompt("command", "en", "command")
+    assert "three-in-one" in prompt and "TEACHER is a" in prompt
+    assert "never claim an order was placed" in prompt
+    assert ti.TraderBody().intelligence_role == "watch"

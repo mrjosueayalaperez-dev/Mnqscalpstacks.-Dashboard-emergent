@@ -31,6 +31,15 @@ const {
   estimatedBubbles,
   chartFeedLabel,
 } = require("../src/components/dashboard/chartMatch");
+const {
+  parseEnforcerCommand,
+  parseConfirmation,
+  evaluateCommandRisk,
+} = require("../src/components/dashboard/enforcerCommand");
+const { parseVoiceControl, SECTION_TARGETS } =
+  require("../src/components/dashboard/enforcerVoiceControl");
+const { ENFORCER_ROLES, classifyEnforcerRole, normalizeEnforcerRole } =
+  require("../src/components/dashboard/enforcerRoles");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -131,8 +140,8 @@ describe("trader intelligence fallback", () => {
     assert.equal(isExecutionRequest("coloca una orden"), true);
     assert.equal(isExecutionRequest("why WAIT?"), false);
     const refused = buildFallbackAnswer("moment", "buy 1 MNQ now", payload, "en");
-    assert.match(refused, /read-only/);
-    assert.match(refused, /no write tools/);
+    assert.match(refused, /no live execution authority/);
+    assert.match(refused, /explicit confirmation/);
     const summary = buildFallbackAnswer("summary", "", payload, "en");
     assert.match(summary, /Sources: agent-context A1\u2013A9 as_of=2026-12-19/);
     assert.match(summary, /gamma A6 as_of=NO_DATA/);
@@ -147,9 +156,11 @@ describe("trader intelligence fallback", () => {
     assert.match(down, /nothing invented/);
   });
 
-  it("copy parity: same keys EN/ES, four modes", () => {
+  it("copy parity: same keys EN/ES, six modes, three roles", () => {
     assert.deepEqual(Object.keys(COPY.en).sort(), Object.keys(COPY.es).sort());
-    assert.deepEqual(MODES, ["summary", "research", "tour", "moment"]);
+    assert.deepEqual(MODES, ["summary", "research", "tour", "moment", "teach", "command"]);
+    assert.deepEqual(ENFORCER_ROLES, ["teach", "watch", "command"]);
+    assert.deepEqual(Object.keys(COPY.en.roles).sort(), Object.keys(COPY.es.roles).sort());
     assert.deepEqual(
       Object.keys(COPY.en.modes).sort(),
       Object.keys(COPY.es.modes).sort()
@@ -246,16 +257,16 @@ describe("indicator panel + THE ENFORCER rename (Dec 19 evening)", () => {
     assert.match(dash, /order-\[-1\] md:order-none/);
   });
 
-  it("renamed THE ENFORCER / EL EJECUTOR, still read-only no execution authority", () => {
+  it("renamed THE ENFORCER / EL EJECUTOR, no live execution authority", () => {
     assert.equal(COPY.en.traderSlot, "THE ENFORCER");
     assert.equal(COPY.en.title, "THE ENFORCER");
     assert.equal(COPY.es.traderSlot, "EL EJECUTOR");
     assert.equal(COPY.es.title, "EL EJECUTOR");
     const refused = buildFallbackAnswer("moment", "buy 1 MNQ now", payload, "en");
-    assert.match(refused, /THE ENFORCER is read-only/);
-    assert.match(refused, /no execution authority/);
+    assert.match(refused, /THE ENFORCER has no live execution authority/);
+    assert.match(refused, /paper\/training command/);
     const refusedEs = buildFallbackAnswer("moment", "compra 1 MNQ", payload, "es");
-    assert.match(refusedEs, /EL EJECUTOR es solo lectura/);
+    assert.match(refusedEs, /EL EJECUTOR no tiene autoridad de ejecución en vivo/);
   });
 });
 
@@ -348,9 +359,10 @@ describe("enforcer walkthrough v2 (founder Dec 19, new version)", () => {
   it("chips EN/ES parity and chip questions answer grounded", () => {
     assert.equal(WALK_CHIPS.en.length, 7);
     assert.equal(WALK_CHIPS.es.length, 7);
-    assert.ok(WALK_CHIPS.en.every((c) => c.length === 2));
+    assert.ok(WALK_CHIPS.en.every((c) => c.length >= 2));
     assert.match(buildFallbackAnswer("moment", "Are the bubbles real?", payload, "en"), /not BigTrades/);
     assert.match(buildFallbackAnswer("moment", "What is DISPLAY-ONLY?", payload, "en"), /not journal trades/);
+    assert.match(buildFallbackAnswer("moment", "Teach me this trade setup", payload, "en"), /deep teaching/);
     assert.match(buildFallbackAnswer("moment", "How do I learn in University?", payload, "en"), /TEACHER slot/);
     assert.match(buildFallbackAnswer("moment", "¿Cómo aprendo en University?", payload, "es"), /TEACHER/);
   });
@@ -366,6 +378,129 @@ describe("enforcer walkthrough v2 (founder Dec 19, new version)", () => {
     assert.match(src, /enforcer-walk-voice-hint/);
     assert.match(src, /parseWalkCommand\(text\)/);
     assert.match(src, /prefers-reduced-motion/);
+    assert.doesNotMatch(src, /arm|flatten|placeOrder/i);
+  });
+});
+
+
+describe("enforcer avatar + paper command + voice control (founder Dec 19)", () => {
+  const flatAccount = {
+    position: { side: null, qty: 0 },
+    daily_pnl: 0,
+    locked_out: false,
+    mark_price: 27100.25,
+  };
+
+  it("distinct avatar wired in dock and panel, Teacher stays separate", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "../src/components/dashboard/TraderIntelligence.js"), "utf8");
+    assert.match(src, /enforcer-avatar-toggle/);
+    assert.match(src, /data-testid="enforcer-avatar"/);
+    assert.match(src, /enforcer-avatar-status/);
+    assert.match(src, /intelligence-slot-teacher/);
+    const avatar = fs.readFileSync(
+      path.join(__dirname, "../src/components/dashboard/enforcerAvatar.js"), "utf8");
+    assert.match(avatar, /Distinct from the M&Q University Teacher/);
+    assert.match(avatar, /data:image\/webp;base64/);
+    assert.match(COPY.en.deeperNote, /Deeper than Teacher/);
+    assert.match(COPY.es.deeperNote, /Más profundo que Teacher/);
+  });
+
+  it("parses buy/sell/close EN/ES, questions are not commands, qty forced 1", () => {
+    assert.deepEqual(
+      (({ action, qty, slTicks, tpTicks }) => ({ action, qty, slTicks, tpTicks }))(
+        parseEnforcerCommand("Enforcer, buy 1 MNQ paper stop 40 target 120")),
+      { action: "BUY", qty: 1, slTicks: 40, tpTicks: 120 });
+    assert.equal(parseEnforcerCommand("vende 1 MNQ paper stop 30 objetivo 90").action, "SELL");
+    assert.equal(parseEnforcerCommand("close my training position").action, "CLOSE");
+    assert.equal(parseEnforcerCommand("should I buy MNQ here?"), null);
+    assert.equal(parseEnforcerCommand("buyers are strong today"), null);
+    const big = parseEnforcerCommand("buy 5 MNQ now");
+    assert.equal(big.qty, 1);
+    assert.ok(big.warnings.includes("qty_forced_1"));
+    assert.equal(parseConfirmation("confirm paper"), "confirm");
+    assert.equal(parseConfirmation("confirmo paper"), "confirm");
+    assert.equal(parseConfirmation("cancel"), "cancel");
+    assert.equal(parseConfirmation("yes"), null); // explicit phrase only
+  });
+
+  it("risk checks block oversize stop, open position, lockout, missing account", () => {
+    const ok = evaluateCommandRisk(
+      parseEnforcerCommand("buy 1 MNQ paper stop 40 target 120"), flatAccount, "en");
+    assert.equal(ok.ok, true);
+    assert.equal(ok.plannedRiskUsd, 20);
+    assert.equal(evaluateCommandRisk(
+      parseEnforcerCommand("buy 1 MNQ paper stop 900 target 120"), flatAccount, "en").ok, false);
+    assert.equal(evaluateCommandRisk(
+      parseEnforcerCommand("buy 5 MNQ now"), flatAccount, "en").ok, false);
+    assert.equal(evaluateCommandRisk(
+      parseEnforcerCommand("buy 1 MNQ paper"),
+      { ...flatAccount, position: { side: "LONG", qty: 1 } }, "en").ok, false);
+    assert.equal(evaluateCommandRisk(
+      parseEnforcerCommand("buy 1 MNQ paper"),
+      { ...flatAccount, daily_pnl: -600, locked_out: true }, "es").ok, false);
+    assert.equal(evaluateCommandRisk(
+      parseEnforcerCommand("buy 1 MNQ paper"), null, "en").ok, false);
+  });
+
+  it("confirmation submits ONLY to isolated training ledger", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "../src/components/dashboard/TraderIntelligence.js"), "utf8");
+    assert.match(src, /enforcer-command-confirm/);
+    assert.match(src, /enforcer-command-confirm-btn/);
+    assert.match(src, /\/training\/order/);
+    assert.doesNotMatch(src, /\/operator\/order/);
+    assert.doesNotMatch(src, /arm|flatten|placeOrder/i);
+  });
+
+  it("voice dashboard control: show/highlight, modes, language, slots", () => {
+    assert.deepEqual(parseVoiceControl("show me the indicators"), { type: "show", section: "indicators" });
+    assert.deepEqual(parseVoiceControl("muéstrame el DOM"), { type: "show", section: "dom" });
+    assert.deepEqual(parseVoiceControl("research"), { type: "mode", mode: "research" });
+    assert.deepEqual(parseVoiceControl("español"), { type: "language", lang: "es" });
+    assert.deepEqual(parseVoiceControl("open university"), { type: "slot", slot: "teacher" });
+    assert.equal(parseVoiceControl("what is happening?"), null);
+    assert.ok(SECTION_TARGETS.oversight.includes("connect-oversight"));
+  });
+});
+
+describe("enforcer three-in-one roles (founder Dec 19)", () => {
+  it("router: teach / watch / command-search-buy-sell, Teacher separate", () => {
+    assert.deepEqual(classifyEnforcerRole("teach me this setup"),
+      { role: "teach", kind: "teach", mode: "teach" });
+    assert.equal(classifyEnforcerRole("what is happening on the dashboard?").role, "watch");
+    assert.deepEqual(classifyEnforcerRole("search for an MNQ setup"),
+      { role: "command", kind: "search", mode: "research" });
+    assert.equal(classifyEnforcerRole("buy 1 MNQ paper").role, "command");
+    assert.equal(classifyEnforcerRole("vende 1 MNQ paper").role, "command");
+    assert.equal(classifyEnforcerRole("command mode").kind, "role_switch");
+    assert.equal(classifyEnforcerRole("modo escuela").role, "teach");
+    assert.equal(normalizeEnforcerRole("junk"), "watch");
+    assert.match(COPY.en.roleNotes.teach, /TEACHER avatar teaches separately/);
+    assert.match(COPY.es.roleNotes.command, /sin Apex/);
+  });
+
+  it("teach/command fallback grounded, paper-only, no live claim", () => {
+    const teach = buildFallbackAnswer("teach", "teach me", payload, "en", "teach");
+    assert.match(teach, /TEACH — THE ENFORCER school intelligence/);
+    assert.match(teach, /Teacher stays separate/);
+    assert.match(teach, /Director brief \(paper\)/);
+    const cmd = buildFallbackAnswer("command", "", payload, "es", "command");
+    assert.match(cmd, /COMMAND — buscar \/ comprar \/ vender/);
+    assert.match(cmd, /confirmo paper/);
+    assert.match(cmd, /sin dinero real/);
+  });
+
+  it("component wires three role tabs/chips + role to backend", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "../src/components/dashboard/TraderIntelligence.js"), "utf8");
+    assert.match(src, /enforcer-roles/);
+    assert.match(src, /enforcer-role-\$\{role\}/);
+    assert.match(src, /enforcer-role-note/);
+    assert.match(src, /enforcer-role-chip/);
+    assert.match(src, /intelligence_role: roleForAsk/);
+    assert.match(src, /classifyEnforcerRole\(spoken\)/);
+    assert.match(src, /intelligence-slot-teacher/); // Teacher separate
     assert.doesNotMatch(src, /arm|flatten|placeOrder/i);
   });
 });

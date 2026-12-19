@@ -1,10 +1,12 @@
 """THE ENFORCER (Trader Intelligence) — dashboard half of the two-intelligences project
 (founder-approved Dec 19, 2026).
 
-The Teacher intelligence lives in M&Q University; this is the Trader
-slot in the Command Center avatar corner. It answers conversational
-questions (EN/ES) in four modes — summary, research, tour (explain
-the dashboard), moment (what is happening right now) — grounded ONLY
+The Teacher intelligence lives separately in M&Q University. THE
+ENFORCER is three-in-one under one distinct avatar (founder Dec 19,
+2026): 1 TEACH (school/deep lesson), 2 WATCH (dashboard/market watch
++ research), 3 COMMAND (search / buy / sell desk). It answers
+conversational questions (EN/ES) in summary, research, tour, moment,
+teach and command modes — grounded ONLY
 in real backend read surfaces:
 
   * GET /api/agent-context cycle (A1 Director + A2-A9 agents),
@@ -15,8 +17,11 @@ in real backend read surfaces:
 
 Hard rules, by construction:
   * Paper/education only. ``trade_permission`` is always False; this
-    module exposes NO arm/flatten/order/risk-approval endpoint and
-    imports no execution path. Execution requests are refused.
+    chat module exposes NO arm/flatten/order/risk-approval endpoint
+    and imports no execution path. A buy/sell command is explained
+    here, never executed here: the frontend prepares a 1 MNQ paper/
+    training card and only an explicit confirmation may submit it to
+    the isolated training ledger. No broker, no Apex, no live money.
   * AI is optional and server-side only: server.py injects an
     ``ai_fn`` that uses keys ALREADY in the backend env (Analyst
     OpenAI/OpenRouter, or the gated Copilot providers). No key ever
@@ -41,7 +46,8 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
-MODES = ("summary", "research", "tour", "moment")
+MODES = ("summary", "research", "tour", "moment", "teach", "command")
+ROLES = ("teach", "watch", "command")
 SOURCE_AI = "AI"
 SOURCE_SCRIPTED = "SCRIPTED/CONTEXT"
 
@@ -56,6 +62,9 @@ PERMISSIONS = {
     "write_tools": False,
     "trade_permission": False,
     "teacher_scope": "education-only",
+    "enforcer_roles": ["teach", "watch", "command"],
+    "command_scope": "paper_training_confirmation_only",
+    "live_execution": False,
 }
 LABELS = ["DELAYED", "ESTIMATED", "UNVERIFIABLE", "NO_DATA",
           "SCRIPTED/CONTEXT"]
@@ -71,10 +80,14 @@ def gateway_enabled() -> bool:
 
 DISCLAIMER = {
     "en": ("Education and paper practice only — not financial advice, "
-           "not a trade signal, and no order can be placed from here."),
+           "not a trade signal, and no live order can be placed from "
+           "here. Command records only a confirmed 1 MNQ paper/"
+           "training entry in the isolated ledger."),
     "es": ("Solo educación y práctica paper — no es asesoramiento "
            "financiero, no es una señal de operación y desde aquí no "
-           "se puede colocar ninguna orden."),
+           "se puede colocar ninguna orden real. Comando solo registra "
+           "una entrada paper/entrenamiento confirmada de 1 MNQ en el "
+           "libro aislado."),
 }
 
 # Per-user burst limit (all answers) and daily AI-call cap (spend bound).
@@ -95,6 +108,17 @@ def normalize_language(value: Any) -> str:
 def normalize_mode(value: Any) -> str:
     mode = str(value or "moment").strip().lower()
     return mode if mode in MODES else "moment"
+
+
+def normalize_role(value: Any, mode: str = "moment") -> str:
+    role = str(value or "").strip().lower()
+    if role in ROLES:
+        return role
+    if mode == "teach":
+        return "teach"
+    if mode == "command":
+        return "command"
+    return "watch"
 
 
 def ai_daily_cap() -> int:
@@ -258,7 +282,7 @@ _TOUR = {
         "• MNQ Terminal: 1m ENTRY top → 5m → 15m RANGE bottom (founder layout). Red line = VWAP (location), white line = EMA21 (spine), orange = last price. Volume bubbles are ESTIMATED from bar volume — not BigTrades tick prints. Feed label says DELAYED unless a licensed real-time tape is connected; RSI is not shown by default (founder layout).",
         "• Signal engine + Agent Context: A1 Director brief over A2–A9 evidence (feed truth, DOM estimate, footprint/delta estimate, volume/candle class, gamma delayed, cross-market, validation, risk sentinel). Supporting only — no agent grants trade permission.",
         "• MNQ AI Connect Oversight: governance section — system health, agent registry/assignments, progress, trades/journal, discrepancies, audit trail. Observe-and-report only, no trading authority.",
-        "• THE ENFORCER (this slot, read-only): conversational walkthrough + questions grounded in agent/gamma/journal/operator context, EN/ES voice or text. Teacher slot opens M&Q University lessons. DISPLAY-ONLY entry/TP lines are not journal trades.",
+        "• THE ENFORCER (this slot, three-in-one): 1 TEACH school/deep lesson, 2 WATCH dashboard/market + research, 3 COMMAND search/buy/sell paper confirmation only. Teacher slot opens M&Q University lessons separately. DISPLAY-ONLY entry/TP lines are not journal trades.",
         "• Checklist, journal and More Tools: discipline and review. Everything here is PAPER; real-money trading is a future program behind separate written gates (platform approval, risk limits, founder authorization); Apex evaluations stay manual-only, untouched by AI — nothing on this screen arms or places a real order.",
     ],
     "es": [
@@ -268,7 +292,7 @@ _TOUR = {
         "• Terminal MNQ: 1m ENTRADA arriba → 5m → 15m RANGO abajo (diseño del fundador). Línea roja = VWAP (ubicación), línea blanca = EMA21 (columna), naranja = último precio. Las burbujas de volumen son ESTIMADAS desde el volumen de la vela — no son impresiones BigTrades. La etiqueta del feed dice DELAYED salvo que haya una cinta licenciada en tiempo real; el RSI no se muestra por defecto (diseño del fundador).",
         "• Motor de señales + Contexto de Agentes: resumen del Director A1 sobre la evidencia A2–A9 (verdad del feed, DOM estimado, footprint/delta estimado, clase de volumen/vela, gamma retrasado, entre mercados, validación, centinela de riesgo). Solo apoyo — ningún agente otorga permiso para operar.",
         "• Supervisión MNQ AI Connect: sección de gobernanza — salud del sistema, registro/asignaciones de agentes, progreso, operaciones/diario, discrepancias, auditoría. Solo observa e informa, sin autoridad de operación.",
-        "• EL EJECUTOR (este espacio, solo lectura): recorrido conversacional + preguntas basadas en agentes/gamma/diario/operador, EN/ES por voz o texto. El espacio Teacher abre las lecciones de M&Q University. Las líneas DISPLAY-ONLY no son operaciones del diario.",
+        "• EL EJECUTOR (este espacio, tres en uno): 1 ENSEÑA escuela/lección profunda, 2 VIGILA panel/mercado + investigación, 3 COMANDO buscar/comprar/vender solo confirmación paper. El espacio Teacher abre las lecciones de M&Q University por separado. Las líneas DISPLAY-ONLY no son operaciones del diario.",
         "• Checklist, diario y Más Herramientas: disciplina y revisión. Todo aquí es PAPER; operar con dinero real es un programa futuro detrás de puertas escritas separadas (aprobación de plataforma, límites de riesgo, autorización del fundador); las evaluaciones Apex siguen manuales sin IA — nada en esta pantalla arma ni coloca una orden real.",
     ],
 }
@@ -343,6 +367,61 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
         "es": f"[SCRIPTED/CONTEXT · {mode} · solo paper · "
               f"generado {digest.get('generated_at')}]",
     }[lang]
+    if mode == "teach":
+        if lang == "en":
+            body = [
+                "TEACH — Enforcer school intelligence (Teacher stays "
+                "separate in M&Q University):",
+                "Deep lesson: evidence -> interpretation -> risk -> "
+                "journal. First agent/feed/gamma evidence; then 15m "
+                "range boundary or mid-range (mid-range = WAIT); then "
+                "risk (1 MNQ, structural stop inside $369, target at "
+                "the opposite boundary, $600 daily max); finally the "
+                "journal lesson.",
+                _director_line(digest, lang), _gamma_line(digest, lang),
+                _journal_line(digest, lang), str(digest.get("operator_state")),
+                "No directional call, no trade permission. Full school "
+                "lessons live in the TEACHER slot.",
+            ]
+        else:
+            body = [
+                "ENSEÑA — inteligencia de escuela del Ejecutor (Teacher "
+                "sigue separado en M&Q University):",
+                "Lección profunda: evidencia -> interpretación -> riesgo "
+                "-> diario. Primero agentes/feed/gamma; luego límite del "
+                "rango 15m o centro (centro = ESPERAR); después riesgo "
+                "(1 MNQ, stop estructural dentro de $369, objetivo en el "
+                "límite opuesto, $600 diario máximo); por último la "
+                "lección del diario.",
+                _director_line(digest, lang), _gamma_line(digest, lang),
+                _journal_line(digest, lang), str(digest.get("operator_state")),
+                "Sin llamada direccional, sin permiso para operar. Las "
+                "lecciones completas viven en el espacio TEACHER.",
+            ]
+        return "\n".join([head] + body + ["", _sources_line(digest, lang), "", DISCLAIMER[lang]])
+    if mode == "command":
+        if lang == "en":
+            body = [
+                "COMMAND — search / buy / sell, paper/training only:",
+                "Search returns research evidence, not an order. Buy/sell "
+                "only prepares a 1 MNQ card with visible risk checks; "
+                "nothing is sent until the trader says confirm paper. "
+                "This chat never executes. No broker, no Apex, no live money.",
+                _director_line(digest, lang), _gamma_line(digest, lang),
+                _journal_line(digest, lang), str(digest.get("operator_state")),
+            ]
+        else:
+            body = [
+                "COMANDO — buscar / comprar / vender, solo paper/entrenamiento:",
+                "Buscar devuelve evidencia de investigación, no una orden. "
+                "Comprar/vender solo prepara una tarjeta de 1 MNQ con "
+                "verificaciones de riesgo visibles; nada se envía hasta "
+                "que el trader diga confirmo paper. Este chat nunca "
+                "ejecuta. Sin bróker, sin Apex, sin dinero real.",
+                _director_line(digest, lang), _gamma_line(digest, lang),
+                _journal_line(digest, lang), str(digest.get("operator_state")),
+            ]
+        return "\n".join([head] + body + ["", _sources_line(digest, lang), "", DISCLAIMER[lang]])
     if mode == "tour":
         live_head = ("What is happening right now:" if lang == "en"
                      else "Qué está pasando ahora mismo:")
@@ -496,13 +575,16 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
     return "\n".join([head] + parts + ["", _sources_line(digest, lang), "", DISCLAIMER[lang]])
 
 
-def ai_system_prompt(mode: str, lang: str) -> str:
+def ai_system_prompt(mode: str, lang: str, role: str = "watch") -> str:
     lang_name = "Spanish" if lang == "es" else "English"
     return (
-        "You are THE ENFORCER, the dashboard intelligence in the M&Q "
-        "Command Center (read-only, name grants no execution "
-        "authority; paper/"
-        "education only). Answer in " + lang_name + ", mode=" + mode + ". "
+        "You are THE ENFORCER, three-in-one in the M&Q Command Center: "
+        "1 TEACH school/deep lesson, 2 WATCH dashboard/market + "
+        "research, 3 COMMAND search/buy/sell desk. TEACHER is a "
+        "separate avatar/intelligence in M&Q University, education-"
+        "only. Active role=" + normalize_role(role, mode) + ". Paper/"
+        "education only; name grants no live execution authority. "
+        "Answer in " + lang_name + ", mode=" + mode + ". "
         "Ground every claim ONLY in the JSON context provided (agent-"
         "context A1-A9, signed-report status, gamma, paper journal, "
         "operator state). Never invent prices, signals, levels, or "
@@ -515,20 +597,26 @@ def ai_system_prompt(mode: str, lang: str) -> str:
         "is happening now and each panel (charts/indicators, "
         "footprint/delta/DOM estimated, agents A1-A9, Connect "
         "Oversight governance, journal/risk, Teacher slot); "
-        "research = evidence, disagreements (A8 discrepancies, A7 "
-        "unverifiable), and what to verify — never a directional trade "
-        "call; tour = explain the dashboard panels; moment = answer "
-        "the question about right now. Paper now; real money only "
-        "behind separate written gates; Apex evaluations manual-only. "
-        "You cannot place, arm, flatten, or approve anything and must "
-        "refuse execution requests. No profit promises, no personalized "
-        "financial advice. Keep it under 300 words, plain text."
+        "research/search = evidence, disagreements (A8 discrepancies, "
+        "A7 unverifiable), and what to verify — never a directional "
+        "trade call; teach = evidence -> interpretation -> risk -> "
+        "journal lesson, deeper than Teacher because you apply it to "
+        "this dashboard/paper trades; command = explain that buy/sell "
+        "only prepares a 1 MNQ paper/training card for explicit "
+        "confirmation in the frontend — this chat never executes, "
+        "never claim an order was placed; tour = explain the dashboard "
+        "panels; moment = answer the question about right now. Paper "
+        "now; real money only behind separate written gates; Apex "
+        "evaluations manual-only, no broker. You cannot place, arm, "
+        "flatten, or approve anything live. No profit promises, no "
+        "personalized financial advice. Under 300 words, plain text."
     )
 
 
 class TraderBody(BaseModel):
     message: str = Field(default="", max_length=2000)
     mode: str = "moment"
+    intelligence_role: str = "watch"
     language: str = "en"
     # Prior turns [{q, a}] for conversational follow-ups; bounded.
     history: List[Dict[str, Any]] = Field(default_factory=list)
@@ -570,6 +658,8 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             "ai_configured": ai_configured,
             "fallback": SOURCE_SCRIPTED,
             "modes": list(MODES),
+            "roles": list(ROLES),
+            "teacher_separate": True,
             "paper_only": True,
             "trade_permission": False,
         }
@@ -583,6 +673,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                                 detail="Rate limit — wait a minute.")
         lang = normalize_language(body.language)
         mode = normalize_mode(body.mode)
+        role = normalize_role(body.intelligence_role, mode)
         question = (body.message or "").strip()
         digest = await context_fn()
 
@@ -592,16 +683,19 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
         except Exception:
             execution = False
         if execution:
-            text = scripted_answer("moment", question, digest, lang)
+            text = scripted_answer("command", question, digest, lang)
             refusal = (
-                "I can't place, route, arm, flatten, or cancel anything "
-                "— THE ENFORCER is read-only education/paper "
-                "context.\n" if lang == "en" else
-                "No puedo colocar, enrutar, armar, cerrar ni cancelar "
-                "nada — EL EJECUTOR es contexto educativo/"
-                "paper de solo lectura.\n")
+                "I can't place any live order — COMMAND can only "
+                "prepare a 1 MNQ paper/training card in the dock for "
+                "your explicit confirmation; this chat executes "
+                "nothing.\n" if lang == "en" else
+                "No puedo colocar ninguna orden real — COMANDO solo "
+                "puede preparar una tarjeta paper/entrenamiento de "
+                "1 MNQ en el panel para tu confirmación explícita; "
+                "este chat no ejecuta nada.\n")
             return {"answer": refusal + text, "source": SOURCE_SCRIPTED,
-                    "mode": mode, "language": lang, "paper_only": True,
+                    "mode": "command", "intelligence_role": "command",
+                    "language": lang, "paper_only": True,
                     "trade_permission": False,
                     "permissions": dict(PERMISSIONS),
                     "labels": list(LABELS),
@@ -621,7 +715,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                 f"PRIOR TURNS JSON:\n{_json.dumps(hist, default=str)[:4000]}\n"
                 f"CONTEXT JSON:\n{_json.dumps(digest, default=str)[:9000]}")
             try:
-                result = await ai_fn(ai_system_prompt(mode, lang),
+                result = await ai_fn(ai_system_prompt(mode, lang, role),
                                      user_prompt, lang)
             except Exception as exc:  # never leak provider errors/keys
                 log.warning("trader-intel AI failed: %s", type(exc).__name__)
@@ -638,6 +732,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             answer = (f"{answer}\n\n{_sources_line(digest, lang)}"
                       f"\n\n{DISCLAIMER[lang]}")
         return {"answer": answer, "source": source, "mode": mode,
+                "intelligence_role": role,
                 "language": lang, "paper_only": True,
                 "trade_permission": False,
                 "permissions": dict(PERMISSIONS),
