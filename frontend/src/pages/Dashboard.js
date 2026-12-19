@@ -33,6 +33,7 @@ import FreeBanner from "@/components/dashboard/FreeBanner";
 import AgentContextPanel from "@/components/dashboard/AgentContextPanel";
 import TraderIntelligence from "@/components/dashboard/TraderIntelligence";
 import ConnectOversight from "@/components/dashboard/ConnectOversight";
+import ExternalAiIntegration from "@/components/dashboard/ExternalAiIntegration";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -323,6 +324,15 @@ export default function Dashboard() {
             <KnowledgeVault />
             <RiskDisclaimer />
           </MoreTools>
+
+          {/* EXTERNAL AI INTEGRATION (founder Dec 19: KEEP AND EXPAND) —
+              bottom-of-dashboard independent consultation layer
+              (ChatGPT/Grok/Copilot) fed only an approved, timestamped,
+              secrets-free context package. No deploy/config/trade
+              authority. Existing Copilot section above is untouched. */}
+          <div id="external-ai-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <ExternalAiIntegration />
+          </div>
 
           <RiskDisclaimer />
 
