@@ -695,6 +695,27 @@ async def market_context() -> Dict[str, Any]:
     return ctx
 
 
+# Public minimal health probe (Dec 19, 2026): exactly five fields, no
+# secrets, balances, positions detail, or other internals. Paper only;
+# automation_paused defaults True (fail-closed) if operator state is
+# somehow absent, and position_flat is derived only from side/qty.
+@api_router.get("/health", tags=["public"])
+async def public_health() -> Dict[str, Any]:
+    state = globals().get("_operator_state") or {}
+    position = state.get("position") or {}
+    try:
+        qty = float(position.get("qty") or 0)
+    except (TypeError, ValueError):
+        qty = 0.0
+    return {
+        "status": "ok",
+        "environment": "PAPER",
+        "paper_only": True,
+        "automation_paused": bool(state.get("automation_paused", True)),
+        "position_flat": position.get("side") is None and qty == 0,
+    }
+
+
 # Watchlist Routes
 @api_router.get("/watchlist", response_model=List[WatchlistItem])
 async def get_watchlist():

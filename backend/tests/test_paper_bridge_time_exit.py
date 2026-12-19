@@ -209,9 +209,10 @@ def test_path2a_recoverable_deadline_price(harness):
     assert evidence["price_source_ts"] == _et(15, 29).isoformat()
     assert evidence["recovery_window_seconds"] == 900.0
     assert "late_exit_exception" not in exit_entry
-    # Block lifted: the surface is clear and a fresh record is
-    # evaluated on its merits.
-    assert status["risk"]["automated_entries"] == "NOT BLOCKED"
+    # Recovery block lifted; automation is still paused/UNAPPROVED
+    # after the restart, so the label truthfully stays blocked
+    # until unpaused below, when a fresh record is evaluated.
+    assert status["risk"]["automated_entries"] == "BLOCKED_PAUSED_OR_UNAPPROVED"
     assert status["risk"]["recovery_block"] is None
     b2.set_automation_paused(False)
     fresh = copy.deepcopy(rec)
@@ -270,7 +271,7 @@ def test_path2b_late_exit_exception_shipped_default(harness):
     assert evidence["recovery_window"] == "NOT_SET"
     # The block lifts only after the closure.
     assert _recovery_events(b2) == ["RAISED", "LIFTED"]
-    assert b2.status()["risk"]["automated_entries"] == "NOT BLOCKED"
+    assert b2.status()["risk"]["automated_entries"] == "BLOCKED_PAUSED_OR_UNAPPROVED"
     # The block rejection was state-dependent: re-presented now, the
     # same record is evaluated on its merits and executes.
     harness.reset_cooldown()
@@ -296,7 +297,7 @@ def test_path2b_block_persists_until_a_price_arrives(harness):
     assert evidence["price_source_ts"] is None
     assert evidence["actual_exit_ts_et"] == _et(16, 10).isoformat()
     assert evidence["lateness_seconds"] == 2400.0
-    assert b2.status()["risk"]["automated_entries"] == "NOT BLOCKED"
+    assert b2.status()["risk"]["automated_entries"] == "BLOCKED_PAUSED_OR_UNAPPROVED"
 
 
 def test_path2b_window_injected_but_no_price_inside_it(harness):
@@ -326,7 +327,7 @@ def test_path2c_restart_before_deadline_no_recovery_action(harness):
     # — no block, no exit, nothing journaled by the pass.
     assert _recovery_events(b2) == []
     status = b2.status()
-    assert status["risk"]["automated_entries"] == "NOT BLOCKED"
+    assert status["risk"]["automated_entries"] == "BLOCKED_PAUSED_OR_UNAPPROVED"
     assert status["risk"]["recovery_block"] is None
     assert status["paper"]["position"]["side"] == "LONG"
     # Mechanism 1 then fires normally at 15:30 ET.
