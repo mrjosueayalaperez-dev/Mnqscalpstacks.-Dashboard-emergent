@@ -3505,6 +3505,29 @@ class PaperBridge:
         _approval_ok, _approval_check, _approval_rec = \
             evaluate_risk_approval(state, self._now_et())
 
+        # Dec 19, 2026: the automated-entries label must tell the whole
+        # gate truth. "NOT BLOCKED" is reserved for the one state where
+        # a new automated entry could actually be evaluated: no
+        # recovery/consistency block, automation not paused, kill
+        # switch off, and a validated risk approval standing (or the
+        # explicit test-scoped authorization, which production never
+        # passes). Paused and/or UNAPPROVED reads
+        # BLOCKED_PAUSED_OR_UNAPPROVED — never NOT BLOCKED.
+        _paused_or_unapproved = (
+            bool(state["automation_paused"])
+            or (not _approval_ok
+                and not self._test_execution_authorization))
+        _automated_entries = (
+            "BLOCKED — RECOVERY PENDING"
+            if self._recovery_block is not None
+            else "BLOCKED — INCONSISTENCY UNRESOLVED"
+            if self._consistency_block is not None
+            else "BLOCKED_PAUSED_OR_UNAPPROVED"
+            if _paused_or_unapproved
+            else "BLOCKED_KILL_SWITCH"
+            if bool(state["kill_switch"])
+            else "NOT BLOCKED")
+
         return {
             "surface": "paper_bridge_status",
             "environment": "PAPER",
@@ -3523,16 +3546,12 @@ class PaperBridge:
             "risk": {
                 "automation_paused": bool(state["automation_paused"]),
                 "kill_switch": bool(state["kill_switch"]),
-                # Amendment A1 Mechanism 2: while a past-deadline
-                # Strategy B position awaits its recovery exit, new
-                # automated entries are blocked — stated plainly, in
-                # the design's own claims-clean wording.
-                "automated_entries":
-                    "BLOCKED — RECOVERY PENDING"
-                    if self._recovery_block is not None
-                    else "BLOCKED — INCONSISTENCY UNRESOLVED"
-                    if self._consistency_block is not None
-                    else "NOT BLOCKED",
+                # Amendment A1 Mechanism 2 + Dec 19, 2026 label fix:
+                # computed above (_automated_entries) so recovery,
+                # inconsistency, paused/UNAPPROVED, and kill-switch
+                # blocks all read as blocked; NOT BLOCKED only when
+                # every gate is actually clear.
+                "automated_entries": _automated_entries,
                 "recovery_block": None if self._recovery_block is None
                 else dict(
                     self._recovery_block,

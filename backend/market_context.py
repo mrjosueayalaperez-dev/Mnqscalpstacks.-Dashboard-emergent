@@ -1,5 +1,7 @@
 """Market context — prior-day H/L, ADR, range expansion, momentum proxy."""
 import logging
+import time
+from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 
 import httpx
@@ -8,6 +10,13 @@ logger = logging.getLogger(__name__)
 
 YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/NQ=F"
 HEADERS = {"User-Agent": "Mozilla/5.0 (MNQScalpStacks/1.0)"}
+
+# Dec 19, 2026: freshness truth for /api/market/context. The source is
+# Yahoo daily bars — delayed, never real-time — and every payload now
+# says so, with the as-of instant and a stale verdict. A quote older
+# than this many seconds (or with no usable timestamp at all) is stale.
+STALE_AFTER_SECONDS = 900
+SOURCE_DELAY_LABEL = "DELAYED — Yahoo NQ=F daily bars, not real-time"
 
 
 async def _fetch_daily_bars() -> Optional[Dict[str, Any]]:
@@ -36,6 +45,8 @@ def _extract_quote_series(payload: Dict[str, Any]) -> Optional[Dict[str, List]]:
             return None
         return {
             "meta": res["meta"],
+            "timestamps": [t for t in (res.get("timestamp") or [])
+                           if t is not None],
             "opens":   [o for o in (quote.get("open")   or []) if o is not None],
             "highs":   [h for h in (quote.get("high")   or []) if h is not None],
             "lows":    [l for l in (quote.get("low")    or []) if l is not None],
@@ -72,7 +83,52 @@ def _ticks_from(current: float, level: float, tick_size: float = 0.25) -> float:
     return round((current - level) / tick_size, 1)
 
 
-def _build_context(series: Dict[str, List]) -> Dict[str, Any]:
+def _as_of_epoch(series: Dict[str, List]) -> Optional[float]:
+    """Best available as-of instant (epoch seconds) for the quote:
+    Yahoo's regularMarketTime when present, else the last bar's
+    timestamp, else None (freshness unknown — reported stale)."""
+    meta = series.get("meta") or {}
+    for candidate in (meta.get("regularMarketTime"),
+                      (series.get("timestamps") or [None])[-1]):
+        try:
+            value = float(candidate)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return None
+
+
+def _freshness(series: Dict[str, List],
+               now_epoch: Optional[float] = None) -> Dict[str, Any]:
+    """as_of / stale / delay-label fields for the context payload."""
+    now = time.time() if now_epoch is None else float(now_epoch)
+    as_of = _as_of_epoch(series)
+    if as_of is None:
+        return {
+            "as_of": None,
+            "as_of_epoch": None,
+            "age_seconds": None,
+            "stale": True,
+            "stale_after_seconds": STALE_AFTER_SECONDS,
+            "source_delay": SOURCE_DELAY_LABEL,
+            "delay_label": SOURCE_DELAY_LABEL,
+        }
+    age = now - as_of
+    return {
+        "as_of": datetime.fromtimestamp(as_of, tz=timezone.utc).isoformat(),
+        "as_of_epoch": as_of,
+        "age_seconds": round(age, 1),
+        # A future-dated quote is not fresh either — it is inconsistent.
+        "stale": age > STALE_AFTER_SECONDS or age < 0,
+        "stale_after_seconds": STALE_AFTER_SECONDS,
+        "source_delay": SOURCE_DELAY_LABEL,
+        "delay_label": SOURCE_DELAY_LABEL,
+    }
+
+
+def _build_context(series: Dict[str, List],
+                   now_epoch: Optional[float] = None) -> Dict[str, Any]:
     """Pure transform: raw OHLCV → cockpit context payload."""
     meta = series["meta"]
     highs, lows, closes = series["highs"], series["lows"], series["closes"]
@@ -92,12 +148,22 @@ def _build_context(series: Dict[str, List]) -> Dict[str, Any]:
     adr5 = _compute_adr(highs, lows, window=5)
     today_range = today_high - today_low
     range_pct = (today_range / adr5 * 100) if adr5 else 0
-    pos_in_day = ((current - today_low) / today_range * 100) if today_range else 50
+    pos_raw = ((current - today_low) / today_range * 100) if today_range else 50
+    # Dec 19, 2026: pos_in_day_pct is always clamped to 0–100 for
+    # display, and a current price outside today's high/low (or an
+    # inverted/empty range) is flagged instead of silently producing
+    # a >100% / negative position.
+    pos_in_day = min(100.0, max(0.0, pos_raw))
+    range_inconsistent = (
+        today_range <= 0
+        or current < today_low
+        or current > today_high
+        or len(highs) != len(lows))
 
     ticks_pdh = _ticks_from(current, prior_high)
     ticks_pdl = _ticks_from(current, prior_low)
 
-    return {
+    payload = {
         "current": round(current, 2),
         "prior_high": round(prior_high, 2),
         "prior_low": round(prior_low, 2),
@@ -110,6 +176,9 @@ def _build_context(series: Dict[str, List]) -> Dict[str, Any]:
         "ticks_from_pdh": ticks_pdh,
         "ticks_from_pdl": ticks_pdl,
         "pos_in_day_pct": round(pos_in_day, 1),
+        "pos_in_day_pct_raw": round(pos_raw, 1),
+        "pos_in_day_pct_clamped": pos_in_day != pos_raw,
+        "range_inconsistent": range_inconsistent,
         "adr5": round(adr5, 2),
         "range_expansion_pct": round(range_pct, 1),
         "volume_strength_pct": round(_volume_strength(volumes), 1),
@@ -119,6 +188,8 @@ def _build_context(series: Dict[str, List]) -> Dict[str, Any]:
         "is_below_pdl": ticks_pdl < 0,
         "source": "yahoo:NQ=F (10d daily)",
     }
+    payload.update(_freshness(series, now_epoch=now_epoch))
+    return payload
 
 
 async def get_market_context() -> Optional[Dict[str, Any]]:

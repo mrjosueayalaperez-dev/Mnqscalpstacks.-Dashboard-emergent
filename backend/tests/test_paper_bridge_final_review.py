@@ -343,7 +343,7 @@ def test_item_b_restart_just_before_deadline_scheduler_owns(harness):
     # so the recovery pass takes no action…
     b2 = _restart(harness, now_fn=lambda: _et(15, 29, 59))
     assert _recovery_events(b2) == []
-    assert b2.status()["risk"]["automated_entries"] == "NOT BLOCKED"
+    assert b2.status()["risk"]["automated_entries"] == "BLOCKED_PAUSED_OR_UNAPPROVED"
     # …and Mechanism 1 owns the position when the deadline arrives.
     assert b2.on_price(110.0, ts=_et(15, 29, 59)) is None
     exit_entry = b2.tick_time_exit(_et(15, 30))
