@@ -6,6 +6,7 @@ import useMnqLive from "@/components/operator/useMnqLive";
 import { shareTradeCard } from "@/lib/shareCard";
 import { playSignalSound } from "@/lib/signalSound";
 import { ChartModeSwitcher } from "@/components/dashboard/ChartModeSwitcher";
+import { DISPLAY_LABEL, displaySignalMeta } from "@/components/dashboard/displaySignal";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const QTYS = [1, 2, 3, 5, 10];
@@ -42,11 +43,15 @@ const SignalCard = ({ signal, onExecute, busy }) => {
           <Zap className="w-3 h-3 inline -mt-0.5" /> EXECUTE
         </button>
       </div>
+      <div className="mt-1.5 text-[0.55rem] font-black tracking-widest text-amber-300" data-testid="signal-display-only-label">
+        {DISPLAY_LABEL.en} · {DISPLAY_LABEL.es}
+        <span className="block font-mono font-normal tracking-normal text-zinc-400">{displaySignalMeta(signal)}</span>
+      </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1.5 text-[0.6rem] font-mono text-zinc-400">
-        <span>ENTRY <span className="text-white font-bold">{fmt(signal.entry_price)}</span></span>
-        <span>STOP <span className="text-[#FF3B30] font-bold">{fmt(signal.stop_loss)}</span></span>
-        <span>TP1 <span className="text-[#34C759] font-bold">{fmt(signal.tp1)}</span></span>
-        <span>TP2 <span className="text-[#34C759] font-bold">{fmt(signal.tp2)}</span></span>
+        <span>ENTRY (DISPLAY) <span className="text-white font-bold">{fmt(signal.entry_price)}</span></span>
+        <span>STOP (DISPLAY) <span className="text-[#FF3B30] font-bold">{fmt(signal.stop_loss)}</span></span>
+        <span>TP1 (DISPLAY) <span className="text-[#34C759] font-bold">{fmt(signal.tp1)}</span></span>
+        <span>TP2 (DISPLAY) <span className="text-[#34C759] font-bold">{fmt(signal.tp2)}</span></span>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, ColorType, LineStyle } from "lightweight-charts";
 import { CHART_MATCH_COLORS, BUBBLE_LABEL, LEGEND, estimatedBubbles, chartFeedLabel } from "./chartMatch";
+import { DISPLAY_LABEL, displayLineTitle, displaySignalMeta } from "./displaySignal";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -25,7 +26,8 @@ const LINE_DEFS = [
  * Dec 19, 2026): red VWAP, white EMA21, orange last-price line,
  * ESTIMATED volume bubbles (bar volume only — not BigTrades tick
  * prints), honest DELAYED/STALE feed label, no RSI / no EMA9.
- * Active signal entry/stop/TP levels drawn as price lines.
+ * Signal punch entry/stop/TP levels drawn as price lines —
+ * DISPLAY-ONLY, not a Strategy B journal trade (displaySignal.js).
  */
 export const SignalChart = ({ interval = "1m", indicators }) => {
   const holderRef = useRef(null);
@@ -140,7 +142,6 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
     priceLinesRef.current.forEach((l) => candles.removePriceLine(l));
     priceLinesRef.current = [];
     if (!signal) return;
-    const tag = signal.status === "active" ? "" : " (LAST)";
     LINE_DEFS.forEach((d) => {
       const price = signal[d.key];
       if (typeof price !== "number" || !price) return;
@@ -151,7 +152,7 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
           lineWidth: d.width,
           lineStyle: d.style,
           axisLabelVisible: true,
-          title: d.key === "entry_price" ? `${d.title} ${signal.side?.toUpperCase() || ""}${tag}` : d.title,
+          title: displayLineTitle(d.key, signal),
         })
       );
     });
@@ -173,9 +174,15 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
         </span>
       </div>
       {signal && (
-        <div className="absolute top-1.5 left-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10">
-          <span className={`text-[0.55rem] font-black tracking-widest ${signal.side === "long" ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-            {signal.side?.toUpperCase()} {signal.entry_price} · {signal.status === "active" ? "ACTIVE" : `LAST · ${signal.status?.toUpperCase()}`}
+        <div className="absolute top-1.5 left-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-amber-400/40 max-w-[92%]" data-testid="display-only-badge">
+          <span className="block text-[0.55rem] font-black tracking-widest text-amber-300">
+            {DISPLAY_LABEL.en}
+          </span>
+          <span className={`block text-[0.55rem] font-black tracking-widest ${signal.side === "long" ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
+            {signal.side?.toUpperCase()} {signal.entry_price} · {displaySignalMeta(signal)}
+          </span>
+          <span className="block text-[0.5rem] font-mono text-zinc-400">
+            {DISPLAY_LABEL.es}
           </span>
         </div>
       )}
