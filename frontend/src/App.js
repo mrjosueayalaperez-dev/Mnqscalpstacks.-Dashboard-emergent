@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import LandingPage from "@/components/LandingPage";
@@ -24,14 +24,58 @@ import Terms from "@/pages/public/Terms";
 import Privacy from "@/pages/public/Privacy";
 import CommunityLab from "@/pages/CommunityLab";
 
+// M&Q University teacher avatar — persistent educational presence.
+// Scripted-fallback widget served from the University site (single source,
+// includes idle sway). Education only: it receives no dashboard state,
+// calls no backend or trading-control endpoints, and cannot operate
+// any control. Hidden on operator/admin surfaces.
+const MQ_TEACHER_SRC =
+  "https://mrjosueayalaperez-dev.github.io/Mnqscalpstacks.-UNIVERSITY/assets/teacher-widget.js";
+function TeacherAvatarEmbed() {
+  const location = useLocation();
+  useEffect(() => {
+    const restricted =
+      location.pathname.startsWith("/operator") ||
+      location.pathname.startsWith("/admin");
+    if (restricted) {
+      document.getElementById("mq-teacher")?.remove();
+      document.getElementById("mq-teacher-script")?.remove();
+      try { window.speechSynthesis?.cancel(); } catch (e) {}
+      return;
+    }
+    const setEducationContext = () => {
+      try {
+        window.MQTeacher?.setContext({
+          surface: "command-center-dashboard",
+          mode: "education-only",
+          note: "No live dashboard state supplied; explain concepts only, never invent prices or signals.",
+        });
+        window.MQTeacher?.setLesson("Command Center orientation", "dashboard");
+      } catch (e) {}
+    };
+    if (window.MQTeacher) { setEducationContext(); return; }
+    if (document.getElementById("mq-teacher-script")) return;
+    const script = document.createElement("script");
+    script.id = "mq-teacher-script";
+    script.src = MQ_TEACHER_SRC;
+    script.async = true;
+    script.onload = setEducationContext;
+    document.body.appendChild(script);
+  }, [location.pathname]);
+  return null;
+}
+
 function AppRoutes() {
   const location = useLocation(); // read hash from here, not window.location.hash (not reactive)
   useVisitTracker();
+  // teacher avatar rendered below, outside route switch
   // Google OAuth returns with #session_id= — process it before any route/auth check
   if (location.hash?.includes("session_id=")) {
     return <AuthCallback />;
   }
   return (
+    <>
+    <TeacherAvatarEmbed />
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/how-it-works" element={<HowItWorks />} />
@@ -53,6 +97,7 @@ function AppRoutes() {
       <Route path="/admin" element={<ProtectedRoute adminOnly><AdminPanel /></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }
 
