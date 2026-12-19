@@ -195,3 +195,17 @@ def test_validate_order_unit():
         st.validate_order(st.TrainingOrderIn(action="FLATTEN"))
     assert st.MAX_SL_TICKS == 738
     assert asyncio.iscoroutinefunction(st.build_student_training_router) is False
+
+
+def test_ledger_paths_aligned_canonical_and_alias():
+    # Frontend calls GET /api/training/ledger; /api/training/me/ledger
+    # is a backend alias. Both must serve the caller's own ledger and
+    # neither may leak another student's rows.
+    client, _ = _client({"price": 27000.0})
+    client.post("/api/training/order", json={"action": "BUY"}, headers=A)
+    for path in ("/api/training/ledger", "/api/training/me/ledger"):
+        r = client.get(path, headers=A)
+        assert r.status_code == 200, (path, r.text)
+        assert r.json()["count"] == 1, path
+        assert client.get(path, headers=B).json()["count"] == 0, path
+        assert client.get(path).status_code == 401, path
