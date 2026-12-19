@@ -55,12 +55,14 @@ const LEGEND = {
     { key: "ema21", label: "EMA21", color: CHART_MATCH_COLORS.ema21 },
     { key: "price", label: "PRICE", color: CHART_MATCH_COLORS.price },
     { key: "bubbles", label: "EST bubbles", color: CHART_MATCH_COLORS.bubbleBuy },
+    { key: "volume", label: "VOLUME", color: "#8E8E93" },
   ],
   es: [
     { key: "vwap", label: "VWAP", color: CHART_MATCH_COLORS.vwap },
     { key: "ema21", label: "EMA21", color: CHART_MATCH_COLORS.ema21 },
     { key: "price", label: "PRECIO", color: CHART_MATCH_COLORS.price },
     { key: "bubbles", label: "Burbujas EST", color: CHART_MATCH_COLORS.bubbleBuy },
+    { key: "volume", label: "VOLUMEN", color: "#8E8E93" },
   ],
 };
 

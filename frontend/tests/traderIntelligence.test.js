@@ -226,6 +226,22 @@ describe("indicator panel + THE ENFORCER rename (Dec 19 evening)", () => {
     assert.ok(term.indexOf('"1m · ENTRY"') < term.indexOf('"15m · RANGE"'));
   });
 
+  it("phone default: native SIGNAL view, all indicators ON, volume drawn", () => {
+    const term = fs.readFileSync(
+      path.join(__dirname, "../src/components/LiveTerminalChart.js"), "utf8");
+    // default view draws every founder indicator; fresh keys beat stale state
+    assert.match(term, /terminal_tf_v2"\) \|\| "signal"/);
+    assert.match(term, /mnq_indicators_v2/);
+    assert.doesNotMatch(term, /mnq_indicators_v1/);
+    const sig = fs.readFileSync(
+      path.join(__dirname, "../src/components/dashboard/SignalChart.js"), "utf8");
+    assert.match(sig, /HistogramSeries/);
+    assert.match(sig, /indicators\?\.volume !== false/);
+    const dash = fs.readFileSync(
+      path.join(__dirname, "../src/pages/Dashboard.js"), "utf8");
+    assert.match(dash, /order-\[-1\] md:order-none/);
+  });
+
   it("renamed THE ENFORCER / EL EJECUTOR, still read-only no execution authority", () => {
     assert.equal(COPY.en.traderSlot, "THE ENFORCER");
     assert.equal(COPY.en.title, "THE ENFORCER");
