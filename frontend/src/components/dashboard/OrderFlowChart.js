@@ -14,7 +14,7 @@ const buyFrac = (c) => {
   return (c.close - c.low) / range;
 };
 
-const enrich = (candles) =>
+export const enrich = (candles) =>
   candles.map((c) => {
     const f = buyFrac(c);
     const buy = c.volume * f;
@@ -184,7 +184,7 @@ const POSITION_TEXT = {
 const TREND_GLYPH = { building: "▲", fading: "▼", steady: "•", none: "" };
 const RECENT_BARS = 10;
 
-const DomView = ({ candles, lastClose, lines }) => {
+export const DomView = ({ candles, lastClose, lines, compact = false }) => {
   const ladder = useMemo(
     () => buildDomLadder(candles, { lines, recentBars: RECENT_BARS }),
     [candles, lines]
@@ -195,8 +195,11 @@ const DomView = ({ candles, lastClose, lines }) => {
     [lines, lastClose, ladder.step]
   );
   const currentRowRef = useRef(null);
+  const ladderBoxRef = useRef(null);
   useEffect(() => {
-    currentRowRef.current?.scrollIntoView({ block: "center" });
+    const box = ladderBoxRef.current;
+    const row = currentRowRef.current;
+    if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.clientHeight / 2;
   }, [ladder]);
 
   const readText = read.testing.length
@@ -228,13 +231,13 @@ const DomView = ({ candles, lastClose, lines }) => {
         </div>
       )}
       <div className="flex items-center gap-1.5 mb-1 px-0.5">
-        <span className="w-[4.25rem] shrink-0 text-right text-[0.5rem] font-mono text-zinc-600">SELL</span>
+        <span className={`${compact ? "w-10" : "w-[4.25rem]"} shrink-0 text-right text-[0.5rem] font-mono text-zinc-600`}>SELL</span>
         <span className="flex-1" />
-        <span className="w-16 shrink-0 text-center text-[0.5rem] font-mono text-zinc-600">PRICE</span>
+        <span className={`${compact ? "w-14" : "w-16"} shrink-0 text-center text-[0.5rem] font-mono text-zinc-600`}>PRICE</span>
         <span className="flex-1" />
-        <span className="w-[4.25rem] shrink-0 text-[0.5rem] font-mono text-zinc-600">BUY</span>
+        <span className={`${compact ? "w-10" : "w-[4.25rem]"} shrink-0 text-[0.5rem] font-mono text-zinc-600`}>BUY</span>
       </div>
-      <div className="max-h-80 overflow-y-auto space-y-[2px] pr-0.5">
+      <div ref={ladderBoxRef} className={`relative overflow-y-auto space-y-[2px] pr-0.5 ${compact ? "max-h-[24rem] lg:max-h-[30rem]" : "max-h-80"}`}>
         {ladder.rows.map((r) => {
           const sellW = (r.sell / ladder.maxSide) * 100;
           const buyW = (r.buy / ladder.maxSide) * 100;
@@ -248,7 +251,7 @@ const DomView = ({ candles, lastClose, lines }) => {
               title={`Session buy ${fmtV(r.buy)} · sell ${fmtV(r.sell)} — last ${RECENT_BARS} bars buy ${fmtV(r.recentBuy)} · sell ${fmtV(r.recentSell)} (${r.trend})`}
             >
               <span className="w-3 shrink-0 text-center text-[0.5rem] text-zinc-500">{TREND_GLYPH[r.trend]}</span>
-              <span className="w-14 shrink-0 text-right leading-tight">
+              <span className={`${compact ? "w-10" : "w-14"} shrink-0 text-right leading-tight`}>
                 <span className={`block text-[0.55rem] font-mono ${r.sell > 0 ? "text-[#FF3B30]" : "text-zinc-700"}`}>{fmtV(r.sell)}</span>
                 <span className="block text-[0.45rem] font-mono text-zinc-600">{fmtV(r.recentSell)}</span>
               </span>
@@ -257,7 +260,7 @@ const DomView = ({ candles, lastClose, lines }) => {
                   <div className="absolute right-0 top-0 h-full bg-[#FF3B30]" style={{ width: sellW > 0 ? `${(sellRecentW / sellW) * 100}%` : "0%" }} />
                 </div>
               </div>
-              <span className={`w-16 shrink-0 text-center leading-tight ${r.isCurrent ? "text-[#007AFF]" : r.isPoc ? "text-[#FFCC00]" : "text-zinc-400"}`}>
+              <span className={`${compact ? "w-14" : "w-16"} shrink-0 text-center leading-tight ${r.isCurrent ? "text-[#007AFF]" : r.isPoc ? "text-[#FFCC00]" : "text-zinc-400"}`}>
                 <span className={`block text-[0.55rem] font-mono ${r.isCurrent || r.isPoc ? "font-bold" : ""}`}>{fmtP(r.price)}</span>
                 <span className="block text-[0.45rem] font-mono">
                   {r.lines.map((l) => (
@@ -272,7 +275,7 @@ const DomView = ({ candles, lastClose, lines }) => {
                   <div className="absolute left-0 top-0 h-full bg-[#34C759]" style={{ width: buyW > 0 ? `${(buyRecentW / buyW) * 100}%` : "0%" }} />
                 </div>
               </div>
-              <span className="w-14 shrink-0 leading-tight">
+              <span className={`${compact ? "w-10" : "w-14"} shrink-0 leading-tight`}>
                 <span className={`block text-[0.55rem] font-mono ${r.buy > 0 ? "text-[#34C759]" : "text-zinc-700"}`}>{fmtV(r.buy)}</span>
                 <span className="block text-[0.45rem] font-mono text-zinc-600">{fmtV(r.recentBuy)}</span>
               </span>
