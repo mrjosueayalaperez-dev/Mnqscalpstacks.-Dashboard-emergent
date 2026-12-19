@@ -18,9 +18,14 @@ const {
 const {
   CHART_MATCH_COLORS,
   BUBBLE_LABEL,
+  INDICATOR_DEFS,
+  DEFAULT_INDICATORS,
+  normalizeIndicators,
   estimatedBubbles,
   chartFeedLabel,
 } = require("../src/components/dashboard/chartMatch");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const payload = {
   agentContext: {
@@ -183,5 +188,50 @@ describe("chart match", () => {
       chartFeedLabel({ candles: [1], source: "yahoo:NQ=F", stale: true }),
       /^STALE/
     );
+  });
+});
+
+describe("indicator panel + THE ENFORCER rename (Dec 19 evening)", () => {
+  it("founder indicator list: VWAP/EMA21/PRICE/EST BUBBLES/VOLUME on, RSI locked off", () => {
+    assert.deepEqual(
+      INDICATOR_DEFS.map((d) => d.key),
+      ["vwap", "ema21", "price", "bubbles", "volume", "rsi"]
+    );
+    assert.deepEqual(DEFAULT_INDICATORS, {
+      vwap: true, ema21: true, price: true, bubbles: true, volume: true, rsi: false,
+    });
+    // RSI can never be switched on via saved state; toggles persist otherwise
+    assert.equal(normalizeIndicators({ rsi: true, vwap: false }).rsi, false);
+    assert.equal(normalizeIndicators({ rsi: true, vwap: false }).vwap, false);
+    assert.equal(normalizeIndicators(null).ema21, true);
+    assert.equal(normalizeIndicators("junk").bubbles, true);
+  });
+
+  it("TV embed studies follow toggles, red VWAP + white EMA21, no RSI study", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "../src/lib/tvEmbedUrl.js"), "utf8");
+    assert.match(src, /"vwap\.vwap\.color": "#FF3B30"/);
+    assert.match(src, /moving average exponential\.plot\.color": "#FFFFFF"/);
+    assert.match(src, /ind\.vwap !== false/);
+    assert.match(src, /ind\.ema21 !== false/);
+    assert.doesNotMatch(src, /RSI@tv-basicstudies/);
+    const term = fs.readFileSync(
+      path.join(__dirname, "../src/components/LiveTerminalChart.js"), "utf8");
+    assert.match(term, /data-testid="indicator-panel"/);
+    assert.match(term, /indicator-toggle-\$\{d\.key\}/);
+    // founder layout order: 1m entry on top, 15m range at bottom
+    assert.ok(term.indexOf('"1m · ENTRY"') < term.indexOf('"15m · RANGE"'));
+  });
+
+  it("renamed THE ENFORCER / EL EJECUTOR, still read-only no execution authority", () => {
+    assert.equal(COPY.en.traderSlot, "THE ENFORCER");
+    assert.equal(COPY.en.title, "THE ENFORCER");
+    assert.equal(COPY.es.traderSlot, "EL EJECUTOR");
+    assert.equal(COPY.es.title, "EL EJECUTOR");
+    const refused = buildFallbackAnswer("moment", "buy 1 MNQ now", payload, "en");
+    assert.match(refused, /THE ENFORCER is read-only/);
+    assert.match(refused, /no execution authority/);
+    const refusedEs = buildFallbackAnswer("moment", "compra 1 MNQ", payload, "es");
+    assert.match(refusedEs, /EL EJECUTOR es solo lectura/);
   });
 });

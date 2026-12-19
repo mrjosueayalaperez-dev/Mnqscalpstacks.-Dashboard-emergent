@@ -1,5 +1,5 @@
 /**
- * Trader Intelligence copy + client SCRIPTED/CONTEXT fallback
+ * THE ENFORCER (dashboard intelligence) copy + client SCRIPTED/CONTEXT fallback
  * (founder two-intelligences, Dec 19, 2026).
  *
  * Primary path is POST /api/trader-intelligence/chat (auth, rate-
@@ -21,9 +21,9 @@ const TEACHER_URL =
 
 const COPY = {
   en: {
-    traderSlot: "TRADER",
+    traderSlot: "THE ENFORCER",
     teacherSlot: "TEACHER",
-    title: "Trader Intelligence",
+    title: "THE ENFORCER",
     subtitle: "Summary · Research · Tour · Moment — from the eight agents",
     paperOnly: "PAPER / EDUCATION ONLY · NO TRADE PERMISSION",
     modes: {
@@ -40,7 +40,7 @@ const COPY = {
     voice: "Voice question",
     listening: "Listening…",
     teacherNote:
-      "Teacher slot (education-only): M&Q University lessons — no journal, operator, or trade data. The teacher avatar below keeps its sway; this Trader slot answers read-only from dashboard agent data.",
+      "Teacher slot (education-only): M&Q University lessons — no journal, operator, or trade data. The teacher avatar below keeps its sway; THE ENFORCER answers read-only (name only — no execution authority) from dashboard agent data.",
     teacherOpen: "Open University",
     disclaimer:
       "Education and paper practice only — not financial advice, not a trade signal, and no order can be placed from here. Paper now; real money only behind separate written gates. Apex evaluations stay manual-only.",
@@ -49,9 +49,9 @@ const COPY = {
     sourceScripted: "SCRIPTED/CONTEXT",
   },
   es: {
-    traderSlot: "TRADER",
+    traderSlot: "EL EJECUTOR",
     teacherSlot: "TEACHER",
-    title: "Inteligencia Trader",
+    title: "EL EJECUTOR",
     subtitle: "Resumen · Investigación · Recorrido · Momento — desde los ocho agentes",
     paperOnly: "SOLO PAPER / EDUCACIÓN · SIN PERMISO PARA OPERAR",
     modes: {
@@ -68,7 +68,7 @@ const COPY = {
     voice: "Pregunta por voz",
     listening: "Escuchando…",
     teacherNote:
-      "Espacio Teacher (solo educación): lecciones de M&Q University — sin datos de diario, operador ni operaciones. El avatar del maestro abajo conserva su balanceo; este espacio Trader responde en solo lectura desde los datos de agentes del panel.",
+      "Espacio Teacher (solo educación): lecciones de M&Q University — sin datos de diario, operador ni operaciones. El avatar del maestro abajo conserva su balanceo; EL EJECUTOR responde en solo lectura (solo el nombre — sin autoridad de ejecución) desde los datos de agentes del panel.",
     teacherOpen: "Abrir University",
     disclaimer:
       "Solo educación y práctica paper — no es asesoramiento financiero, no es una señal de operación y desde aquí no se puede colocar ninguna orden. Paper ahora; dinero real solo detrás de puertas escritas separadas. Las evaluaciones Apex siguen solo manuales.",
@@ -160,17 +160,17 @@ const TOUR = {
   en: [
     "Dashboard tour (paper Command Center):",
     "• Execution strip + chart switcher (Standard / Footprint / Delta / Volume Profile / DOM). DOM is an ESTIMATED tape ladder, not true depth.",
-    "• MNQ Terminal 15m → 5m → 1m: red VWAP, white EMA21, orange last price, ESTIMATED volume bubbles (not BigTrades), honest DELAYED/STALE feed label, no RSI by default.",
+    "• MNQ Terminal 1m → 5m → 15m (founder TradingView layout): indicator panel toggles red VWAP, white EMA21, orange last price, ESTIMATED volume bubbles (not BigTrades, SIGNAL view), volume; RSI OFF. Honest DELAYED/STALE feed label.",
     "• Agent Context: A1 Director over A2–A9 evidence. Supporting only — no agent grants trade permission.",
-    "• Trader slot (this panel): summary/research/tour/moment from agent, gamma, journal and operator context. Teacher slot: University lessons; the avatar below keeps its sway.",
+    "• THE ENFORCER (this panel, read-only — name only, no execution authority): summary/research/tour/moment from agent, gamma, journal and operator context. Teacher slot: University lessons; the avatar below keeps its sway.",
     "• Checklist/journal/More Tools: discipline and review. Paper now; real money only behind separate written gates; Apex manual-only.",
   ],
   es: [
     "Recorrido del panel (Command Center paper):",
     "• Franja de ejecución + selector de gráfico (Standard / Footprint / Delta / Volume Profile / DOM). El DOM es cinta ESTIMADA, no profundidad real.",
-    "• Terminal MNQ 15m → 5m → 1m: VWAP rojo, EMA21 blanca, último precio naranja, burbujas de volumen ESTIMADAS (no BigTrades), etiqueta honesta DELAYED/STALE, sin RSI por defecto.",
+    "• Terminal MNQ 1m → 5m → 15m (layout TradingView del fundador): panel de indicadores con VWAP rojo, EMA21 blanca, último precio naranja, burbujas de volumen ESTIMADAS (no BigTrades, vista SIGNAL), volumen; RSI OFF. Etiqueta honesta DELAYED/STALE.",
     "• Contexto de Agentes: Director A1 sobre la evidencia A2–A9. Solo apoyo — ningún agente otorga permiso para operar.",
-    "• Espacio Trader (este panel): resumen/investigación/recorrido/momento desde agentes, gamma, diario y operador. Espacio Teacher: lecciones de University; el avatar abajo conserva su balanceo.",
+    "• EL EJECUTOR (este panel, solo lectura — solo el nombre, sin autoridad de ejecución): resumen/investigación/recorrido/momento desde agentes, gamma, diario y operador. Espacio Teacher: lecciones de University; el avatar abajo conserva su balanceo.",
     "• Checklist/diario/Más Herramientas: disciplina y revisión. Paper ahora; dinero real solo detrás de puertas escritas separadas; Apex solo manual.",
   ],
 };
@@ -214,8 +214,8 @@ function buildFallbackAnswer(mode, question, payload, lang) {
   if (isExecutionRequest(question)) {
     const refusal =
       lang === "es"
-        ? "No puedo colocar, enrutar, armar, cerrar ni cancelar nada \u2014 Inteligencia Trader es solo lectura (educaci\u00f3n/paper), sin herramientas de escritura."
-        : "I can't place, route, arm, flatten, or cancel anything \u2014 Trader Intelligence is read-only (education/paper), with no write tools.";
+        ? "No puedo colocar, enrutar, armar, cerrar ni cancelar nada \u2014 EL EJECUTOR es solo lectura (el nombre no da autoridad de ejecución) (educaci\u00f3n/paper), sin herramientas de escritura."
+        : "I can't place, route, arm, flatten, or cancel anything \u2014 THE ENFORCER is read-only (the name grants no execution authority) (education/paper), with no write tools.";
     return [head, refusal, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
   }
   if (!ctx && mode !== "tour") {
