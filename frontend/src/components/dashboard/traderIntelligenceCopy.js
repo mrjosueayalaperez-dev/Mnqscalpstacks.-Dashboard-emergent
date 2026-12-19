@@ -58,6 +58,12 @@ const COPY = {
     voiceError: "I did not catch that — tap the microphone and try again, or type it.",
     you: "You",
     enforcer: "THE ENFORCER",
+    exitWalk: "Exit tour",
+    restartWalk: "Restart",
+    repeatStep: "Repeat",
+    walkVoiceHint: "Say: next · back · repeat · stop — or ask me anything",
+    walkShowing: "Showing you this section",
+    walkAskStep: "Ask about this step:",
   },
   es: {
     traderSlot: "EL EJECUTOR",
@@ -97,6 +103,12 @@ const COPY = {
     voiceError: "No lo capté — toca el micrófono e inténtalo de nuevo, o escríbelo.",
     you: "Tú",
     enforcer: "EL EJECUTOR",
+    exitWalk: "Salir del recorrido",
+    restartWalk: "Reiniciar",
+    repeatStep: "Repetir",
+    walkVoiceHint: "Di: siguiente · atrás · repetir · detener — o pregúntame lo que sea",
+    walkShowing: "Te muestro esta sección",
+    walkAskStep: "Pregunta sobre este paso:",
   },
 };
 
@@ -283,6 +295,86 @@ function feedLine(ctx, lang) {
     : `Feed (A2): ${a2.status} · last bar ${last} ET · source ${rec.data_source || "—"} (${rec.data_label || "DELAYED"}).`;
 }
 
+
+/**
+ * Walkthrough v2 (founder Dec 19, 2026 — "new version"): each step
+ * points at a real dashboard section (data-testid anchors, first
+ * match wins, fallbacks for student/operator role views), carries
+ * its own live-context line, suggested questions, and voice
+ * commands (next/back/repeat/stop EN/ES). Highlighting/scrolling
+ * lives in the component; this stays pure logic for node --test.
+ */
+const WALK_TARGETS = [
+  ["live-terminal-chart", "trading-app"],
+  ["indicator-panel", "live-terminal-chart"],
+  ["dom-panel", "chart-mode-btn", "live-terminal-chart"],
+  ["agent-context-panel"],
+  ["connect-oversight"],
+  ["execution-panel", "student-training-panel", "risk-enforcer-card"],
+  ["trader-intelligence-dock"],
+];
+
+const WALK_CHIPS = {
+  en: [
+    ["What is happening?", "Why are we waiting?"],
+    ["Explain VWAP and EMA21", "Are the bubbles real?"],
+    ["Explain the DOM", "What is DISPLAY-ONLY?"],
+    ["Which agents need attention?", "What does gamma say?"],
+    ["What does Connect Oversight do?", "Can Connect trade?"],
+    ["What are the risk limits?", "Are we flat or in a position?"],
+    ["Who are you?", "How do I learn in University?"],
+  ],
+  es: [
+    ["¿Qué está pasando?", "¿Por qué esperamos?"],
+    ["Explica VWAP y EMA21", "¿Las burbujas son reales?"],
+    ["Explica el DOM", "¿Qué es DISPLAY-ONLY?"],
+    ["¿Qué agentes necesitan atención?", "¿Qué dice gamma?"],
+    ["¿Qué hace Connect Oversight?", "¿Connect puede operar?"],
+    ["¿Cuáles son los límites de riesgo?", "¿Estamos planos o en posición?"],
+    ["¿Quién eres?", "¿Cómo aprendo en University?"],
+  ],
+};
+
+/** Per-step live line from real payload only; missing stays missing. */
+function stepLiveLine(payload, lang, step) {
+  const ctx = (payload && payload.agentContext) || null;
+  switch (step) {
+    case 0:
+      return liveNowLine(payload, lang);
+    case 1:
+      return feedLine(ctx, lang);
+    case 2:
+      return lang === "es"
+        ? "Etiqueta honesta: ESTIMADO desde la cinta retrasada — no profundidad real, no BigTrades."
+        : "Honest label: ESTIMATED from the delayed tape — not true depth, not BigTrades.";
+    case 3: {
+      const lines = agentLines(ctx, lang);
+      return lines.length
+        ? lines.join("\n")
+        : lang === "es"
+          ? "Agentes: contexto no disponible en este ciclo."
+          : "Agents: context unavailable this cycle.";
+    }
+    case 4:
+      return directorLine(ctx, lang);
+    case 5:
+      return [operatorLine(payload && payload.operator, lang),
+              journalLine(payload && payload.journal, lang)].join("\n");
+    default:
+      return gammaLine(payload && payload.gamma, ctx, lang);
+  }
+}
+
+/** Voice/text tour commands EN/ES; null = treat as a question. */
+function parseWalkCommand(text) {
+  const q = String(text || "").trim().toLowerCase().replace(/[.!¡!¿?]+$/g, "");
+  if (/^(next|continue|go on|siguiente|continúa|continua|seguir)$/.test(q)) return "next";
+  if (/^(back|previous|go back|atrás|atras|anterior|volver)$/.test(q)) return "back";
+  if (/^(repeat|again|say it again|repetir|otra vez|repítelo|repitelo)$/.test(q)) return "repeat";
+  if (/^(stop|exit|end|done|detener|salir|terminar|fin)$/.test(q)) return "stop";
+  return null;
+}
+
 /** Live "what is happening" lines from real payload only. */
 function liveNowLine(payload, lang) {
   const ctx = (payload && payload.agentContext) || null;
@@ -404,7 +496,7 @@ function buildFallbackAnswer(mode, question, payload, lang) {
     if (/happening|looking at|walk|tour|explain.*dashboard|pasando|mirando|recorrido|explica.*panel|qué pasa|que pasa/.test(q)) {
       body.push(liveNowLine(payload, lang));
     }
-    if (/dom|footprint|delta|volume profile|depth|profundidad/.test(q)) {
+    if (/dom|footprint|delta|volume profile|depth|profundidad|display-only|bubble|burbuja/.test(q)) {
       body.push(
         lang === "es"
           ? "DOM/Footprint/Delta/Volume Profile (selector azul): ESTIMADOS desde la cinta retrasada — el DOM no es profundidad real y las burbujas no son BigTrades. Las líneas DISPLAY-ONLY no son operaciones del diario."
@@ -460,6 +552,13 @@ function buildFallbackAnswer(mode, question, payload, lang) {
           : "Chart: red VWAP, white EMA21, orange last price; ESTIMATED bubbles, not BigTrades. I only quote values present in context — nothing invented."
       );
     }
+    if (/university|universidad|learn|aprend|teacher|maestro|lesson|lecci/.test(q)) {
+      body.push(
+        lang === "es"
+          ? "M&Q University (espacio TEACHER): lecciones gratuitas EN/ES, modo entrenamiento y el avatar maestro — educación solamente, sin datos de operaciones. Abre el espacio TEACHER arriba para entrar."
+          : "M&Q University (TEACHER slot): free EN/ES lessons, training mode and the teacher avatar — education only, no trade data. Open the TEACHER slot above to enter."
+      );
+    }
     if (/real|live|dinero|money|apex|prop/.test(q)) {
       body.push(
         lang === "es"
@@ -487,6 +586,10 @@ module.exports = {
   COPY,
   TOUR,
   WALKTHROUGH,
+  WALK_TARGETS,
+  WALK_CHIPS,
+  stepLiveLine,
+  parseWalkCommand,
   liveNowLine,
   feedLine,
   cleanForSpeech,

@@ -1,13 +1,16 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import {
   COPY,
   MODES,
   TEACHER_URL,
   WALKTHROUGH,
+  WALK_TARGETS,
+  WALK_CHIPS,
   buildFallbackAnswer,
   cleanForSpeech,
-  liveNowLine,
+  parseWalkCommand,
+  stepLiveLine,
 } from "./traderIntelligenceCopy";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -18,13 +21,14 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
  * Two-slot dock in the avatar corner, ABOVE the University teacher
  * tile (which keeps its idle sway untouched): Teacher slot links to
  * M&Q University, Trader slot is active here. Summary / Research /
- * Tour / Moment Q&A in EN/ES, text + voice, grounded only in real
+ * Tour v2 (guided highlight walkthrough) / Moment Q&A in EN/ES,
+ * text + voice, grounded only in real
  * backend agent-context / gamma / journal / operator state.
  *
  * Primary: POST /api/trader-intelligence/chat (auth, rate-limited,
  * AI only from keys already in the backend env — no key in frontend).
  * Fallback: deterministic composition from the same read surfaces,
- * labeled SCRIPTED/CONTEXT. Read-only: no arm/flatten/order control
+ * labeled SCRIPTED/CONTEXT. Read-only: no execution control
  * exists in this component, by construction.
  */
 export default function TraderIntelligence() {
@@ -46,7 +50,8 @@ export default function TraderIntelligence() {
     () => localStorage.getItem("enforcer_auto_speak") === "1"
   );
   const [walkStep, setWalkStep] = useState(null);
-  const [walkLive, setWalkLive] = useState("");
+  const [walkPayload, setWalkPayload] = useState(null);
+  const highlightRef = useRef(null);
   const autoSpeakRef = useRef(autoSpeak);
   autoSpeakRef.current = autoSpeak;
   const lastAskRef = useRef(0);
@@ -77,13 +82,88 @@ export default function TraderIntelligence() {
     [fetchPayload, lang]
   );
 
-  const startWalkthrough = useCallback(async () => {
-    setMode("tour");
-    setWalkStep(0);
-    setWalkLive("");
-    const payload = await fetchPayload();
-    setWalkLive(liveNowLine(payload, lang));
-  }, [fetchPayload, lang]);
+  const clearHighlight = useCallback(() => {
+    const el = highlightRef.current;
+    if (el) {
+      el.style.outline = el.dataset.enforcerPrevOutline || "";
+      el.style.outlineOffset = "";
+      el.style.boxShadow = el.dataset.enforcerPrevShadow || "";
+      delete el.dataset.enforcerPrevOutline;
+      delete el.dataset.enforcerPrevShadow;
+      highlightRef.current = null;
+    }
+  }, []);
+
+  const startWalkthrough = useCallback(
+    async (restart = false) => {
+      setMode("tour");
+      const saved = restart
+        ? 0
+        : Math.min(
+            Math.max(parseInt(localStorage.getItem("enforcer_walk_step") || "0", 10) || 0, 0),
+            WALKTHROUGH[lang].length - 1
+          );
+      setWalkStep(saved);
+      setWalkPayload(await fetchPayload());
+    },
+    [fetchPayload, lang]
+  );
+
+  const exitWalkthrough = useCallback(() => {
+    clearHighlight();
+    try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+    setSpeaking(false);
+    setWalkStep(null);
+  }, [clearHighlight]);
+
+  const speakStep = useCallback(
+    (step, payload) => {
+      const live = payload ? stepLiveLine(payload, lang, step) : "";
+      speakText(
+        cleanForSpeech(
+          WALKTHROUGH[lang][step].title + ". " +
+            (live ? live + ". " : "") + WALKTHROUGH[lang][step].body
+        )
+      );
+    },
+    // speakText is re-created each render; lang drives the copy.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang]
+  );
+
+  const goStep = useCallback(
+    async (step) => {
+      const clamped = Math.min(Math.max(step, 0), WALKTHROUGH[lang].length - 1);
+      setWalkStep(clamped);
+      localStorage.setItem("enforcer_walk_step", String(clamped));
+      const payload = await fetchPayload(); // fresh live line each step
+      setWalkPayload(payload);
+      if (autoSpeakRef.current) speakStep(clamped, payload);
+    },
+    [fetchPayload, lang, speakStep]
+  );
+
+  // v2: scroll to + ring-highlight the real section for this step.
+  useEffect(() => {
+    if (walkStep === null) return undefined;
+    clearHighlight();
+    const targets = WALK_TARGETS[walkStep] || [];
+    let el = null;
+    for (const id of targets) {
+      el = document.querySelector(`[data-testid="${id}"]`);
+      if (el) break;
+    }
+    if (!el) return undefined;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    el.dataset.enforcerPrevOutline = el.style.outline || "";
+    el.dataset.enforcerPrevShadow = el.style.boxShadow || "";
+    el.style.outline = "2px solid #34C759";
+    el.style.outlineOffset = "3px";
+    el.style.boxShadow = "0 0 0 4px rgba(212,175,55,0.35), 0 0 24px rgba(52,199,89,0.35)";
+    highlightRef.current = el;
+    return clearHighlight;
+  }, [walkStep, clearHighlight]);
 
   const ask = useCallback(
     async (askMode, askQuestion) => {
@@ -172,8 +252,15 @@ export default function TraderIntelligence() {
       rec.onresult = (ev) => {
         const text = ev.results?.[0]?.[0]?.transcript || "";
         if (text) {
-          setQuestion(text);
-          ask(mode, text);
+          const cmd = walkStep !== null ? parseWalkCommand(text) : null;
+          if (cmd === "next") goStep(walkStep + 1);
+          else if (cmd === "back") goStep(walkStep - 1);
+          else if (cmd === "repeat") speakStep(walkStep, walkPayload);
+          else if (cmd === "stop") exitWalkthrough();
+          else {
+            setQuestion(text);
+            ask(mode, text);
+          }
         }
       };
       rec.onend = () => setListening(false);
@@ -277,7 +364,7 @@ export default function TraderIntelligence() {
                       if (m === "tour") {
                         startWalkthrough();
                       } else {
-                        setWalkStep(null);
+                        exitWalkthrough();
                         setMode(m);
                         ask(m, m === "moment" ? question : "");
                       }
@@ -336,28 +423,66 @@ export default function TraderIntelligence() {
                   className="mt-2 rounded-sm border border-[#34C759]/40 bg-black/50 p-2"
                   data-testid="enforcer-walkthrough"
                 >
-                  <p className="text-[0.6rem] font-black tracking-widest text-[#34C759]">
-                    {t.step} {walkStep + 1} {t.of} {WALKTHROUGH[lang].length}
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[0.6rem] font-black tracking-widest text-[#34C759]">
+                      {t.step} {walkStep + 1} {t.of} {WALKTHROUGH[lang].length}
+                      {" · "}{t.walkShowing}
+                    </p>
+                    <button
+                      onClick={exitWalkthrough}
+                      data-testid="enforcer-walk-exit"
+                      className="rounded-sm border border-white/15 px-2 py-0.5 text-[0.6rem] font-bold text-zinc-300"
+                    >
+                      ✕ {t.exitWalk}
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex gap-1" data-testid="enforcer-walk-dots">
+                    {WALKTHROUGH[lang].map((step, i) => (
+                      <button
+                        key={step.title}
+                        onClick={() => goStep(i)}
+                        aria-label={`${t.step} ${i + 1}: ${step.title}`}
+                        aria-current={i === walkStep}
+                        data-testid={`enforcer-walk-dot-${i}`}
+                        className={`h-1.5 flex-1 rounded-full ${
+                          i === walkStep ? "bg-[#34C759]" : i < walkStep ? "bg-[#d4af37]" : "bg-white/15"
+                        }`}
+                      />
+                    ))}
+                  </div>
                   <h3 className="mt-1 text-xs font-black text-white">
                     {WALKTHROUGH[lang][walkStep].title}
                   </h3>
-                  {walkStep === 0 && (
-                    <div data-testid="enforcer-walk-live">
-                      <p className="mt-1 text-[0.65rem] font-bold text-amber-400">
-                        {t.walkLive}
-                      </p>
-                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
-                        {walkLive || t.thinking}
-                      </p>
-                    </div>
-                  )}
+                  <div data-testid="enforcer-walk-live">
+                    <p className="mt-1 text-[0.65rem] font-bold text-amber-400">
+                      {t.walkLive}
+                    </p>
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
+                      {walkPayload ? stepLiveLine(walkPayload, lang, walkStep) : t.thinking}
+                    </p>
+                  </div>
                   <p className="mt-1 text-xs leading-relaxed text-zinc-200">
                     {WALKTHROUGH[lang][walkStep].body}
                   </p>
+                  <p className="mt-2 text-[0.6rem] font-bold tracking-wider text-zinc-400">
+                    {t.walkAskStep}
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1.5" data-testid="enforcer-walk-chips">
+                    {(WALK_CHIPS[lang][walkStep] || []).map((chip) => (
+                      <button
+                        key={chip}
+                        onClick={() => { setQuestion(chip); ask("moment", chip); }}
+                        disabled={busy}
+                        data-testid="enforcer-walk-chip"
+                        className="rounded-full border border-[#d4af37]/50 px-2 py-1 text-[0.65rem] font-bold text-[#f0d27a] disabled:opacity-50"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <button
-                      onClick={() => setWalkStep((s) => Math.max(0, s - 1))}
+                      onClick={() => goStep(walkStep - 1)}
                       disabled={walkStep === 0}
                       data-testid="enforcer-walk-back"
                       className="rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200 disabled:opacity-40"
@@ -365,24 +490,29 @@ export default function TraderIntelligence() {
                       ← {t.back}
                     </button>
                     <button
-                      onClick={() =>
-                        speakText(
-                          cleanForSpeech(
-                            (walkStep === 0 && walkLive ? walkLive + ". " : "") +
-                              WALKTHROUGH[lang][walkStep].title +
-                              ". " +
-                              WALKTHROUGH[lang][walkStep].body
-                          )
-                        )
-                      }
+                      onClick={() => speakStep(walkStep, walkPayload)}
                       data-testid="enforcer-walk-speak"
                       className="rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200"
                     >
                       🔊 {t.speak}
                     </button>
+                    <button
+                      onClick={() => speakStep(walkStep, walkPayload)}
+                      data-testid="enforcer-walk-repeat"
+                      className="rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200"
+                    >
+                      ↻ {t.repeatStep}
+                    </button>
+                    <button
+                      onClick={() => startWalkthrough(true)}
+                      data-testid="enforcer-walk-restart"
+                      className="rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200"
+                    >
+                      {t.restartWalk}
+                    </button>
                     {walkStep < WALKTHROUGH[lang].length - 1 ? (
                       <button
-                        onClick={() => setWalkStep((s) => s + 1)}
+                        onClick={() => goStep(walkStep + 1)}
                         data-testid="enforcer-walk-next"
                         className="rounded-sm bg-[#34C759] px-3 py-1 text-[0.65rem] font-black text-black"
                       >
@@ -391,7 +521,8 @@ export default function TraderIntelligence() {
                     ) : (
                       <button
                         onClick={() => {
-                          setWalkStep(null);
+                          exitWalkthrough();
+                          localStorage.setItem("enforcer_walk_step", "0");
                           setMode("moment");
                         }}
                         data-testid="enforcer-walk-done"
@@ -401,6 +532,9 @@ export default function TraderIntelligence() {
                       </button>
                     )}
                   </div>
+                  <p className="mt-2 text-[0.6rem] text-zinc-500" data-testid="enforcer-walk-voice-hint">
+                    🎙 {t.walkVoiceHint}
+                  </p>
                 </div>
               )}
 
@@ -474,7 +608,7 @@ export default function TraderIntelligence() {
       )}
 
       <button
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { if (open) exitWalkthrough(); setOpen((v) => !v); }}
         data-testid="trader-intelligence-toggle"
         aria-expanded={open}
         className="rounded-full border border-[#34C759]/70 bg-[#0D0D0F]/95 px-3 py-2 text-[0.65rem] font-black tracking-widest text-[#34C759] shadow-xl"

@@ -13,6 +13,10 @@ const {
   COPY,
   MODES,
   WALKTHROUGH,
+  WALK_TARGETS,
+  WALK_CHIPS,
+  stepLiveLine,
+  parseWalkCommand,
   buildFallbackAnswer,
   cleanForSpeech,
   isExecutionRequest,
@@ -286,6 +290,66 @@ describe("enforcer walkthrough (founder Dec 19)", () => {
     assert.match(src, /enforcer-auto-speak/);
     assert.match(src, /voiceUnsupported/);
     assert.match(src, /history: history\.slice\(-6\)/);
+    assert.doesNotMatch(src, /arm|flatten|placeOrder/i);
+  });
+});
+
+
+describe("enforcer walkthrough v2 (founder Dec 19, new version)", () => {
+  it("every step targets a real dashboard section with fallbacks", () => {
+    assert.equal(WALK_TARGETS.length, 7);
+    assert.deepEqual(WALK_TARGETS[1], ["indicator-panel", "live-terminal-chart"]);
+    assert.ok(WALK_TARGETS[2].includes("dom-panel"));
+    assert.deepEqual(WALK_TARGETS[3], ["agent-context-panel"]);
+    assert.deepEqual(WALK_TARGETS[4], ["connect-oversight"]);
+    assert.ok(WALK_TARGETS[5].includes("student-training-panel"));
+    assert.ok(WALK_TARGETS.every((t) => t.length >= 1));
+  });
+
+  it("per-step live lines grounded, EN/ES, invent nothing", () => {
+    assert.match(stepLiveLine(payload, "en", 0), /Director brief/);
+    assert.match(stepLiveLine(payload, "en", 2), /ESTIMATED/);
+    assert.match(stepLiveLine(payload, "es", 2), /ESTIMADO/);
+    assert.match(stepLiveLine(payload, "en", 3), /A1 — Director: ATTENTION/);
+    assert.match(stepLiveLine(payload, "en", 5), /89\.5/);
+    const down = { agentContext: null, gamma: null, operator: null, journal: null };
+    assert.match(stepLiveLine(down, "en", 3), /unavailable/);
+    assert.doesNotMatch(stepLiveLine(down, "en", 0), /Director brief \(paper\)/);
+  });
+
+  it("voice commands next/back/repeat/stop EN/ES, questions pass through", () => {
+    assert.equal(parseWalkCommand("next"), "next");
+    assert.equal(parseWalkCommand("Siguiente."), "next");
+    assert.equal(parseWalkCommand("atrás"), "back");
+    assert.equal(parseWalkCommand("repeat"), "repeat");
+    assert.equal(parseWalkCommand("otra vez"), "repeat");
+    assert.equal(parseWalkCommand("stop"), "stop");
+    assert.equal(parseWalkCommand("detener"), "stop");
+    assert.equal(parseWalkCommand("what is happening?"), null);
+    assert.equal(parseWalkCommand(""), null);
+  });
+
+  it("chips EN/ES parity and chip questions answer grounded", () => {
+    assert.equal(WALK_CHIPS.en.length, 7);
+    assert.equal(WALK_CHIPS.es.length, 7);
+    assert.ok(WALK_CHIPS.en.every((c) => c.length === 2));
+    assert.match(buildFallbackAnswer("moment", "Are the bubbles real?", payload, "en"), /not BigTrades/);
+    assert.match(buildFallbackAnswer("moment", "What is DISPLAY-ONLY?", payload, "en"), /not journal trades/);
+    assert.match(buildFallbackAnswer("moment", "How do I learn in University?", payload, "en"), /TEACHER slot/);
+    assert.match(buildFallbackAnswer("moment", "¿Cómo aprendo en University?", payload, "es"), /TEACHER/);
+  });
+
+  it("component highlights/scrolls, dots/chips/exit, still read-only", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "../src/components/dashboard/TraderIntelligence.js"), "utf8");
+    assert.match(src, /WALK_TARGETS\[walkStep\]/);
+    assert.match(src, /scrollIntoView/);
+    assert.match(src, /enforcer-walk-dots/);
+    assert.match(src, /enforcer-walk-chip/);
+    assert.match(src, /enforcer-walk-exit/);
+    assert.match(src, /enforcer-walk-voice-hint/);
+    assert.match(src, /parseWalkCommand\(text\)/);
+    assert.match(src, /prefers-reduced-motion/);
     assert.doesNotMatch(src, /arm|flatten|placeOrder/i);
   });
 });
