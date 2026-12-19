@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, ColorType, LineStyle } from "lightweight-charts";
+import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries, ColorType, LineStyle } from "lightweight-charts";
 import { CHART_MATCH_COLORS, BUBBLE_LABEL, LEGEND, estimatedBubbles, chartFeedLabel } from "./chartMatch";
 import { DISPLAY_LABEL, displayLineTitle, displaySignalMeta } from "./displaySignal";
 
@@ -69,7 +69,14 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
     });
     const mkLine = (color) =>
       chart.addSeries(LineSeries, { color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-    seriesRef.current = { candles, ema21: mkLine(CHART_MATCH_COLORS.ema21), vwap: mkLine(CHART_MATCH_COLORS.vwap) };
+    // Volume histogram pinned to the bottom of the pane (founder layout).
+    const volume = chart.addSeries(HistogramSeries, {
+      priceScaleId: "",
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    chart.priceScale("").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    seriesRef.current = { candles, ema21: mkLine(CHART_MATCH_COLORS.ema21), vwap: mkLine(CHART_MATCH_COLORS.vwap), volume };
     markersRef.current = createSeriesMarkers(candles, []);
     chartRef.current = chart;
     return () => { chart.remove(); chartRef.current = null; };
@@ -89,6 +96,15 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
         seriesRef.current.candles.setData(shifted);
         seriesRef.current.ema21.setData(shift(data.ema21 || []));
         seriesRef.current.vwap.setData(shift(data.vwap || []));
+        seriesRef.current.volume?.setData(
+          shifted
+            .filter((c) => typeof c.volume === "number")
+            .map((c) => ({
+              time: c.time,
+              value: c.volume,
+              color: c.close >= c.open ? "rgba(52,199,89,0.45)" : "rgba(255,59,48,0.45)",
+            }))
+        );
         // ESTIMATED volume bubbles from bar volume only (chartMatch.js).
         markersRef.current?.setMarkers(
           indicators?.bubbles === false ? [] : estimatedBubbles(shifted)
@@ -114,7 +130,8 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
     s.vwap?.applyOptions({ visible: indicators?.vwap !== false });
     s.ema21?.applyOptions({ visible: indicators?.ema21 !== false });
     s.candles.applyOptions({ priceLineVisible: indicators?.price !== false });
-  }, [indicators?.vwap, indicators?.ema21, indicators?.price]);
+    s.volume?.applyOptions({ visible: indicators?.volume !== false });
+  }, [indicators?.vwap, indicators?.ema21, indicators?.price, indicators?.volume]);
 
   // Active signal levels (falls back to the latest punch)
   useEffect(() => {
@@ -162,7 +179,7 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
     <div className="relative w-full h-full" data-testid={`signal-chart-${interval}`}>
       <div ref={holderRef} className="absolute inset-0" />
       <div className="absolute top-1.5 right-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10" data-testid="chart-match-legend">
-        <span className="flex items-center gap-1.5 text-[0.55rem] font-black tracking-widest">
+        <span className="flex flex-wrap items-center gap-1.5 text-[0.6rem] font-black tracking-widest">
           {LEGEND.en.map((l) => (
             <span key={l.key} style={{ color: l.color, opacity: indicators?.[l.key] === false ? 0.3 : 1 }}>
               — {l.label}{indicators?.[l.key] === false ? " OFF" : ""}

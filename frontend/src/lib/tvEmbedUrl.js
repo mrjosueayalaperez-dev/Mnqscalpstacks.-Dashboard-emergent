@@ -42,6 +42,7 @@ export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDa
   if (ind.volume !== false) studies.push({ id: "Volume@tv-basicstudies" });
   params.set("studies", JSON.stringify(studies));
   params.set("studies_overrides", JSON.stringify({
+    "moving average exponential.length": 21,
     "moving average exponential.plot.color": "#FFFFFF",
     "moving average exponential.plot.linewidth": 2,
     "vwap.vwap.color": "#FF3B30",

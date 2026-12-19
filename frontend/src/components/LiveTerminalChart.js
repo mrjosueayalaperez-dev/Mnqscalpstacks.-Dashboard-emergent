@@ -8,7 +8,7 @@ import { INDICATOR_DEFS, normalizeIndicators } from "@/components/dashboard/char
 
 const INTERVALS = [
   { label: "SIGNAL", tv: "signal" },
-  { label: "15m+5m+1m", tv: "stack" },
+  { label: "TV 1m+5m+15m", tv: "stack" },
   { label: "1m", tv: "1" },
   { label: "5m", tv: "5" },
   { label: "15m", tv: "15" },
@@ -136,10 +136,10 @@ const SignalBar = ({ tick }) => {
  */
 const IndicatorPanel = ({ indicators, onToggle }) => (
   <div
-    className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-white/10 bg-black/40"
+    className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b border-white/10 bg-black/60"
     data-testid="indicator-panel"
   >
-    <span className="text-[0.55rem] uppercase tracking-[0.2em] text-zinc-500 mr-1">
+    <span className="text-[0.65rem] font-black uppercase tracking-[0.2em] text-zinc-300 mr-1 w-full sm:w-auto">
       Indicators · MNQ.SCALP.STACKS
     </span>
     {INDICATOR_DEFS.map((d) => {
@@ -153,7 +153,7 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
           data-testid={`indicator-toggle-${d.key}`}
           aria-pressed={on}
           title={d.lockedOff ? "RSI is not in the founder TradingView layout" : d.note.en}
-          className={`flex items-center gap-1.5 px-2 py-1 rounded-sm border text-[0.6rem] font-mono font-bold tracking-wider transition-colors ${
+          className={`flex items-center gap-1.5 px-2.5 py-2 rounded-sm border text-[0.7rem] font-mono font-bold tracking-wider transition-colors ${
             on
               ? "bg-white/10 border-white/25 text-white"
               : "bg-white/[0.02] border-white/10 text-zinc-500"
@@ -168,8 +168,8 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
         </button>
       );
     })}
-    <span className="text-[0.55rem] font-mono text-zinc-500" data-testid="indicator-panel-note">
-      EST bubbles + orange price: SIGNAL view · bubbles ESTIMATED, not BigTrades
+    <span className="text-[0.65rem] font-mono text-zinc-400 w-full sm:w-auto" data-testid="indicator-panel-note">
+      VWAP · EMA21 · orange price · EST bubbles · volume — ON by default · bubbles ESTIMATED, not BigTrades
     </span>
   </div>
 );
@@ -181,10 +181,15 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
  */
 export default function LiveTerminalChart() {
   const { tick, connected } = useMnqLive();
-  const [interval, setInterval_] = useState(() => localStorage.getItem("terminal_tf") || "stack");
+  // Phone fix (Dec 19): default to native SIGNAL view — it is the only
+  // view that draws ALL founder indicators (red VWAP, white EMA21,
+  // orange price, EST bubbles, volume). The TV embed stack cannot draw
+  // bubbles/price and its studies may not render on phone/weekend.
+  // Fresh v2 keys: stale saved view/toggles must not hide indicators.
+  const [interval, setInterval_] = useState(() => localStorage.getItem("terminal_tf_v2") || "signal");
   const [indicators, setIndicators] = useState(() => {
     try {
-      return normalizeIndicators(JSON.parse(localStorage.getItem("mnq_indicators_v1") || "null"));
+      return normalizeIndicators(JSON.parse(localStorage.getItem("mnq_indicators_v2") || "null"));
     } catch {
       return normalizeIndicators(null);
     }
@@ -192,19 +197,19 @@ export default function LiveTerminalChart() {
   const toggleIndicator = (key) =>
     setIndicators((prev) => {
       const next = normalizeIndicators({ ...prev, [key]: !prev[key] });
-      localStorage.setItem("mnq_indicators_v1", JSON.stringify(next));
+      localStorage.setItem("mnq_indicators_v2", JSON.stringify(next));
       return next;
     });
   const pickInterval = (tv) => {
     setInterval_(tv);
-    localStorage.setItem("terminal_tf", tv);
+    localStorage.setItem("terminal_tf_v2", tv);
   };
 
   // Auto-flip to SIGNAL view the moment a new LIVE punch fires (event from ExecutionPanel)
   useEffect(() => {
     const flip = () => {
       setInterval_("signal");
-      localStorage.setItem("terminal_tf", "signal");
+      localStorage.setItem("terminal_tf_v2", "signal");
     };
     window.addEventListener("mnq:new-live-signal", flip);
     return () => window.removeEventListener("mnq:new-live-signal", flip);
