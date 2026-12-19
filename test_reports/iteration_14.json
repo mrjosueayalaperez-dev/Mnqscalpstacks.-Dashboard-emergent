@@ -13,7 +13,7 @@
   ],
   "updated_files": ["/app/backend/tests/test_iteration14_cleanup.py"],
   "success_rate": {"backend": "100% (8/8)", "frontend": "100% on the flows requested"},
-  "test_credentials": "admin: operator@mnqscalpstacks.com / ScalpStacks!2026",
+  "test_credentials": "admin: [REDACTED-EMAIL] / [REDACTED-COMPROMISED-CREDENTIAL]",
   "seed_data_creation": "POST /api/seed executed once during backend tests — watchlist stays MNQ-only per new seed_data (verified via GET /api/watchlist after seed).",
   "retest_needed": false,
   "main_agent_can_self_test": true,

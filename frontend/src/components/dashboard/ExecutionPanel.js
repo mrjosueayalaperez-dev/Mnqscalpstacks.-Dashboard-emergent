@@ -98,7 +98,7 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
     if (!canSeeOperatorControls(user)) return; // PR B: no operator reads for students
     try {
       const [s, sig] = await Promise.all([
-        axios.get(`${API}/operator/state`),
+        axios.get(`${API}/operator/state`, { withCredentials: true }),
         axios.get(`${API}/signals?limit=1&status=active`),
       ]);
       setState(s.data);

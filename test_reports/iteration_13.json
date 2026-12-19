@@ -20,7 +20,7 @@
   ],
   "updated_files": [],
   "success_rate": {"backend": "not tested (per request)", "frontend": "100% (all listed flows pass)"},
-  "test_credentials": "admin: operator@mnqscalpstacks.com / ScalpStacks!2026 (from /app/memory/test_credentials.md)",
+  "test_credentials": "admin: [REDACTED-EMAIL] / [REDACTED-COMPROMISED-CREDENTIAL] (from /app/memory/test_credentials.md)",
   "seed_data_creation": "None — an active SHORT MNQ signal was already present from prior iterations (dedup window). Session was reset at the end via /api/operator/control/flatten + /api/operator/control/reset_session (both 200).",
   "retest_needed": false,
   "main_agent_can_self_test": true,

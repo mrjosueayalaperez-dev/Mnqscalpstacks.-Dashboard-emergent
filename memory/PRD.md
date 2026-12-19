@@ -119,7 +119,7 @@
 
 24. **Authentication (email/password JWT + Emergent Google OAuth)** (2026-08-07):
     - Backend `auth.py`: register/login/session/me/refresh/logout; unified get_current_user (JWT cookie/Bearer OR Google session_token); bcrypt, 1h access + 7d refresh cookies (secure, samesite=none); brute-force lockout keyed on EMAIL (ingress pod IPs rotate — never key on request.client.host); admin seeded from env
-    - Admin/owner: operator@mnqscalpstacks.com / ScalpStacks!2026 (role admin, tier elite) — see /app/memory/test_credentials.md
+    - Admin/owner: [REDACTED-EMAIL] / [REDACTED-COMPROMISED-CREDENTIAL] (role admin, tier elite) — see /app/memory/test_credentials.md
     - Route gating: /dashboard = any logged-in user; /operator + /admin = admin only (personal cockpit); / , /performance, /auth public; frontend: AuthContext, AuthPage (tabs + Google button), AuthCallback (useLocation().hash), ProtectedRoute
     - Stripe auto-upgrade: checkout metadata carries logged-in email → users.tier + subscribers.tier updated on webhook AND status poll
     - Dashboard header: user name + logout (navigates to /auth); Toaster moved bottom-center (top-right toast was eating header clicks)
@@ -140,10 +140,10 @@
 26. **Mobile-first Execution Layout + Admin Users Table** (2026-08-13):
     - ExecutionPanel (dashboard ROW -1): big live WS price + session H/L, risk pill (SAFE/AT RISK/LOCKED · limit · trades), position badge, checklist chip, qty 1-10, one-row BUY/SELL (grid-cols-2, verified same row @390px), CLOSE/FLATTEN (bypass client cooldown), graded signal card (A+/B/C + confidence + entry/stop/TPs + EXECUTE) — all through /api/operator/order (SNIPE_2R). Testing agent iteration_13: 100% pass; 2 polish items fixed after
     - Admin: GET /api/analytics/users (no password_hash) + UsersTable in /admin (email, name, tier, role, joined, last_login); last_login now tracked on login + Google session
-    - Real users spotted in preview: jayalaperez383@gmail.com, mr.josueayalaperez@gmail.com (likely owner's personal accounts — candidate for admin swap)
+    - Real users spotted in preview: [REDACTED-EMAIL], [REDACTED-EMAIL] (likely owner's personal accounts — candidate for admin swap)
 
 27. **Admin swap + Trade Share Cards** (2026-08-14):
-    - ADMIN_EMAILS env (comma list) — mr.josueayalaperez@gmail.com promoted to admin+elite on startup WITHOUT touching their password (works in production after redeploy); _role_for covers Google login too
+    - ADMIN_EMAILS env (comma list) — [REDACTED-EMAIL] promoted to admin+elite on startup WITHOUT touching their password (works in production after redeploy); _role_for covers Google login too
     - Share cards: lib/shareCard.js canvas-renders branded 1080x1080 P&L PNG (side, qty, PnL hero, entry, preset, site URL) → Web Share API with download fallback; Share2 button on every filled journal entry (journal-share-{i}); verified 102KB download e2e
     - Stripe live key: user sent pk_live (publishable) — WAITING for sk_live secret key before switching STRIPE_API_KEY
 

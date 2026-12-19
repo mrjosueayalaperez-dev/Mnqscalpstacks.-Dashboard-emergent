@@ -10,7 +10,8 @@ API = f"{BASE}/api"
 
 # /operator/order and /operator/control/{action} are guarded server-side by
 # require_write_key (X-API-Key vs the server's RETOOL_API_KEY, fails closed).
-# Mirror the server: read the same env var here and present it on write calls.
+# Mirror the server: read the same env var here and present it on write calls
+# and on the admin-gated operator reads (/operator/state, /operator/journal).
 WRITE_KEY = os.environ.get("RETOOL_API_KEY", "")
 WRITE_HEADERS = {"X-API-Key": WRITE_KEY} if WRITE_KEY else {}
 
@@ -41,7 +42,7 @@ def _reset():
 
 def test_state_shape():
     _reset()
-    r = httpx.get(f"{API}/operator/state", timeout=10)
+    r = httpx.get(f"{API}/operator/state", headers=WRITE_HEADERS, timeout=10)
     assert r.status_code == 200
     s = r.json()
     for k in ("connection", "balance", "daily_pnl", "daily_trades", "max_daily_loss",
@@ -132,7 +133,7 @@ def test_journal_writes():
     httpx.post(f"{API}/operator/order",
                json={"action": "BUY", "symbol": "MNQ", "qty": 1, "order_type": "MARKET"},
                headers=WRITE_HEADERS, timeout=10)
-    r = httpx.get(f"{API}/operator/journal", params={"limit": 5}, timeout=10)
+    r = httpx.get(f"{API}/operator/journal", params={"limit": 5}, headers=WRITE_HEADERS, timeout=10)
     assert r.status_code == 200
     entries = r.json()["entries"]
     assert len(entries) >= 1

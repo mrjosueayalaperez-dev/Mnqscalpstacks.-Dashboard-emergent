@@ -30,7 +30,7 @@
   ],
   "updated_files": ["/app/backend/tests/test_signal_pipeline_regression.py"],
   "success_rate": {"backend": "100% (17/17 pytest + all curl probes)", "frontend": "~98% (all critical testids present, all flows work; only copilot stream visibility uncertain)"},
-  "test_credentials": "admin: operator@mnqscalpstacks.com / ScalpStacks!2026 (verified working). SIGNAL_WEBHOOK_SECRET read from /app/backend/.env at test start.",
+  "test_credentials": "admin: [REDACTED-EMAIL] / [REDACTED-COMPROMISED-CREDENTIAL] (verified working). SIGNAL_WEBHOOK_SECRET read from /app/backend/.env at test start.",
   "seed_data_creation": "Created ~7 live + 2 PAPER punches during backend regression (all in normal signals collection). Active signals were reset to status=closed_by_test between duplicate/close tests to avoid cooldown interference. No production seed altered.",
   "retest_needed": false,
   "main_agent_can_self_test": true,
