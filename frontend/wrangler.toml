@@ -1,0 +1,8 @@
+# Cloudflare Pages — MNQ Scalp Stacks dashboard frontend
+# Build settings are configured in the Cloudflare dashboard:
+#   Root directory: frontend
+#   Build command: npm ci && npm run build
+#   Build output directory: build
+name = "mnq-scalp-stacks-dashboard"
+pages_build_output_dir = "build"
+compatibility_date = "2026-12-19"
