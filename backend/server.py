@@ -4118,11 +4118,19 @@ async def purge_stale_market_data() -> None:
 # URLs (e.g. ^https://mnq-scalp-stacks-[a-z0-9-]+\.vercel\.app$). Unset keeps
 # the legacy '*' default for local dev only — always set it in production.
 _cors_origins = [o.strip().rstrip('/') for o in os.environ.get('CORS_ORIGINS', '*').split(',') if o.strip()]
+# Cloudflare Pages production frontend (Dec 19, 2026): always allow its exact
+# origin in addition to CORS_ORIGINS, otherwise credentialed auth calls
+# (POST /api/auth/session, /api/auth/login) fail CORS preflight from pages.dev.
+_KNOWN_FRONTEND_ORIGINS = ['https://mnqscalpstacks--dashboard-emergent.pages.dev']
+if '*' not in _cors_origins:
+    _cors_origins = list(dict.fromkeys(_cors_origins + _KNOWN_FRONTEND_ORIGINS))
+# Project-scoped Cloudflare Pages preview deployments for the same frontend.
+_DEFAULT_CORS_ORIGIN_REGEX = r'^https://[a-z0-9-]+\.mnqscalpstacks--dashboard-emergent\.pages\.dev$'
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
     allow_origins=_cors_origins or ['*'],
-    allow_origin_regex=(os.environ.get('CORS_ORIGIN_REGEX', '').strip() or None),
+    allow_origin_regex=(os.environ.get('CORS_ORIGIN_REGEX', '').strip() or _DEFAULT_CORS_ORIGIN_REGEX),
     allow_methods=["*"],
     allow_headers=["*"],
 )
