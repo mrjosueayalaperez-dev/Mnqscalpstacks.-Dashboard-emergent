@@ -62,6 +62,11 @@ describe("student isolation role gate", () => {
       "utf8"
     );
     assert.match(src, /\/training\/me/);
+    // Canonical ledger path must match the backend route
+    // (GET /api/training/ledger); /training/me/ledger is only a
+    // backend alias, never what the frontend calls.
+    assert.match(src, /\/training\/ledger\?limit=10/);
+    assert.doesNotMatch(src, /training\/me\/ledger/);
     assert.match(src, /\/training\/order/);
     assert.doesNotMatch(src, /operator\/(order|control)|signals\/kill-switch|risk-approval/);
   });

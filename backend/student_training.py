@@ -238,7 +238,12 @@ def build_student_training_router(
             out["bracket_exit"] = exit_row
             return out
 
+    # Canonical path is /training/ledger (what the dashboard frontend
+    # calls); /training/me/ledger is an alias for clients built against
+    # that spelling, so the two can never drift into a 404 mismatch.
+    # Both are session-scoped to the caller's own ledger only.
     @router.get("/ledger")
+    @router.get("/me/ledger")
     async def my_ledger(request: Request, limit: int = Query(50, ge=1, le=200)):
         user = await get_current_user(request, db)
         rows = await (db[LEDGER]
