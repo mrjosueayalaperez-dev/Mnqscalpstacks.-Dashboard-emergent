@@ -47,7 +47,7 @@
     "/app/backend/tests/test_auth.py"
   ],
   "success_rate": {"backend": "92% (12/13 auth pytest — 1 real lockout failure)", "frontend": "~90% (all gating/register/role-block/Google-btn OK; logout broken)"},
-  "test_credentials": "Admin operator@mnqscalpstacks.com / ScalpStacks!2026 (from /app/memory/test_credentials.md). All test users created with prefix TEST_* or testreg*/testauth* — cleaned up in mongo.",
+  "test_credentials": "Admin [REDACTED-EMAIL] / [REDACTED-COMPROMISED-CREDENTIAL] (from /app/memory/test_credentials.md). All test users created with prefix TEST_* or testreg*/testauth* — cleaned up in mongo.",
   "seed_data_creation": "Inserted+deleted TEST_google_* user + valid & expired session_token in test_database.user_sessions via mongosh (per /app/auth_testing.md). Removed after test. Also removed lockout residue in login_attempts.",
   "retest_needed": true,
   "main_agent_can_self_test": true,

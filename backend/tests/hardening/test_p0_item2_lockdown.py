@@ -75,9 +75,12 @@ def test_receiver_status_never_leaks_secret(client):
 
 
 # ---- ATI / NinjaTrader ----
-def test_ati_config_gone(client):
+def test_ati_config_gone(client, monkeypatch):
     assert client.post("/api/ati/config", json={"enabled": True}, headers=GOOD).status_code in (403, 404, 405)
-    assert client.get("/api/operator/state").json()["connection"]["ati_enabled"] is False
+    # /operator/state is admin-gated (Dec 19 security close-out);
+    # _require_admin reads RETOOL_API_KEY from the environment.
+    monkeypatch.setenv("RETOOL_API_KEY", "k" * 32)
+    assert client.get("/api/operator/state", headers=GOOD).json()["connection"]["ati_enabled"] is False
 
 
 def test_ati_hard_disabled_even_if_state_flipped(srv):

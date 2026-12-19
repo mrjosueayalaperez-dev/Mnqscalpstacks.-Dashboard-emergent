@@ -2949,8 +2949,11 @@ def _ny_session_open() -> bool:
     return 9 * 60 + 30 <= ny_minutes <= 16 * 60
 
 
-@api_router.get("/operator/state", tags=["operator"])
+@api_router.get("/operator/state", tags=["operator"], dependencies=[Depends(_require_admin)])
 async def operator_state() -> Dict[str, Any]:
+    """Operator state. Admin-only (Dec 19, 2026 security close-out):
+    X-API-Key or an admin session, via _require_admin. Frontend
+    callers are admin surfaces or handle 401 as UNAVAILABLE."""
     s = dict(_operator_state)
     # Live connection status derives from the ATI bridge heartbeat
     # Paper connectivity is separate from broker ATI (hard-disabled P0,
@@ -3541,14 +3544,16 @@ async def operator_risk_approval_revoke(
     return await _risk_approval_action("revoke", request, x_api_key)
 
 
-@api_router.get("/operator/journal", tags=["operator"])
+@api_router.get("/operator/journal", tags=["operator"], dependencies=[Depends(_require_admin)])
 async def operator_journal(
     limit: int = 20,
     skip: int = 0,
     action: Optional[str] = None,
     since: Optional[str] = None,  # ISO timestamp
 ) -> Dict[str, Any]:
-    """Paginated operator order journal. Retool-friendly."""
+    """Paginated operator order journal. Admin-only (Dec 19, 2026
+    security close-out): X-API-Key or an admin session, via
+    _require_admin. Unauthenticated reads are rejected."""
     query: Dict[str, Any] = {}
     if action:
         query["action"] = action.upper()

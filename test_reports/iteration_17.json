@@ -13,7 +13,7 @@
   ],
   "updated_files": [],
   "success_rate": {"backend": "100%", "frontend": "100%"},
-  "test_credentials": "operator@mnqscalpstacks.com / ScalpStacks!2026",
+  "test_credentials": "[REDACTED-EMAIL] / [REDACTED-COMPROMISED-CREDENTIAL]",
   "seed_data_creation": "None. Cleaned up: 3 'auto-switch e2e' signals (including 2 pre-existing 2026-09-20 leftovers + 1 new SHORT) and 1 is_test punch created during negative check. Verified GET /api/signals?limit=3 no longer contains any 'auto-switch e2e' entries.",
   "retest_needed": false,
   "main_agent_can_self_test": true,

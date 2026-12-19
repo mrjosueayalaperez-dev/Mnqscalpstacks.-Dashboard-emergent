@@ -68,7 +68,7 @@ export default function OperatorCockpit() {
 
   const refreshState = useCallback(async () => {
     try {
-      const { data } = await axios.get(`${API}/operator/state`);
+      const { data } = await axios.get(`${API}/operator/state`, { withCredentials: true });
       setState(data);
     } catch (e) {
       console.warn("[Cockpit] state refresh failed:", e?.message || e);
@@ -77,7 +77,7 @@ export default function OperatorCockpit() {
 
   const refreshJournal = useCallback(async () => {
     try {
-      const { data } = await axios.get(`${API}/operator/journal`, { params: { limit: 15 } });
+      const { data } = await axios.get(`${API}/operator/journal`, { params: { limit: 15 }, withCredentials: true });
       setJournal(data.entries || []);
     } catch (e) {
       console.warn("[Cockpit] journal refresh failed:", e?.message || e);
