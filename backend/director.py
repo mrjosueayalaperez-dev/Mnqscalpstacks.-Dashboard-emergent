@@ -11,7 +11,7 @@ Hard limits, by construction:
     never issues a directional trade call (no long/short verdict).
   * It invents nothing: every line derives from agent entries passed
     in. Missing/empty input yields an honest NO_DATA brief.
-  * Strategy B paper rules (1 MNQ, $369/trade, $300/day) are stated,
+  * Strategy B paper rules (1 MNQ, $369/trade, $600/day) are stated,
     never changed.
 """
 from typing import Any, Dict, List, Optional
@@ -59,13 +59,13 @@ def build_director_brief(agents: Optional[List[Dict[str, Any]]] = None,
     next_steps_en = [
         "Verify feed freshness (A2) before trusting any context.",
         "Treat DOM/footprint splits as ESTIMATED tape, not true depth.",
-        "Paper only: 1 MNQ, $369 max planned risk/trade, $300 daily max loss.",
+        "Paper only: 1 MNQ, $369 max planned risk/trade, $600 daily max loss.",
     ]
     next_steps_es = [
         "Verifique la frescura del feed (A2) antes de confiar en el contexto.",
         "Trate DOM/footprint como cinta ESTIMADA, no profundidad real.",
         "Solo paper: 1 MNQ, $369 riesgo máximo planificado/operación, "
-        "$300 pérdida diaria máxima.",
+        "$600 pérdida diaria máxima.",
     ]
     return {
         "classification": "DIRECTOR_BRIEF",
