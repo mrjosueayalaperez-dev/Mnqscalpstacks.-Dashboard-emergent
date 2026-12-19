@@ -14,7 +14,7 @@
  * (same convention as domLadder.js).
  */
 
-const MODES = ["summary", "research", "tour", "moment"];
+const MODES = ["summary", "research", "tour", "moment", "teach", "command"];
 
 const TEACHER_URL =
   "https://mrjosueayalaperez-dev.github.io/Mnqscalpstacks.-UNIVERSITY/";
@@ -24,15 +24,37 @@ const COPY = {
     traderSlot: "THE ENFORCER",
     teacherSlot: "TEACHER",
     title: "THE ENFORCER",
-    subtitle: "Summary · Research · Tour · Moment — from the eight agents",
+    subtitle: "Three intelligences, one Enforcer: TEACH · WATCH · COMMAND — Teacher stays separate in University",
     paperOnly: "PAPER / EDUCATION ONLY · NO TRADE PERMISSION",
     modes: {
       summary: "Summary",
       research: "Research",
       tour: "Tour",
       moment: "Moment",
+      teach: "Teach",
+      command: "Command",
     },
-    placeholder: "Ask about this moment… (agents, gamma, journal, why WAIT)",
+    roles: {
+      teach: "1 · TEACH",
+      watch: "2 · WATCH",
+      command: "3 · COMMAND",
+    },
+    roleNotes: {
+      teach: "School intelligence: deep lessons applied to this dashboard and your paper trades. The TEACHER avatar teaches separately in M&Q University.",
+      watch: "Dashboard/market watch + research: agents, gamma, feed truth, journal, risk and Oversight — evidence, labels and disagreement, no directional call.",
+      command: "Search / buy / sell desk: search returns research evidence; buy/sell only prepares a 1 MNQ paper/training card. Explicit confirmation required — no broker, no Apex, no live money.",
+    },
+    roleChips: {
+      teach: ["Teach me this trade setup", "Review my last paper trade", "Why is WAIT disciplined?"],
+      watch: ["What is happening?", "Research this moment", "Show me the indicators"],
+      command: ["Search for an MNQ setup", "Buy 1 MNQ paper stop 40 target 120", "Sell 1 MNQ paper stop 40 target 120"],
+    },
+    rolePlaceholders: {
+      teach: "Ask for a lesson: teach me this setup…",
+      watch: "Ask the watch: what is happening, gamma, agents…",
+      command: "Search a setup, or say: buy 1 MNQ paper stop 40 target 120…",
+    },
+    placeholder: "Ask, or say: buy 1 MNQ paper stop 40 target 120…",
     ask: "Ask",
     thinking: "Reading agent context…",
     speak: "Speak answer",
@@ -43,7 +65,7 @@ const COPY = {
       "Teacher slot (education-only): M&Q University lessons — no journal, operator, or trade data. The teacher avatar below keeps its sway; THE ENFORCER answers read-only (name only — no execution authority) from dashboard agent data.",
     teacherOpen: "Open University",
     disclaimer:
-      "Education and paper practice only — not financial advice, not a trade signal, and no order can be placed from here. Paper now; real money only behind separate written gates. Apex evaluations stay manual-only.",
+      "Education and paper practice only — not financial advice, not a trade signal, and no live order can be placed from here. Command can record only a confirmed 1 MNQ paper/training entry in your isolated ledger. Real money only behind separate written gates. Apex evaluations stay manual-only.",
     unavailable:
       "Backend context unavailable right now — nothing invented. Check the Agent Context panel and try again.",
     sourceScripted: "SCRIPTED/CONTEXT",
@@ -63,21 +85,63 @@ const COPY = {
     repeatStep: "Repeat",
     walkVoiceHint: "Say: next · back · repeat · stop — or ask me anything",
     walkShowing: "Showing you this section",
+    avatarName: "THE ENFORCER",
+    avatarRole: "Three-in-one: Teach · Watch · Command",
+    statusIdle: "Ready — ask by voice or text",
+    statusListening: "Listening…",
+    statusThinking: "Reading the dashboard…",
+    statusSpeaking: "Speaking…",
+    statusConfirm: "Waiting for your explicit confirmation",
+    commandTitle: "Confirm paper/training command",
+    commandPaper: "PAPER/TRAINING ONLY · 1 MNQ · NO BROKER · NO APEX · NO LIVE MONEY",
+    commandConfirm: "Confirm paper command",
+    commandCancel: "Cancel",
+    commandStopTicks: "Stop (ticks)",
+    commandTargetTicks: "Target (ticks)",
+    commandPlannedRisk: "Planned risk",
+    commandSayConfirm: "Or say/type: confirm paper — or cancel.",
+    commandSent: "Paper/training command recorded in your isolated training ledger. No broker order was placed.",
+    commandCancelled: "Command cancelled — nothing was sent.",
+    commandBlocked: "Confirmation blocked by the risk checks above — nothing was sent.",
+    commandFailed: "Training command was not recorded",
+    deeperNote: "Deeper than Teacher, three roles under one avatar: TEACH the lesson, WATCH the dashboard/market with research, COMMAND search/buy/sell on paper only. Teacher stays education-only in University.",
     walkAskStep: "Ask about this step:",
   },
   es: {
     traderSlot: "EL EJECUTOR",
     teacherSlot: "TEACHER",
     title: "EL EJECUTOR",
-    subtitle: "Resumen · Investigación · Recorrido · Momento — desde los ocho agentes",
+    subtitle: "Tres inteligencias, un Ejecutor: ENSEÑA · VIGILA · COMANDO — Teacher sigue separado en University",
     paperOnly: "SOLO PAPER / EDUCACIÓN · SIN PERMISO PARA OPERAR",
     modes: {
       summary: "Resumen",
       research: "Investigación",
       tour: "Recorrido",
       moment: "Momento",
+      teach: "Enseña",
+      command: "Comando",
     },
-    placeholder: "Pregunta sobre este momento… (agentes, gamma, diario, por qué ESPERAR)",
+    roles: {
+      teach: "1 · ENSEÑA",
+      watch: "2 · VIGILA",
+      command: "3 · COMANDO",
+    },
+    roleNotes: {
+      teach: "Inteligencia de escuela: lecciones profundas aplicadas a este panel y a tus operaciones paper. El avatar TEACHER enseña por separado en M&Q University.",
+      watch: "Vigilancia del panel/mercado + investigación: agentes, gamma, verdad del feed, diario, riesgo y Oversight — evidencia, etiquetas y desacuerdo, sin llamada direccional.",
+      command: "Mesa de buscar / comprar / vender: buscar devuelve evidencia de investigación; comprar/vender solo prepara una tarjeta paper/entrenamiento de 1 MNQ. Confirmación explícita requerida — sin bróker, sin Apex, sin dinero real.",
+    },
+    roleChips: {
+      teach: ["Enséñame esta configuración", "Revisa mi última operación paper", "¿Por qué ESPERAR es disciplina?"],
+      watch: ["¿Qué está pasando?", "Investiga este momento", "Muéstrame los indicadores"],
+      command: ["Busca una configuración MNQ", "Compra 1 MNQ paper stop 40 objetivo 120", "Vende 1 MNQ paper stop 40 objetivo 120"],
+    },
+    rolePlaceholders: {
+      teach: "Pide una lección: enséñame esta configuración…",
+      watch: "Pregunta a la vigilancia: qué pasa, gamma, agentes…",
+      command: "Busca una configuración, o di: compra 1 MNQ paper stop 40 objetivo 120…",
+    },
+    placeholder: "Pregunta, o di: compra 1 MNQ paper stop 40 objetivo 120…",
     ask: "Preguntar",
     thinking: "Leyendo el contexto de agentes…",
     speak: "Escuchar respuesta",
@@ -88,7 +152,7 @@ const COPY = {
       "Espacio Teacher (solo educación): lecciones de M&Q University — sin datos de diario, operador ni operaciones. El avatar del maestro abajo conserva su balanceo; EL EJECUTOR responde en solo lectura (solo el nombre — sin autoridad de ejecución) desde los datos de agentes del panel.",
     teacherOpen: "Abrir University",
     disclaimer:
-      "Solo educación y práctica paper — no es asesoramiento financiero, no es una señal de operación y desde aquí no se puede colocar ninguna orden. Paper ahora; dinero real solo detrás de puertas escritas separadas. Las evaluaciones Apex siguen solo manuales.",
+      "Solo educación y práctica paper — no es asesoramiento financiero, no es una señal de operación y desde aquí no se puede colocar ninguna orden real. Comando solo puede registrar una entrada paper/entrenamiento confirmada de 1 MNQ en tu libro aislado. Dinero real solo detrás de puertas escritas separadas. Las evaluaciones Apex siguen solo manuales.",
     unavailable:
       "Contexto del backend no disponible ahora — nada inventado. Revisa el panel de Contexto de Agentes e inténtalo de nuevo.",
     sourceScripted: "SCRIPTED/CONTEXT",
@@ -108,6 +172,26 @@ const COPY = {
     repeatStep: "Repetir",
     walkVoiceHint: "Di: siguiente · atrás · repetir · detener — o pregúntame lo que sea",
     walkShowing: "Te muestro esta sección",
+    avatarName: "EL EJECUTOR",
+    avatarRole: "Tres en uno: Enseña · Vigila · Comando",
+    statusIdle: "Listo — pregunta por voz o texto",
+    statusListening: "Escuchando…",
+    statusThinking: "Leyendo el panel…",
+    statusSpeaking: "Hablando…",
+    statusConfirm: "Esperando tu confirmación explícita",
+    commandTitle: "Confirmar comando paper/entrenamiento",
+    commandPaper: "SOLO PAPER/ENTRENAMIENTO · 1 MNQ · SIN BRÓKER · SIN APEX · SIN DINERO REAL",
+    commandConfirm: "Confirmar comando paper",
+    commandCancel: "Cancelar",
+    commandStopTicks: "Stop (ticks)",
+    commandTargetTicks: "Objetivo (ticks)",
+    commandPlannedRisk: "Riesgo planificado",
+    commandSayConfirm: "O di/escribe: confirmo paper — o cancela.",
+    commandSent: "Comando paper/entrenamiento registrado en tu libro aislado de entrenamiento. No se colocó ninguna orden con un bróker.",
+    commandCancelled: "Comando cancelado — no se envió nada.",
+    commandBlocked: "Confirmación bloqueada por las verificaciones de riesgo — no se envió nada.",
+    commandFailed: "El comando de entrenamiento no se registró",
+    deeperNote: "Más profundo que Teacher, tres roles bajo un avatar: ENSEÑA la lección, VIGILA el panel/mercado con investigación, COMANDO buscar/comprar/vender solo paper. Teacher sigue solo educación en University.",
     walkAskStep: "Pregunta sobre este paso:",
   },
 };
@@ -245,7 +329,7 @@ const WALKTHROUGH = {
     },
     {
       title: "Teacher + Enforcer — ask me anything",
-      body: "Two intelligences, two slots: TEACHER teaches lessons in M&Q University (education-only, avatar below keeps its sway); THE ENFORCER answers here from live agent, gamma, journal and operator context, in English or Spanish, by voice or text. Try: 'What is happening?', 'Why are we waiting?', 'What does gamma say?', 'Explain the DOM.' Knowledge is the legacy — we don't chase burning candles.",
+      body: "Two avatars, Teacher separate, Enforcer three-in-one: TEACHER teaches lessons in M&Q University (education-only, avatar below keeps its sway); THE ENFORCER — the emerald/gold character in this dock — is 1 TEACH, 2 WATCH, 3 COMMAND here, in English or Spanish, by voice or text. Tell me 'buy 1 MNQ paper' and COMMAND prepares a training card for your explicit confirmation — never a live order. Knowledge is the legacy — we don't chase burning candles.",
     },
   ],
   es: [
@@ -275,7 +359,7 @@ const WALKTHROUGH = {
     },
     {
       title: "Teacher + Ejecutor — pregúntame lo que sea",
-      body: "Dos inteligencias, dos espacios: TEACHER enseña lecciones en M&Q University (solo educación, el avatar abajo conserva su balanceo); EL EJECUTOR responde aquí desde el contexto en vivo de agentes, gamma, diario y operador, en inglés o español, por voz o texto. Prueba: '¿Qué está pasando?', '¿Por qué esperamos?', '¿Qué dice gamma?', 'Explica el DOM.' El conocimiento es el legado — no perseguimos velas encendidas.",
+      body: "Dos avatares, Teacher separado, Ejecutor tres en uno: TEACHER enseña lecciones en M&Q University (solo educación, el avatar abajo conserva su balanceo); EL EJECUTOR — el personaje esmeralda/dorado de este panel — es 1 ENSEÑA, 2 VIGILA, 3 COMANDO aquí, en inglés o español, por voz o texto. Dime 'compra 1 MNQ paper' y COMANDO prepara una tarjeta de entrenamiento para tu confirmación explícita — nunca una orden real. El conocimiento es el legado — no perseguimos velas encendidas.",
     },
   ],
 };
@@ -322,7 +406,7 @@ const WALK_CHIPS = {
     ["Which agents need attention?", "What does gamma say?"],
     ["What does Connect Oversight do?", "Can Connect trade?"],
     ["What are the risk limits?", "Are we flat or in a position?"],
-    ["Who are you?", "How do I learn in University?"],
+    ["Teach me this trade setup", "Review my last paper trade", "Buy 1 MNQ paper stop 40 target 120"],
   ],
   es: [
     ["¿Qué está pasando?", "¿Por qué esperamos?"],
@@ -331,7 +415,7 @@ const WALK_CHIPS = {
     ["¿Qué agentes necesitan atención?", "¿Qué dice gamma?"],
     ["¿Qué hace Connect Oversight?", "¿Connect puede operar?"],
     ["¿Cuáles son los límites de riesgo?", "¿Estamos planos o en posición?"],
-    ["¿Quién eres?", "¿Cómo aprendo en University?"],
+    ["Enséñame esta configuración", "Revisa mi última operación paper", "Compra 1 MNQ paper stop 40 objetivo 120"],
   ],
 };
 
@@ -428,7 +512,7 @@ function sourcesLine(payload, lang) {
  * Build the labeled fallback answer.
  * payload: { agentContext, gamma, operator, journal } — any may be null.
  */
-function buildFallbackAnswer(mode, question, payload, lang) {
+function buildFallbackAnswer(mode, question, payload, lang, role) {
   const t = COPY[lang] || COPY.en;
   const ctx = (payload && payload.agentContext) || null;
   const head = `[${t.sourceScripted} · ${mode} · ${
@@ -437,15 +521,45 @@ function buildFallbackAnswer(mode, question, payload, lang) {
   if (isExecutionRequest(question)) {
     const refusal =
       lang === "es"
-        ? "No puedo colocar, enrutar, armar, cerrar ni cancelar nada \u2014 EL EJECUTOR es solo lectura (el nombre no da autoridad de ejecución) (educaci\u00f3n/paper), sin herramientas de escritura."
-        : "I can't place, route, arm, flatten, or cancel anything \u2014 THE ENFORCER is read-only (the name grants no execution authority) (education/paper), with no write tools.";
+        ? "No puedo colocar ninguna orden real \u2014 EL EJECUTOR no tiene autoridad de ejecución en vivo, sin bróker y sin Apex. En este panel sí puedo preparar un comando paper/entrenamiento de 1 MNQ y esperar tu confirmación explícita; nada se envía sin esa confirmación."
+        : "I can't place any live order \u2014 THE ENFORCER has no live execution authority, no broker and no Apex. In this dock I can prepare a 1 MNQ paper/training command and wait for your explicit confirmation; nothing is sent without that confirmation.";
     return [head, refusal, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
   }
   if (!ctx && mode !== "tour") {
     return [head, t.unavailable, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
   }
   let body = [];
-  if (mode === "tour") {
+  if (mode === "teach" || role === "teach") {
+    body = lang === "es"
+      ? [
+          "TEACH — inteligencia de escuela de EL EJECUTOR (Teacher sigue separado en University):",
+          "Lección profunda: evidencia → interpretación → riesgo → diario. Primero agentes/feed/gamma; luego límite del rango 15m o centro (centro = ESPERAR); después riesgo (1 MNQ, stop estructural dentro de $369, objetivo en el límite opuesto, $600 diario); por último qué registrar en el diario.",
+          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
+          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
+          "Sin llamada direccional y sin permiso para operar. Para la lección de escuela completa abre el espacio TEACHER.",
+        ]
+      : [
+          "TEACH — THE ENFORCER school intelligence (Teacher stays separate in University):",
+          "Deep lesson: evidence → interpretation → risk → journal. First agents/feed/gamma; then 15m range boundary or mid-range (mid-range = WAIT); then risk (1 MNQ, structural stop inside $369, target at the opposite boundary, $600 daily); finally what to record in the journal.",
+          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
+          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
+          "No directional call and no trade permission. For the full school lesson open the TEACHER slot.",
+        ];
+  } else if (mode === "command" || role === "command") {
+    body = lang === "es"
+      ? [
+          "COMMAND — buscar / comprar / vender, solo paper/entrenamiento:",
+          "Buscar devuelve evidencia de investigación, no una orden. Comprar/vender solo prepara una tarjeta de 1 MNQ con verificaciones de riesgo visibles; nada se envía hasta que digas confirmo paper. Sin bróker, sin Apex, sin dinero real.",
+          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
+          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
+        ]
+      : [
+          "COMMAND — search / buy / sell, paper/training only:",
+          "Search returns research evidence, not an order. Buy/sell only prepares a 1 MNQ card with visible risk checks; nothing is sent until you say confirm paper. No broker, no Apex, no live money.",
+          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
+          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
+        ];
+  } else if (mode === "tour") {
     body = [
       lang === "es" ? "Recorrido guiado — qué está pasando ahora:" : "Guided walkthrough — what is happening now:",
       liveNowLine(payload, lang),
@@ -551,6 +665,15 @@ function buildFallbackAnswer(mode, question, payload, lang) {
           ? "Gráfico: rojo VWAP, blanco EMA21, naranja último precio; burbujas ESTIMADAS, no BigTrades. Solo cito valores presentes en el contexto — nada inventado."
           : "Chart: red VWAP, white EMA21, orange last price; ESTIMATED bubbles, not BigTrades. I only quote values present in context — nothing invented."
       );
+    }
+    if (/teach|lesson.*trade|setup|review.*trade|last trade|mistake|entry|exit|stop|target|ens[eé]ñame|configuraci[oó]n|revisa.*operaci|última operaci|error|entrada|salida|objetivo/.test(q)) {
+      body.push(
+        lang === "es"
+          ? "Enseñanza profunda de EL EJECUTOR (evidencia → interpretación → riesgo → lección): primero la evidencia de agentes/feed/gamma, luego si el precio está en un límite del rango 15m o en el centro (centro = ESPERAR), después el chequeo de riesgo (1 MNQ, stop estructural dentro de $369, objetivo en el límite opuesto, $600 diario) y por último la lección del diario. Teacher enseña el concepto en University; yo lo aplico a este panel y a tus operaciones paper. Sin llamada direccional y sin permiso para operar."
+          : "THE ENFORCER deep teaching (evidence → interpretation → risk → lesson): first agent/feed/gamma evidence, then whether price is at a 15m range boundary or mid-range (mid-range = WAIT), then the risk check (1 MNQ, structural stop inside $369, target at the opposite boundary, $600 daily), then the journal lesson. Teacher teaches the concept in University; I apply it to this dashboard and your paper trades. No directional call, no trade permission."
+      );
+      body.push(directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
+        journalLine(payload.journal, lang), operatorLine(payload.operator, lang));
     }
     if (/university|universidad|learn|aprend|teacher|maestro|lesson|lecci/.test(q)) {
       body.push(
