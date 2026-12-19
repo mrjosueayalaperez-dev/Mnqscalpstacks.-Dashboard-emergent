@@ -20,7 +20,9 @@ export function AuthProvider({ children }) {
   const checkAuth = useCallback(async () => {
     try {
       const { data } = await axios.get(`${API}/auth/me`, { withCredentials: true });
-      setUser(data);
+      // SPA fallback can return HTML 200 for a wrong API base; only a real
+      // user object counts as authenticated.
+      setUser(data && typeof data === "object" && (data.id || data.email) ? data : false);
     } catch {
       setUser(false);
     }
