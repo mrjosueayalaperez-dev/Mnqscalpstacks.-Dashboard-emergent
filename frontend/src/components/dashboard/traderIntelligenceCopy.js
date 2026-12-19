@@ -47,6 +47,17 @@ const COPY = {
     unavailable:
       "Backend context unavailable right now — nothing invented. Check the Agent Context panel and try again.",
     sourceScripted: "SCRIPTED/CONTEXT",
+    next: "Next",
+    back: "Back",
+    step: "Step",
+    of: "of",
+    walkLive: "What is happening right now",
+    autoSpeak: "Auto-speak answers",
+    voiceUnsupported:
+      "Voice input is not supported in this browser — type your question, or use Chrome/Android. I can still speak answers aloud.",
+    voiceError: "I did not catch that — tap the microphone and try again, or type it.",
+    you: "You",
+    enforcer: "THE ENFORCER",
   },
   es: {
     traderSlot: "EL EJECUTOR",
@@ -75,6 +86,17 @@ const COPY = {
     unavailable:
       "Contexto del backend no disponible ahora — nada inventado. Revisa el panel de Contexto de Agentes e inténtalo de nuevo.",
     sourceScripted: "SCRIPTED/CONTEXT",
+    next: "Siguiente",
+    back: "Atrás",
+    step: "Paso",
+    of: "de",
+    walkLive: "Qué está pasando ahora mismo",
+    autoSpeak: "Leer respuestas en voz alta",
+    voiceUnsupported:
+      "La entrada por voz no es compatible con este navegador — escribe tu pregunta o usa Chrome/Android. Aún puedo leer las respuestas en voz alta.",
+    voiceError: "No lo capté — toca el micrófono e inténtalo de nuevo, o escríbelo.",
+    you: "Tú",
+    enforcer: "EL EJECUTOR",
   },
 };
 
@@ -176,6 +198,115 @@ const TOUR = {
 };
 
 
+
+/**
+ * Conversational walkthrough (founder Dec 19, 2026): THE ENFORCER
+ * walks traders step by step through what is happening on the
+ * dashboard. Step 1 is grounded in live context (liveNowLine);
+ * the rest explain each surface honestly. EN/ES parity.
+ */
+const WALKTHROUGH = {
+  en: [
+    {
+      title: "Welcome — I walk with you",
+      body: "I am THE ENFORCER, the dashboard intelligence (read-only — the name grants no execution authority). Ask me anything by voice or text: what is happening, why WAIT, what an agent sees, what a panel means. Above this step is the live picture right now. Tap Next and I will walk you through every surface.",
+    },
+    {
+      title: "The three charts + indicators",
+      body: "MNQ Terminal stacks 1m ENTRY on top, 5m in the middle, 15m RANGE at the bottom — the founder TradingView layout. Red line is VWAP (location), white is EMA21 (the spine), orange is last price. The indicator panel toggles VWAP, EMA21, PRICE, EST BUBBLES and VOLUME; RSI stays OFF. Bubbles are ESTIMATED from bar volume, not BigTrades tick prints, and the feed label honestly says DELAYED or STALE — never live unless a licensed tape is connected.",
+    },
+    {
+      title: "Footprint, Delta, Volume Profile, DOM",
+      body: "The blue two-squares switcher changes the chart view: Standard, Footprint, Delta, Volume Profile, DOM. All of these are ESTIMATED from the delayed tape — the DOM ladder is not true depth. Entry/stop/TP1/TP2 lines marked DISPLAY-ONLY are a legacy signal display, not a journal trade; real Strategy B paper trades have one stop and one target in the journal.",
+    },
+    {
+      title: "The eight agents (A1–A9)",
+      body: "Agent Context is the evidence room: A1 Director briefs over A2 feed truth, A3 DOM estimate, A4 footprint/delta, A5 volume bubbles, A6 gamma (delayed, supporting), A7 cross-market, A8 validation/discrepancies, A9 risk sentinel. Every agent is supporting-only — none grants trade permission, and disagreements are shown, not hidden.",
+    },
+    {
+      title: "MNQ AI Connect Oversight",
+      body: "Connect Oversight is the governance section: system health, agent registry and assignments, progress, trades and journal records, discrepancies, and the audit trail. Connect observes, verifies and reports — it cannot place orders, change risk, or arm automation. You retain authority.",
+    },
+    {
+      title: "Paper engine, journal and risk",
+      body: "Strategy B paper: 1 MNQ, $369 maximum planned risk per trade including fees, $600 daily max loss, stop never widened to fit the cap, target at the opposite 15m range boundary, mid-range means WAIT. The journal records every decision; the operator strip shows flat or position, daily P&L, paused/armed and risk approval. Paper now — real money only behind separate written gates, Apex manual-only.",
+    },
+    {
+      title: "Teacher + Enforcer — ask me anything",
+      body: "Two intelligences, two slots: TEACHER teaches lessons in M&Q University (education-only, avatar below keeps its sway); THE ENFORCER answers here from live agent, gamma, journal and operator context, in English or Spanish, by voice or text. Try: 'What is happening?', 'Why are we waiting?', 'What does gamma say?', 'Explain the DOM.' Knowledge is the legacy — we don't chase burning candles.",
+    },
+  ],
+  es: [
+    {
+      title: "Bienvenido — camino contigo",
+      body: "Soy EL EJECUTOR, la inteligencia del panel (solo lectura — el nombre no da autoridad de ejecución). Pregúntame lo que sea por voz o texto: qué está pasando, por qué ESPERAR, qué ve un agente, qué significa un panel. Arriba de este paso está la foto en vivo ahora mismo. Toca Siguiente y te guío por cada superficie.",
+    },
+    {
+      title: "Los tres gráficos + indicadores",
+      body: "La Terminal MNQ apila 1m ENTRADA arriba, 5m en el medio, 15m RANGO abajo — el layout TradingView del fundador. La línea roja es VWAP (ubicación), la blanca EMA21 (la columna), la naranja el último precio. El panel de indicadores activa VWAP, EMA21, PRECIO, BURBUJAS EST y VOLUMEN; el RSI queda OFF. Las burbujas son ESTIMADAS desde el volumen de la vela, no impresiones BigTrades, y la etiqueta del feed dice honestamente DELAYED o STALE — nunca en vivo salvo cinta licenciada conectada.",
+    },
+    {
+      title: "Footprint, Delta, Volume Profile, DOM",
+      body: "El selector azul de dos cuadrados cambia la vista: Standard, Footprint, Delta, Volume Profile, DOM. Todo es ESTIMADO desde la cinta retrasada — la escalera DOM no es profundidad real. Las líneas entrada/stop/TP1/TP2 marcadas DISPLAY-ONLY son una señal heredada de visualización, no una operación del diario; las operaciones paper reales de la Estrategia B tienen un stop y un objetivo en el diario.",
+    },
+    {
+      title: "Los ocho agentes (A1–A9)",
+      body: "El Contexto de Agentes es la sala de evidencia: el Director A1 resume sobre A2 verdad del feed, A3 DOM estimado, A4 footprint/delta, A5 burbujas de volumen, A6 gamma (retrasado, de apoyo), A7 entre mercados, A8 validación/discrepancias, A9 centinela de riesgo. Cada agente es solo de apoyo — ninguno otorga permiso para operar, y los desacuerdos se muestran, no se esconden.",
+    },
+    {
+      title: "Supervisión MNQ AI Connect",
+      body: "Connect Oversight es la sección de gobernanza: salud del sistema, registro y asignaciones de agentes, progreso, operaciones y diario, discrepancias y auditoría. Connect observa, verifica e informa — no puede colocar órdenes, cambiar el riesgo ni armar la automatización. Tú conservas la autoridad.",
+    },
+    {
+      title: "Motor paper, diario y riesgo",
+      body: "Estrategia B paper: 1 MNQ, $369 de riesgo máximo planificado por operación incluyendo comisiones, $600 de pérdida diaria máxima, el stop nunca se amplía para caber en el límite, objetivo en el límite opuesto del rango 15m, centro del rango significa ESPERAR. El diario registra cada decisión; la franja del operador muestra plano o posición, P&L diario, pausado/armado y aprobación de riesgo. Paper ahora — dinero real solo detrás de puertas escritas separadas, Apex solo manual.",
+    },
+    {
+      title: "Teacher + Ejecutor — pregúntame lo que sea",
+      body: "Dos inteligencias, dos espacios: TEACHER enseña lecciones en M&Q University (solo educación, el avatar abajo conserva su balanceo); EL EJECUTOR responde aquí desde el contexto en vivo de agentes, gamma, diario y operador, en inglés o español, por voz o texto. Prueba: '¿Qué está pasando?', '¿Por qué esperamos?', '¿Qué dice gamma?', 'Explica el DOM.' El conocimiento es el legado — no perseguimos velas encendidas.",
+    },
+  ],
+};
+
+function feedLine(ctx, lang) {
+  const a2 = agentById(ctx, "A2");
+  const rec = (a2.records || [])[0] || {};
+  const obs = rec.observation || {};
+  if (!a2.status) {
+    return lang === "es"
+      ? "Feed (A2): estado no disponible en este ciclo."
+      : "Feed (A2): status unavailable this cycle.";
+  }
+  const last = obs.last_bar_time_et || "—";
+  return lang === "es"
+    ? `Feed (A2): ${a2.status} · última vela ${last} ET · fuente ${rec.data_source || "—"} (${rec.data_label || "DELAYED"}).`
+    : `Feed (A2): ${a2.status} · last bar ${last} ET · source ${rec.data_source || "—"} (${rec.data_label || "DELAYED"}).`;
+}
+
+/** Live "what is happening" lines from real payload only. */
+function liveNowLine(payload, lang) {
+  const ctx = (payload && payload.agentContext) || null;
+  return [
+    directorLine(ctx, lang),
+    feedLine(ctx, lang),
+    gammaLine(payload && payload.gamma, ctx, lang),
+    operatorLine(payload && payload.operator, lang),
+    journalLine(payload && payload.journal, lang),
+  ].join("\n");
+}
+
+/** Strip labels/sources/disclaimer so speech sounds like a person. */
+function cleanForSpeech(text) {
+  return String(text || "")
+    .replace(/^\[.*?\]\s*/m, "")
+    .split(/\n\s*(Sources:|Fuentes:)/)[0]
+    .replace(/^[•\-]\s*/gm, "")
+    .replace(/\n{2,}/g, ". ")
+    .replace(/\n/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const EXECUTION_RE =
   /\b(place|submit|route|execute|arm|flatten|close|cancel|buy|sell|long|short|enter|exit)\b[^.?!]{0,40}\b(order|trade|position|mnq|contract|long|short)\b|\b(buy|sell)\s+\d|\b(coloca|colocar|ejecuta|ejecutar|arma|armar|cierra|cerrar|cancela|cancelar|compra|comprar|vende|vender|abre|abrir)\b[^.?!]{0,40}\b(orden|operaci\u00f3n|posici\u00f3n|mnq|contrato|largo|corto)\b/i;
 
@@ -223,8 +354,14 @@ function buildFallbackAnswer(mode, question, payload, lang) {
   }
   let body = [];
   if (mode === "tour") {
-    body = [...TOUR[lang]];
-    if (ctx) body.push("", directorLine(ctx, lang));
+    body = [
+      lang === "es" ? "Recorrido guiado — qué está pasando ahora:" : "Guided walkthrough — what is happening now:",
+      liveNowLine(payload, lang),
+      "",
+      ...WALKTHROUGH[lang].map(
+        (s, i) => `${i + 1}. ${s.title} — ${s.body}`
+      ),
+    ];
   } else if (mode === "summary") {
     const signed = (ctx && ctx.signed_reports) || {};
     body = [
@@ -264,6 +401,41 @@ function buildFallbackAnswer(mode, question, payload, lang) {
           ];
   } else {
     const q = String(question || "").toLowerCase();
+    if (/happening|looking at|walk|tour|explain.*dashboard|pasando|mirando|recorrido|explica.*panel|qué pasa|que pasa/.test(q)) {
+      body.push(liveNowLine(payload, lang));
+    }
+    if (/dom|footprint|delta|volume profile|depth|profundidad/.test(q)) {
+      body.push(
+        lang === "es"
+          ? "DOM/Footprint/Delta/Volume Profile (selector azul): ESTIMADOS desde la cinta retrasada — el DOM no es profundidad real y las burbujas no son BigTrades. Las líneas DISPLAY-ONLY no son operaciones del diario."
+          : "DOM/Footprint/Delta/Volume Profile (blue switcher): ESTIMATED from the delayed tape — DOM is not true depth and bubbles are not BigTrades. DISPLAY-ONLY lines are not journal trades."
+      );
+    }
+    if (/oversight|connect|governance|supervisi|gobernanza|protector/.test(q)) {
+      body.push(
+        lang === "es"
+          ? "Connect Oversight: salud del sistema, registro/asignaciones de agentes, progreso, operaciones/diario, discrepancias y auditoría. Solo observa e informa — sin autoridad de operación."
+          : "Connect Oversight: system health, agent registry/assignments, progress, trades/journal, discrepancies and audit trail. Observe-and-report only — no trading authority."
+      );
+      body.push(directorLine(ctx, lang));
+    }
+    if (/risk|riesgo|369|600|limit|límite|limite|stop/.test(q)) {
+      body.push(
+        lang === "es"
+          ? "Riesgo paper Estrategia B: 1 MNQ, $369 máximo planificado por operación con comisiones, $600 pérdida diaria máxima, stop nunca ampliado para caber, objetivo en el límite opuesto del rango 15m."
+          : "Strategy B paper risk: 1 MNQ, $369 max planned risk per trade including fees, $600 daily max loss, stop never widened to fit, target at the opposite 15m range boundary."
+      );
+      body.push(operatorLine(payload.operator, lang));
+    }
+    if (/feed|stale|delayed|retras|frescura|fresh/.test(q)) {
+      body.push(feedLine(ctx, lang));
+    }
+    if (/armed|paused|armado|pausado|session|sesi|flat|plano|position|posici/.test(q)) {
+      body.push(operatorLine(payload.operator, lang));
+    }
+    if (/help|can you do|ayuda|puedes hacer|who are you|quién eres|quien eres/.test(q)) {
+      body.push(WALKTHROUGH[lang][0].body, WALKTHROUGH[lang][6].body);
+    }
     if (/gamma|flip|wall/.test(q)) body.push(gammaLine(payload.gamma, ctx, lang));
     if (/journal|diario|position|posici|p&l|pnl|trade|operaci/.test(q)) {
       body.push(journalLine(payload.journal, lang));
@@ -314,6 +486,10 @@ module.exports = {
   TEACHER_URL,
   COPY,
   TOUR,
+  WALKTHROUGH,
+  liveNowLine,
+  feedLine,
+  cleanForSpeech,
   buildFallbackAnswer,
   directorLine,
   agentLines,

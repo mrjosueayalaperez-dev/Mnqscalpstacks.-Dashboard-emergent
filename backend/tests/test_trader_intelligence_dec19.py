@@ -205,3 +205,33 @@ if __name__ == "__main__":
     test_analyst_chat_text_unconfigured_returns_none()
     print("trader_intelligence tests OK")
     asyncio.sleep(0)
+
+
+# --- Enforcer walkthrough (founder Dec 19, 2026) ---
+def test_walkthrough_tour_leads_with_live_context():
+    digest = _digest()
+    out = ti.scripted_answer("tour", "", digest, "en")
+    assert "What is happening right now" in out
+    assert "Connect Oversight" in out
+    assert "DISPLAY-ONLY" in out
+    assert "1m ENTRY top" in out
+    out_es = ti.scripted_answer("tour", "", digest, "es")
+    assert "Qué está pasando ahora mismo" in out_es
+    assert "EL EJECUTOR" in out_es
+
+
+def test_moment_walk_dom_oversight_risk():
+    digest = _digest()
+    assert "not true depth" in ti.scripted_answer(
+        "moment", "explain the DOM", digest, "en")
+    assert "no trading authority" in ti.scripted_answer(
+        "moment", "Connect Oversight?", digest, "en")
+    assert "$600 daily" in ti.scripted_answer(
+        "moment", "risk limit?", digest, "en")
+    assert "THE ENFORCER" in ti.ai_system_prompt("tour", "en")
+
+
+def test_history_field_bounded_default():
+    body = ti.TraderBody(message="hi", history=[{"q": "a", "a": "b"}])
+    assert body.history[0]["q"] == "a"
+    assert ti.TraderBody().history == []

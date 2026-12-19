@@ -3,7 +3,7 @@ import axios from "axios";
 import {
   COPY, EVIDENCE_LABELS, agentRows, discrepancies,
   healthRows, progressSummary,
-} from "./connectOversight";
+} from "./connectOversightLogic";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
