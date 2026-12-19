@@ -37,7 +37,7 @@ const STATUS_COPY = {
     directorBrief: "Director brief — supporting only",
     performanceHonest: "Paper/simulated only. Seeded or demo performance is excluded — never presented as real.",
     noPerformanceData: "No verified paper performance data yet — nothing fabricated to fill this space.",
-    riskLine: "Strategy B paper: 1 MNQ · $369 max planned risk/trade · $300 daily max loss. Education only — futures trading involves substantial risk of loss.",
+    riskLine: "Strategy B paper: 1 MNQ · $369 max planned risk/trade · $600 daily max loss. Education only — futures trading involves substantial risk of loss.",
   },
   es: {
     paperOnly: "SOLO PAPER — sin órdenes reales",
@@ -66,7 +66,7 @@ const STATUS_COPY = {
     directorBrief: "Resumen del Director — solo apoyo",
     performanceHonest: "Solo paper/simulado. El rendimiento sembrado o demo se excluye — nunca se presenta como real.",
     noPerformanceData: "Aún no hay datos paper verificados — nada fabricado para llenar este espacio.",
-    riskLine: "Estrategia B paper: 1 MNQ · $369 riesgo máximo planificado/operación · $300 pérdida diaria máxima. Solo educación — operar futuros implica un riesgo sustancial de pérdida.",
+    riskLine: "Estrategia B paper: 1 MNQ · $369 riesgo máximo planificado/operación · $600 pérdida diaria máxima. Solo educación — operar futuros implica un riesgo sustancial de pérdida.",
   },
 };
 
