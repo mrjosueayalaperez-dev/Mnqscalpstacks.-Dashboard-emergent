@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { createChart, CandlestickSeries, LineSeries, ColorType, LineStyle } from "lightweight-charts";
+import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, ColorType, LineStyle } from "lightweight-charts";
+import { CHART_MATCH_COLORS, BUBBLE_LABEL, LEGEND, estimatedBubbles, chartFeedLabel } from "./chartMatch";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -19,13 +20,21 @@ const LINE_DEFS = [
   { key: "tp2", title: "TP2", color: "#34C759", style: LineStyle.Dotted, width: 1 },
 ];
 
-/** Native MNQ candle chart with the active signal's entry/stop/TP levels drawn as price lines. */
+/**
+ * Native MNQ candle chart, TradingView chart-match (founder layout
+ * Dec 19, 2026): red VWAP, white EMA21, orange last-price line,
+ * ESTIMATED volume bubbles (bar volume only — not BigTrades tick
+ * prints), honest DELAYED/STALE feed label, no RSI / no EMA9.
+ * Active signal entry/stop/TP levels drawn as price lines.
+ */
 export const SignalChart = ({ interval = "1m" }) => {
   const holderRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef({});
   const priceLinesRef = useRef([]);
   const [signal, setSignal] = useState(null);
+  const [feed, setFeed] = useState("NO DATA");
+  const markersRef = useRef(null);
 
   useEffect(() => {
     const el = holderRef.current;
@@ -51,10 +60,15 @@ export const SignalChart = ({ interval = "1m" }) => {
       upColor: "#34C759", downColor: "#FF3B30",
       wickUpColor: "#34C759", wickDownColor: "#FF3B30",
       borderVisible: false,
+      // Orange last-price line (founder TradingView layout).
+      priceLineColor: CHART_MATCH_COLORS.price,
+      priceLineWidth: 1,
+      lastValueVisible: true,
     });
     const mkLine = (color) =>
       chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-    seriesRef.current = { candles, ema9: mkLine("#FFCC00"), ema21: mkLine("#FFFFFF"), vwap: mkLine("#7dd3fc") };
+    seriesRef.current = { candles, ema21: mkLine(CHART_MATCH_COLORS.ema21), vwap: mkLine(CHART_MATCH_COLORS.vwap) };
+    markersRef.current = createSeriesMarkers(candles, []);
     chartRef.current = chart;
     return () => { chart.remove(); chartRef.current = null; };
   }, []);
@@ -69,10 +83,13 @@ export const SignalChart = ({ interval = "1m" }) => {
       try {
         const { data } = await axios.get(`${API}/operator/candles`, { params: { timeframe: interval, count: 200 } });
         if (stop || !data.candles?.length || !seriesRef.current.candles) return;
-        seriesRef.current.candles.setData(shift(data.candles));
-        seriesRef.current.ema9.setData(shift(data.ema9 || []));
+        const shifted = shift(data.candles);
+        seriesRef.current.candles.setData(shifted);
         seriesRef.current.ema21.setData(shift(data.ema21 || []));
         seriesRef.current.vwap.setData(shift(data.vwap || []));
+        // ESTIMATED volume bubbles from bar volume only (chartMatch.js).
+        markersRef.current?.setMarkers(estimatedBubbles(shifted));
+        setFeed(chartFeedLabel(data));
         if (first) {
           chartRef.current?.timeScale().fitContent();
           first = false;
@@ -132,6 +149,16 @@ export const SignalChart = ({ interval = "1m" }) => {
   return (
     <div className="relative w-full h-full" data-testid={`signal-chart-${interval}`}>
       <div ref={holderRef} className="absolute inset-0" />
+      <div className="absolute top-1.5 right-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10" data-testid="chart-match-legend">
+        <span className="flex items-center gap-1.5 text-[0.55rem] font-black tracking-widest">
+          {LEGEND.en.map((l) => (
+            <span key={l.key} style={{ color: l.color }}>— {l.label}</span>
+          ))}
+        </span>
+        <span className="block text-[0.5rem] font-mono text-zinc-400" data-testid="chart-feed-label">
+          {feed} · {BUBBLE_LABEL.en}
+        </span>
+      </div>
       {signal && (
         <div className="absolute top-1.5 left-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10">
           <span className={`text-[0.55rem] font-black tracking-widest ${signal.side === "long" ? "text-[#34C759]" : "text-[#FF3B30]"}`}>

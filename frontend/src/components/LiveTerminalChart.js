@@ -59,7 +59,7 @@ const LivePrice = ({ tick }) => {
     <div className="flex items-baseline gap-2 md:gap-3" data-testid="terminal-live-price">
       <span
         className={`font-mono font-black text-2xl md:text-4xl transition-colors duration-300 ${
-          dir === 1 ? "text-[#34C759]" : dir === -1 ? "text-[#FF3B30]" : "text-white"
+          dir === 1 ? "text-[#34C759]" : dir === -1 ? "text-[#FF3B30]" : "text-[#FF9500]"
         }`}
         style={dir !== 0 ? { textShadow: `0 0 18px ${dir === 1 ? "rgba(52,199,89,0.6)" : "rgba(255,59,48,0.6)"}` } : undefined}
       >
@@ -79,19 +79,17 @@ const StatCell = ({ label, value, color = "text-white", testId }) => (
   </div>
 );
 
-/** Live confluence signal computed from EMA21 + VWAP + RSI. */
+/** Live confluence signal from EMA21 + VWAP only (founder layout: no RSI by default). */
 const SignalBar = ({ tick }) => {
   if (!tick?.price) return null;
   const aboveEma = tick.price > tick.ema21;
   const aboveVwap = tick.price > tick.vwap;
-  const rsi = tick.rsi ?? 50;
-  const isBuy = aboveEma && aboveVwap && rsi < 72;
-  const isSell = !aboveEma && !aboveVwap && rsi > 28;
+  const isBuy = aboveEma && aboveVwap;
+  const isSell = !aboveEma && !aboveVwap;
 
   const chips = [
     { label: `EMA21 ${aboveEma ? "ABOVE" : "BELOW"}`, ok: aboveEma },
     { label: `VWAP ${aboveVwap ? "ABOVE" : "BELOW"}`, ok: aboveVwap },
-    { label: `RSI ${rsi}`, ok: rsi >= 45 && rsi <= 72 },
   ];
 
   return (
@@ -204,15 +202,8 @@ export default function LiveTerminalChart() {
         <div className="flex flex-1 flex-wrap items-center justify-end overflow-x-auto">
           <StatCell label="Session High" value={fmt(tick?.day_high)} color="text-[#34C759]" testId="terminal-session-high" />
           <StatCell label="Session Low" value={fmt(tick?.day_low)} color="text-[#FF3B30]" testId="terminal-session-low" />
-          <StatCell label="VWAP" value={fmt(tick?.vwap)} color="text-[#007AFF]" testId="terminal-vwap" />
-          <StatCell label="EMA 9" value={fmt(tick?.ema9)} color="text-[#FFCC00]" testId="terminal-ema9" />
+          <StatCell label="VWAP" value={fmt(tick?.vwap)} color="text-[#FF3B30]" testId="terminal-vwap" />
           <StatCell label="EMA 21" value={fmt(tick?.ema21)} testId="terminal-ema21" />
-          <StatCell
-            label="RSI 14"
-            value={tick?.rsi ?? "—"}
-            color={tick?.rsi > 70 ? "text-[#FF3B30]" : tick?.rsi < 30 ? "text-[#34C759]" : "text-white"}
-            testId="terminal-rsi"
-          />
         </div>
       </div>
 

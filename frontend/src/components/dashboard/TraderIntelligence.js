@@ -1,0 +1,328 @@
+import React, { useCallback, useRef, useState } from "react";
+import axios from "axios";
+import { COPY, MODES, TEACHER_URL, buildFallbackAnswer } from "./traderIntelligenceCopy";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+/**
+ * Trader Intelligence slot (founder two-intelligences, Dec 19, 2026).
+ *
+ * Two-slot dock in the avatar corner, ABOVE the University teacher
+ * tile (which keeps its idle sway untouched): Teacher slot links to
+ * M&Q University, Trader slot is active here. Summary / Research /
+ * Tour / Moment Q&A in EN/ES, text + voice, grounded only in real
+ * backend agent-context / gamma / journal / operator state.
+ *
+ * Primary: POST /api/trader-intelligence/chat (auth, rate-limited,
+ * AI only from keys already in the backend env — no key in frontend).
+ * Fallback: deterministic composition from the same read surfaces,
+ * labeled SCRIPTED/CONTEXT. Read-only: no arm/flatten/order control
+ * exists in this component, by construction.
+ */
+export default function TraderIntelligence() {
+  const [open, setOpen] = useState(false);
+  const [slot, setSlot] = useState("trader");
+  const [lang, setLang] = useState(
+    () => localStorage.getItem("trader_intel_lang") || "en"
+  );
+  const [mode, setMode] = useState("summary");
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [source, setSource] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const lastAskRef = useRef(0);
+  const t = COPY[lang];
+
+  const pickLang = (code) => {
+    setLang(code);
+    localStorage.setItem("trader_intel_lang", code);
+  };
+
+  const fallback = useCallback(
+    async (askMode, askQuestion) => {
+      const get = (path) =>
+        axios.get(`${API}${path}`, { withCredentials: true, timeout: 20000 })
+          .then((r) => r.data)
+          .catch(() => null);
+      const [agentContext, gamma, operator, journal] = await Promise.all([
+        get("/agent-context"),
+        get("/gamma-context"),
+        get("/operator/state"),
+        get("/paper-bridge/journal?limit=20"),
+      ]);
+      return buildFallbackAnswer(
+        askMode,
+        askQuestion,
+        { agentContext, gamma, operator, journal },
+        lang
+      );
+    },
+    [lang]
+  );
+
+  const ask = useCallback(
+    async (askMode, askQuestion) => {
+      const now = Date.now();
+      if (busy || now - lastAskRef.current < 1500) return; // client rate limit
+      lastAskRef.current = now;
+      setBusy(true);
+      setSource("");
+      try {
+        const res = await axios.post(
+          `${API}/trader-intelligence/chat`,
+          { message: askQuestion, mode: askMode, language: lang },
+          { withCredentials: true, timeout: 45000 }
+        );
+        setAnswer(res.data.answer || "");
+        setSource(res.data.source || "");
+      } catch (e) {
+        // Backend not deployed yet / AI unavailable / signed out:
+        // honest SCRIPTED/CONTEXT from the same real read surfaces.
+        setAnswer(await fallback(askMode, askQuestion));
+        setSource(t.sourceScripted);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, fallback, lang, t.sourceScripted]
+  );
+
+  const speak = () => {
+    try {
+      if (speaking) {
+        window.speechSynthesis?.cancel();
+        setSpeaking(false);
+        return;
+      }
+      if (!answer || !window.speechSynthesis) return;
+      const utter = new SpeechSynthesisUtterance(answer.replace(/\[.*?\]\n?/, ""));
+      utter.lang = lang === "es" ? "es-US" : "en-US";
+      const voices = window.speechSynthesis.getVoices() || [];
+      const male = voices.find(
+        (v) =>
+          v.lang && v.lang.startsWith(lang) &&
+          /male|david|daniel|jorge|diego|carlos/i.test(v.name)
+      );
+      if (male) utter.voice = male;
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => setSpeaking(false);
+      setSpeaking(true);
+      window.speechSynthesis.speak(utter);
+    } catch (e) {
+      setSpeaking(false);
+    }
+  };
+
+  const listen = () => {
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec || listening) return;
+    try {
+      const rec = new Rec();
+      rec.lang = lang === "es" ? "es-US" : "en-US";
+      rec.interimResults = false;
+      rec.onresult = (ev) => {
+        const text = ev.results?.[0]?.[0]?.transcript || "";
+        if (text) {
+          setQuestion(text);
+          ask(mode, text);
+        }
+      };
+      rec.onend = () => setListening(false);
+      rec.onerror = () => setListening(false);
+      setListening(true);
+      rec.start();
+    } catch (e) {
+      setListening(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed right-[14px] bottom-[140px] md:bottom-[172px] z-40 flex flex-col items-end gap-2"
+      data-testid="trader-intelligence-dock"
+    >
+      {open && (
+        <section
+          className="w-[min(370px,92vw)] max-h-[70vh] overflow-y-auto rounded-md border border-[#d4af37]/60 bg-[#0D0D0F] p-3 shadow-2xl"
+          data-testid="trader-intelligence-panel"
+          aria-label={t.title}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-black tracking-wide text-white">{t.title}</h2>
+              <p className="text-[0.65rem] text-zinc-400">{t.subtitle}</p>
+              <p className="mt-0.5 text-[0.6rem] font-bold tracking-wider text-amber-400">
+                {t.paperOnly}
+              </p>
+            </div>
+            <div className="flex shrink-0 overflow-hidden rounded-sm border border-white/15">
+              {["en", "es"].map((code) => (
+                <button
+                  key={code}
+                  onClick={() => pickLang(code)}
+                  data-testid={`trader-intel-lang-${code}`}
+                  aria-pressed={lang === code}
+                  className={`px-2 py-1 text-[0.65rem] font-black ${
+                    lang === code ? "bg-[#d4af37] text-black" : "text-zinc-400"
+                  }`}
+                >
+                  {code.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Two intelligence slots */}
+          <div className="mt-2 grid grid-cols-2 gap-2" role="tablist">
+            <button
+              role="tab"
+              aria-selected={slot === "teacher"}
+              onClick={() => setSlot("teacher")}
+              data-testid="intelligence-slot-teacher"
+              className={`rounded-sm border px-2 py-1.5 text-[0.65rem] font-black tracking-widest ${
+                slot === "teacher"
+                  ? "border-[#d4af37] text-[#f0d27a]"
+                  : "border-white/15 text-zinc-400"
+              }`}
+            >
+              🎓 {t.teacherSlot}
+            </button>
+            <button
+              role="tab"
+              aria-selected={slot === "trader"}
+              onClick={() => setSlot("trader")}
+              data-testid="intelligence-slot-trader"
+              className={`rounded-sm border px-2 py-1.5 text-[0.65rem] font-black tracking-widest ${
+                slot === "trader"
+                  ? "border-[#34C759] text-[#34C759]"
+                  : "border-white/15 text-zinc-400"
+              }`}
+            >
+              📊 {t.traderSlot}
+            </button>
+          </div>
+
+          {slot === "teacher" ? (
+            <div className="mt-3" data-testid="teacher-slot-body">
+              <p className="text-xs leading-relaxed text-zinc-300">{t.teacherNote}</p>
+              <a
+                href={TEACHER_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-block rounded-sm bg-[#d4af37] px-3 py-1.5 text-xs font-black text-black"
+                data-testid="teacher-slot-open"
+              >
+                {t.teacherOpen}
+              </a>
+            </div>
+          ) : (
+            <div className="mt-3" data-testid="trader-slot-body">
+              <div className="flex flex-wrap gap-1.5">
+                {MODES.map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => {
+                      setMode(m);
+                      ask(m, m === "moment" ? question : "");
+                    }}
+                    disabled={busy}
+                    data-testid={`trader-intel-mode-${m}`}
+                    aria-pressed={mode === m}
+                    className={`rounded-sm border px-2 py-1 text-[0.65rem] font-black tracking-wide disabled:opacity-50 ${
+                      mode === m
+                        ? "border-[#34C759] bg-[#34C759]/15 text-[#34C759]"
+                        : "border-white/15 text-zinc-300"
+                    }`}
+                  >
+                    {t.modes[m]}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-2 flex gap-1.5">
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") ask("moment", question);
+                  }}
+                  placeholder={t.placeholder}
+                  maxLength={2000}
+                  data-testid="trader-intel-input"
+                  className="min-w-0 flex-1 rounded-sm border border-white/15 bg-black/60 px-2 py-1.5 text-xs text-white placeholder:text-zinc-500"
+                />
+                <button
+                  onClick={listen}
+                  disabled={busy || listening}
+                  data-testid="trader-intel-voice"
+                  aria-label={t.voice}
+                  title={t.voice}
+                  className="rounded-sm border border-white/15 px-2 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
+                >
+                  {listening ? "…" : "🎙"}
+                </button>
+                <button
+                  onClick={() => ask("moment", question)}
+                  disabled={busy}
+                  data-testid="trader-intel-ask"
+                  className="rounded-sm bg-[#34C759] px-3 py-1.5 text-xs font-black text-black disabled:opacity-50"
+                >
+                  {t.ask}
+                </button>
+              </div>
+              {listening && (
+                <p className="mt-1 text-[0.65rem] text-amber-400">{t.listening}</p>
+              )}
+
+              {busy && (
+                <p className="mt-2 text-xs text-zinc-400" data-testid="trader-intel-thinking">
+                  {t.thinking}
+                </p>
+              )}
+              {answer && !busy && (
+                <div className="mt-2" data-testid="trader-intel-answer">
+                  {source && (
+                    <span
+                      className={`inline-block rounded-sm px-1.5 py-0.5 text-[0.6rem] font-black tracking-wider ${
+                        source === t.sourceScripted
+                          ? "bg-amber-400/15 text-amber-400"
+                          : "bg-[#34C759]/15 text-[#34C759]"
+                      }`}
+                      data-testid="trader-intel-source"
+                    >
+                      {source}
+                    </span>
+                  )}
+                  <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
+                    {answer}
+                  </p>
+                  <button
+                    onClick={speak}
+                    data-testid="trader-intel-speak"
+                    className="mt-2 rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200"
+                  >
+                    🔊 {speaking ? t.stopSpeak : t.speak}
+                  </button>
+                </div>
+              )}
+              <p className="mt-2 border-t border-white/5 pt-2 text-[0.6rem] leading-relaxed text-zinc-500">
+                {t.disclaimer}
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      <button
+        onClick={() => setOpen((v) => !v)}
+        data-testid="trader-intelligence-toggle"
+        aria-expanded={open}
+        className="rounded-full border border-[#34C759]/70 bg-[#0D0D0F]/95 px-3 py-2 text-[0.65rem] font-black tracking-widest text-[#34C759] shadow-xl"
+      >
+        📊 {t.traderSlot} · {t.teacherSlot} 🎓
+      </button>
+    </div>
+  );
+}
