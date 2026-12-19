@@ -29,6 +29,7 @@ import DomPanel from "@/components/dashboard/DomPanel";
 import FreeBanner from "@/components/dashboard/FreeBanner";
 import AgentContextPanel from "@/components/dashboard/AgentContextPanel";
 import TraderIntelligence from "@/components/dashboard/TraderIntelligence";
+import ConnectOversight from "@/components/dashboard/ConnectOversight";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -231,6 +232,13 @@ export default function Dashboard() {
           {/* AGENT CONTEXT — A2/A4/A5/A7/A8/A9 read-only evidence, EN/ES */}
           <div id="agent-context-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <AgentContextPanel />
+          </div>
+
+          {/* MNQ AI CONNECT — COMMAND OVERSIGHT (Dec 19): read-only
+              governance, protectors of the Command Center. Failure-isolated:
+              dashboard/paper/simulator continue if Connect is unavailable. */}
+          <div id="connect-oversight-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <ConnectOversight />
           </div>
 
           {/* AI COPILOT — streaming GPT chat with live desk context */}
