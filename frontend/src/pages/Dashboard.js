@@ -28,6 +28,7 @@ import OrderFlowChart from "@/components/dashboard/OrderFlowChart";
 import DomPanel from "@/components/dashboard/DomPanel";
 import FreeBanner from "@/components/dashboard/FreeBanner";
 import AgentContextPanel from "@/components/dashboard/AgentContextPanel";
+import TraderIntelligence from "@/components/dashboard/TraderIntelligence";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -283,6 +284,10 @@ export default function Dashboard() {
         </div>
       </main>
       </div>
+
+      {/* Two-intelligences dock (Dec 19): Teacher slot + Trader slot above
+          the teacher avatar tile, whose sway is untouched. Read-only. */}
+      <TraderIntelligence />
 
       {/* Mobile bottom navigation (replaces floating wallet FAB) */}
       <BottomNav />

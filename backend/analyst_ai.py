@@ -270,3 +270,45 @@ def explain_analysis(analysis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         _cache.pop(next(iter(_cache)), None)
     _cache[fp] = out
     return dict(out)
+
+
+def chat_text(system: str, user: str, max_tokens: int = 500):
+    """Generic server-side chat for Trader Intelligence (Dec 19, 2026).
+
+    Uses the SAME already-configured Analyst provider/key env as
+    explain_analysis (OPENAI_API_KEY / OPENROUTER_API_KEY, flag
+    ANALYST_AI_ENABLED) — no new key, account, or spend commitment.
+    Returns (text, source_label) or None on any not-connected / error
+    condition; the caller then serves its labeled SCRIPTED/CONTEXT
+    fallback. Does not touch the Analyst proposal counter/cap: the
+    Trader router enforces its own daily AI cap + per-user rate limit.
+    The key is used only in the Authorization header, never logged.
+    """
+    if not connected():
+        return None
+    cfg = _provider_config()
+    try:
+        transport = _transport or _default_transport
+        payload = {
+            "model": cfg["model"],
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "max_tokens": max(64, min(int(max_tokens), 800)),
+            "temperature": 0.2,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {cfg['key']}",
+        }
+        status, body = transport(cfg["url"], headers, payload,
+                                 TIMEOUT_SECONDS)
+        if status != 200:
+            return None
+        text = str(body["choices"][0]["message"]["content"]).strip()
+        if not text:
+            return None
+    except Exception:
+        return None
+    return text, f"AI_{cfg['provider']}_{cfg['model']}"

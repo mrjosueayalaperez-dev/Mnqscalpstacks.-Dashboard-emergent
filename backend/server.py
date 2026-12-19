@@ -3656,6 +3656,52 @@ api_router.include_router(_gamma_api.build_gamma_router())
 # Supporting only; trade_permission always False; paper rules untouched.
 import agent_context_api as _agent_context_api  # noqa: E402
 api_router.include_router(_agent_context_api.build_agent_context_router())
+# Trader Intelligence (Dec 19, 2026, founder two-intelligences): the
+# dashboard Trader slot. Read-only Q&A grounded in agent-context /
+# signed reports / gamma / paper journal / operator state. AI only via
+# keys already in this backend's env (Analyst OpenAI/OpenRouter, else
+# gated Copilot providers); otherwise labeled SCRIPTED/CONTEXT. No
+# arm/flatten/order/risk-approval path exists in this router.
+import trader_intelligence as _trader_intel  # noqa: E402
+
+
+async def _trader_context():
+    return await _trader_intel.assemble_context(await _copilot_context())
+
+
+async def _trader_ai(system, user, lang):
+    import asyncio as _asyncio
+
+    import analyst_ai as _analyst_ai
+    result = await _asyncio.to_thread(_analyst_ai.chat_text, system, user)
+    if result:
+        return result
+    if copilot_enabled() and (os.environ.get("EMERGENT_LLM_KEY")
+                               or os.environ.get("XAI_API_KEY")):
+        provider = "grok" if os.environ.get("XAI_API_KEY") else "gpt"
+        model = "grok-4.6" if provider == "grok" else "gpt-5.4"
+        parts = []
+        async for chunk in _copilot_stream(provider, model, system, user,
+                                           "trader-intelligence"):
+            if isinstance(chunk, str):
+                parts.append(chunk)
+        text = "".join(parts).strip()
+        if text:
+            return text, f"AI_COPILOT_{provider.upper()}"
+    return None
+
+
+# GATEWAY_ENABLED default-off (Dec 19 amendments): until the founder
+# enables it on the backend host, these routes are absent and the
+# dashboard Trader slot serves labeled SCRIPTED/CONTEXT from the
+# existing read surfaces. No write tools exist either way.
+if _trader_intel.gateway_enabled():
+    api_router.include_router(_trader_intel.build_trader_router(
+        db, auth_module.get_current_user, _trader_context, _trader_ai, logger))
+else:
+    logger.info("Trader Intelligence gateway disabled "
+                "(GATEWAY_ENABLED unset/off); frontend SCRIPTED/CONTEXT "
+                "fallback over existing read surfaces")
 import e2e_proof as _e2e_proof  # noqa: E402
 api_router.include_router(_e2e_proof.build_e2e_proof_router())
 # Stage 1 shadow mode (Dec 4, 2026): the host agent's key-guarded
