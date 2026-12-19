@@ -955,6 +955,14 @@ class PaperBridge:
             return None
 
         srv.send_discord_signal = _no_discord
+        # Phantom-P&L fix (Dec 19, 2026): register as the engine's
+        # active bridge so operator paths in server.py (manual
+        # CLOSE_*, flatten, kill, reset_session) can notify this
+        # journal synchronously. Without the notification a manual
+        # close flattened only in memory; the execution row stayed
+        # OPEN and restart recovery resurrected and re-exited it,
+        # booking a duplicate +$1,018 on Dec 19.
+        srv._active_paper_bridge = self
 
         # Fresh operator session in the engine's own default shape, then
         # rehydrate any open bridge position from the durable journal.
@@ -1129,20 +1137,100 @@ class PaperBridge:
         )
         self._db.commit()
 
+    @staticmethod
+    def _session_date_for_et(et: datetime) -> dt_date:
+        """Trading-session date for an ET instant (Dec 19, 2026).
+
+        The evening session runs 18:00-04:00 ET across midnight, so
+        an instant before 04:00 ET belongs to the session that
+        started the previous evening; every other instant belongs
+        to its own ET date (day session and that evening share one
+        daily P&L / trade count — no reset runs between them)."""
+        if et.time() < B_PAPER_EVENING_TIME_EXIT_ET:
+            return et.date() - timedelta(days=1)
+        return et.date()
+
+    def _execution_session_date(self, exec_row) -> Optional[dt_date]:
+        record = exec_row.get("record") or {}
+        for stamp in (record.get("data_timestamp"),
+                      exec_row.get("created_ts")):
+            et = _to_et(stamp) if stamp else None
+            if et is not None:
+                return self._session_date_for_et(et)
+        return None
+
+    def _latest_session_reset_ts(self) -> Optional[datetime]:
+        row = self._db.execute(
+            "SELECT ts FROM bridge_journal WHERE kind = 'SESSION_RESET'"
+            " ORDER BY seq DESC LIMIT 1").fetchone()
+        return _to_et(row["ts"]) if row is not None else None
+
+    def _flat_guard_witness(self, open_row) -> Optional[Dict[str, Any]]:
+        """Dec 19, 2026 phantom-P&L guard: the newest bridge-journal
+        row AFTER this OPEN execution's EXECUTION row that records a
+        flat resulting position under a close/exit/reset action
+        (matching signal, or no signal stamped — legacy operator
+        rows), or None. Such a row proves the position was already
+        closed; resurrecting it would let restart recovery book a
+        second, phantom exit."""
+        exec_seq_row = self._db.execute(
+            "SELECT MAX(seq) AS seq FROM bridge_journal"
+            " WHERE kind = 'EXECUTION' AND signal_id = ?",
+            (open_row["signal_id"],)).fetchone()
+        exec_seq = exec_seq_row["seq"] if exec_seq_row else None
+        order_ts = _to_et((json.loads(open_row["order_entry"])
+                           if open_row["order_entry"] else {})
+                          .get("ts"))
+        # SQL-filtered to close/exit/reset rows only, so the witness
+        # is found however many analyst/rejection rows followed it,
+        # without loading the whole journal (OOM guard).
+        rows = self._db.execute(
+            "SELECT seq, ts, signal_id, kind, entry FROM bridge_journal"
+            " WHERE kind IN ('EXIT', 'SESSION_RESET')"
+            " OR json_extract(entry, '$.action') LIKE 'CLOSE_%'"
+            " OR json_extract(entry, '$.action') LIKE 'EXIT_%'"
+            " OR json_extract(entry, '$.action')"
+            " IN ('FLATTEN_ALL', 'KILL_SWITCH', 'SESSION_RESET')"
+            " ORDER BY seq DESC LIMIT 50").fetchall()
+        for row in rows:
+            if exec_seq is not None and row["seq"] <= exec_seq:
+                break
+            if row["signal_id"] not in (None, open_row["signal_id"]):
+                continue
+            try:
+                entry = json.loads(row["entry"])
+            except (TypeError, ValueError):
+                continue
+            action = str(entry.get("action") or "")
+            if not (action.startswith(("CLOSE_", "EXIT_"))
+                    or action in ("FLATTEN_ALL", "SESSION_RESET",
+                                  "KILL_SWITCH")):
+                continue
+            pos = entry.get("resulting_position") or {}
+            if pos.get("side") or pos.get("qty"):
+                continue
+            if exec_seq is None:
+                row_ts = _to_et(entry.get("ts") or row["ts"])
+                if order_ts is None or row_ts is None \
+                        or row_ts < order_ts:
+                    continue
+            return entry
+        return None
+
     def _rehydrate(self) -> None:
         """Restore the engine position from the durable journal after a
         restart: the latest OPEN execution's resulting position and the
         journal's last daily P&L. Idempotency needs no rehydration — it
-        lives in the bridge_executions primary key."""
+        lives in the bridge_executions primary key.
+
+        Dec 19, 2026: daily P&L is restored FIRST (a SESSION_RESET
+        row carries daily_pnl=0, so a reset survives restart instead
+        of the pre-reset total resurrecting); an OPEN execution with
+        a later flat close/exit/reset witness in the journal is
+        marked CLOSED and NOT resurrected (flat-guard); daily_trades
+        counts only executions of the CURRENT session date created
+        after the latest SESSION_RESET, never all-time."""
         srv = self.server
-        row = self._db.execute(
-            "SELECT order_entry FROM bridge_executions WHERE status = 'OPEN'"
-            " ORDER BY created_ts DESC LIMIT 1").fetchone()
-        if row is not None and row["order_entry"]:
-            entry = json.loads(row["order_entry"])
-            pos = entry.get("resulting_position")
-            if pos:
-                srv._operator_state["position"] = copy.deepcopy(pos)
         # Latest row CARRYING a numeric daily_pnl, not merely the
         # last row: legacy trailing rows without the field (written
         # before Dec 17, 2026) must not erase the day's P&L on a
@@ -1155,10 +1243,173 @@ class PaperBridge:
             " ORDER BY seq DESC LIMIT 1").fetchone()
         if row is not None:
             srv._operator_state["daily_pnl"] = row["daily_pnl"]
-        count = self._db.execute(
-            "SELECT COUNT(*) AS n FROM bridge_executions"
-            " WHERE status IN ('OPEN', 'CLOSED')").fetchone()
-        srv._operator_state["daily_trades"] = int(count["n"])
+        row = self._db.execute(
+            "SELECT signal_id, order_entry FROM bridge_executions"
+            " WHERE status = 'OPEN'"
+            " ORDER BY created_ts DESC LIMIT 1").fetchone()
+        if row is not None and row["order_entry"]:
+            witness = self._flat_guard_witness(row)
+            if witness is not None:
+                open_exec = self._get_execution(row["signal_id"])
+                exit_entry = copy.deepcopy(witness)
+                exit_entry.setdefault(
+                    "exit_reason",
+                    "MANUAL_CLOSE"
+                    if str(witness.get("action") or "").startswith(
+                        "CLOSE_") else witness.get("action"))
+                exit_entry["resulting_position"] = srv._flat_position()
+                open_exec["status"] = "CLOSED"
+                open_exec["exit_entry"] = exit_entry
+                self._save_execution(open_exec)
+                self._journal("REHYDRATE_FLAT_GUARD", {
+                    "id": str(uuid.uuid4()),
+                    "ts": _now_iso(),
+                    "action": "REHYDRATE_FLAT_GUARD",
+                    "symbol": "MNQ",
+                    "resulting_position": srv._flat_position(),
+                    "daily_pnl": srv._operator_state["daily_pnl"],
+                    "phase": "SIM_LOG_ONLY",
+                    "origin": "PAPER_BRIDGE",
+                    "bridge": {
+                        "signal_id": row["signal_id"],
+                        "witness_action": witness.get("action"),
+                        "note": "the bridge journal records this"
+                                " position already flat after its"
+                                " execution; it was marked CLOSED"
+                                " and NOT resurrected, so restart"
+                                " recovery cannot book a phantom"
+                                " duplicate exit (Dec 19, 2026)",
+                        "risk_approval_status": sc.RISK_UNAPPROVED,
+                    },
+                })
+            else:
+                entry = json.loads(row["order_entry"])
+                pos = entry.get("resulting_position")
+                if pos:
+                    srv._operator_state["position"] = copy.deepcopy(pos)
+        # Session-date daily_trades (Dec 19, 2026): executions of
+        # the current session only, and only those created after
+        # the latest SESSION_RESET — the old all-time OPEN+CLOSED
+        # count labeled 12 lifetime trades as "daily".
+        today = self._session_date_for_et(self._now_et())
+        reset_ts = self._latest_session_reset_ts()
+        count = 0
+        for r in self._db.execute(
+                "SELECT signal_id, status, record, created_ts"
+                " FROM bridge_executions"
+                " WHERE status IN ('OPEN', 'CLOSED')"):
+            exec_row = {"record": json.loads(r["record"])
+                        if r["record"] else {},
+                        "created_ts": r["created_ts"]}
+            if self._execution_session_date(exec_row) != today:
+                continue
+            if reset_ts is not None:
+                created_et = _to_et(r["created_ts"])
+                if created_et is None or created_et <= reset_ts:
+                    continue
+            count += 1
+        srv._operator_state["daily_trades"] = int(count)
+
+    # -- operator-close notification (Dec 19, 2026 phantom fix) -----------
+
+    def notify_operator_close(self, *, exit_reason: str,
+                              fill_price=None, exit_pnl: float = 0.0,
+                              position_before=None,
+                              operator_action=None
+                              ) -> Dict[str, Any]:
+        """Mirror an operator-path close (manual CLOSE_*, flatten,
+        kill, reset, opposing order) into the bridge journal and
+        mark the open execution CLOSED with this exit_entry.
+
+        The engine has ALREADY booked the P&L and flattened; this
+        books nothing again — it records the exit so a restart
+        cannot resurrect the position and recovery cannot book a
+        duplicate (the Dec 19, 2026 +$1,018 phantom). ``fill_price``
+        is None where the operator path booked no fill (flatten /
+        kill / reset): no market fill is fabricated."""
+        with self._lock:
+            srv = self.server
+            pos_before = position_before or {}
+            open_exec = self.open_execution()
+            entry = {
+                "id": str(uuid.uuid4()),
+                "ts": _now_iso(),
+                "action": f"EXIT_{pos_before.get('side')}"
+                          if pos_before.get("side") else "EXIT",
+                "symbol": "MNQ",
+                "qty": pos_before.get("qty"),
+                "order_type": exit_reason,
+                "limit_price": None,
+                "fill_price": (float(fill_price)
+                               if fill_price is not None else None),
+                "fill_price_source": ("SIMULATED"
+                                      if fill_price is not None
+                                      else None),
+                "exit_reason": exit_reason,
+                "exit_pnl": round(float(exit_pnl), 2),
+                "resulting_position": srv._flat_position(),
+                "daily_pnl": srv._operator_state["daily_pnl"],
+                "phase": "SIM_LOG_ONLY",
+                "origin": "OPERATOR",
+                "operator_action": operator_action,
+                "source_alert": None,
+                "bridge": {
+                    "signal_id": (open_exec or {}).get("signal_id"),
+                    "strategy_id": (open_exec or {}).get(
+                        "strategy_id"),
+                    "explanation_source": PROVIDER_LABEL,
+                    "risk_approval_status": sc.RISK_UNAPPROVED,
+                    "reason": exit_reason,
+                    "note": "operator-path close mirrored into the"
+                            " bridge journal at close time; P&L was"
+                            " booked once by the engine and is not"
+                            " re-booked here (Dec 19, 2026)",
+                },
+            }
+            if open_exec is not None:
+                entry["source_alert"] = {
+                    "signal_id": open_exec["signal_id"],
+                    "strategy_id": open_exec.get("strategy_id"),
+                    "source": "paper_bridge"}
+            self._journal("EXIT", entry)
+            if open_exec is not None:
+                open_exec["status"] = "CLOSED"
+                open_exec["exit_entry"] = entry
+                self._save_execution(open_exec)
+            if self._recovery_block is not None \
+                    and self.open_execution() is None:
+                self._lift_recovery_block()
+            return entry
+
+    def notify_session_reset(self) -> Dict[str, Any]:
+        """Journal SESSION_RESET with daily_pnl=0 (Dec 19, 2026).
+
+        The engine state is already zeroed by the operator control;
+        this durable row is what rehydration reads after a restart,
+        so the pre-reset daily P&L (phantom included) cannot
+        resurrect, and daily_trades counting starts after it."""
+        with self._lock:
+            srv = self.server
+            entry = {
+                "id": str(uuid.uuid4()),
+                "ts": _now_iso(),
+                "action": "SESSION_RESET",
+                "symbol": "MNQ",
+                "resulting_position": srv._flat_position(),
+                "daily_pnl": 0.0,
+                "daily_trades": 0,
+                "phase": "SIM_LOG_ONLY",
+                "origin": "OPERATOR",
+                "bridge": {
+                    "signal_id": None,
+                    "risk_approval_status": sc.RISK_UNAPPROVED,
+                    "note": "operator reset_session: daily P&L and"
+                            " trade count zeroed durably; the"
+                            " journal history above this row is"
+                            " preserved as evidence, never edited",
+                },
+            }
+            return self._journal("SESSION_RESET", entry)
 
     # -- recorded price tape (Amendment A1) ------------------------------
 
@@ -2350,6 +2601,43 @@ class PaperBridge:
                 return et.date()
         return None
 
+    def _bracket_capped_close(self, price: float, default_reason: str):
+        """Recovery bracket cap (Dec 19, 2026): a recovery fill may
+        never book beyond the position's own bracket. The phantom
+        exit filled 28,059 — above TP 27,847.25 — yet was labeled
+        TIME_EXIT; had that position been genuine, the bracket
+        would have exited first at TP. Returns (fill_price,
+        exit_reason, cap_evidence_or_None): beyond TP the fill is
+        TP labeled TAKE_PROFIT, beyond SL the fill is SL labeled
+        STOP_LOSS, inside the bracket the price and the caller's
+        default reason stand."""
+        pos = self.server._operator_state["position"]
+        side, sl, tp = pos.get("side"), pos.get("sl_price"), pos.get("tp_price")
+        price = float(price)
+        capped = reason = None
+        if side == "LONG":
+            if tp is not None and price >= tp:
+                capped, reason = float(tp), "TAKE_PROFIT"
+            elif sl is not None and price <= sl:
+                capped, reason = float(sl), "STOP_LOSS"
+        elif side == "SHORT":
+            if tp is not None and price <= tp:
+                capped, reason = float(tp), "TAKE_PROFIT"
+            elif sl is not None and price >= sl:
+                capped, reason = float(sl), "STOP_LOSS"
+        if capped is None:
+            return price, default_reason, None
+        return capped, reason, {
+            "tape_price": price,
+            "bracket_price": capped,
+            "capped_fill_price": capped,
+            "uncapped_reason": default_reason,
+            "note": "recovery tape price was beyond the position"
+                    " bracket; the fill is capped at the bracket"
+                    " price and labeled by the bracket that would"
+                    " have exited first (Dec 19, 2026)",
+        }
+
     def _book_close_locked(self, price: float, exit_reason: str,
                            evidence_key: str, evidence: Dict[str, Any]
                            ) -> Dict[str, Any]:
@@ -2728,9 +3016,13 @@ class PaperBridge:
                                   " recovery window; reproducible"
                                   " from the journal alone",
                 }
+                fill, reason, cap = self._bracket_capped_close(
+                    float(qualified["price"]), "TIME_EXIT")
+                if cap is not None:
+                    evidence["bracket_cap"] = cap
+                    evidence["price"] = fill
                 entry = self._book_close_locked(
-                    float(qualified["price"]), "TIME_EXIT",
-                    "time_exit", evidence)
+                    fill, reason, "time_exit", evidence)
                 self._mirror_exit_locked(entry)
 
     def _recovery_resolve_locked(self, price: float,
@@ -2772,9 +3064,13 @@ class PaperBridge:
                               " window; reproducible from the journal"
                               " alone",
             }
+            fill, reason, cap = self._bracket_capped_close(
+                float(qualified["price"]), "TIME_EXIT")
+            if cap is not None:
+                evidence["bracket_cap"] = cap
+                evidence["price"] = fill
             return self._book_close_locked(
-                float(qualified["price"]), "TIME_EXIT",
-                "time_exit", evidence)
+                fill, reason, "time_exit", evidence)
         exit_et = update_et if update_et is not None else self._now_et()
         window = self._recovery_window_seconds
         evidence = {
@@ -2807,8 +3103,13 @@ class PaperBridge:
                           " preserved here — this exit is never"
                           " labeled TIME_EXIT",
         }
+        fill, reason, cap = self._bracket_capped_close(
+            price, EXIT_LATE_EXCEPTION)
+        if cap is not None:
+            evidence["bracket_cap"] = cap
+            evidence["exit_price"] = fill
         return self._book_close_locked(
-            price, EXIT_LATE_EXCEPTION, "late_exit_exception", evidence)
+            fill, reason, "late_exit_exception", evidence)
 
     # -- Final review round, Item D: engine↔journal consistency ---------
 
@@ -3314,6 +3615,8 @@ class PaperBridge:
     def close(self) -> None:
         """Restore the engine module state snapshotted at init."""
         srv = self.server
+        if getattr(srv, "_active_paper_bridge", None) is self:
+            srv._active_paper_bridge = None
         srv._operator_state.clear()
         srv._operator_state.update(self._saved_state)
         srv.db = self._saved_db
