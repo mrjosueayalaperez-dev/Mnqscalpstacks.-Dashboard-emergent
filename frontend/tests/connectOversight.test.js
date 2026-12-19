@@ -5,7 +5,7 @@ const path = require("path");
 const {
   EVIDENCE_LABELS, PERMISSIONS, COPY, evidenceLabel,
   agentRows, discrepancies, healthRows, progressSummary,
-} = require("../src/components/dashboard/connectOversight");
+} = require("../src/components/dashboard/connectOversightLogic");
 
 const payload = {
   operator: { position: { side: null, qty: 0 }, automation_paused: true,

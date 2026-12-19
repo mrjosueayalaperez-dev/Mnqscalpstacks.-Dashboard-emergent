@@ -1,6 +1,14 @@
 import React, { useCallback, useRef, useState } from "react";
 import axios from "axios";
-import { COPY, MODES, TEACHER_URL, buildFallbackAnswer } from "./traderIntelligenceCopy";
+import {
+  COPY,
+  MODES,
+  TEACHER_URL,
+  WALKTHROUGH,
+  buildFallbackAnswer,
+  cleanForSpeech,
+  liveNowLine,
+} from "./traderIntelligenceCopy";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -32,6 +40,15 @@ export default function TraderIntelligence() {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [voiceMsg, setVoiceMsg] = useState("");
+  const [autoSpeak, setAutoSpeak] = useState(
+    () => localStorage.getItem("enforcer_auto_speak") === "1"
+  );
+  const [walkStep, setWalkStep] = useState(null);
+  const [walkLive, setWalkLive] = useState("");
+  const autoSpeakRef = useRef(autoSpeak);
+  autoSpeakRef.current = autoSpeak;
   const lastAskRef = useRef(0);
   const t = COPY[lang];
 
@@ -40,27 +57,33 @@ export default function TraderIntelligence() {
     localStorage.setItem("trader_intel_lang", code);
   };
 
+  const fetchPayload = useCallback(async () => {
+    const get = (path) =>
+      axios.get(`${API}${path}`, { withCredentials: true, timeout: 20000 })
+        .then((r) => r.data)
+        .catch(() => null);
+    const [agentContext, gamma, operator, journal] = await Promise.all([
+      get("/agent-context"),
+      get("/gamma-context"),
+      get("/operator/state"),
+      get("/paper-bridge/journal?limit=20"),
+    ]);
+    return { agentContext, gamma, operator, journal };
+  }, []);
+
   const fallback = useCallback(
-    async (askMode, askQuestion) => {
-      const get = (path) =>
-        axios.get(`${API}${path}`, { withCredentials: true, timeout: 20000 })
-          .then((r) => r.data)
-          .catch(() => null);
-      const [agentContext, gamma, operator, journal] = await Promise.all([
-        get("/agent-context"),
-        get("/gamma-context"),
-        get("/operator/state"),
-        get("/paper-bridge/journal?limit=20"),
-      ]);
-      return buildFallbackAnswer(
-        askMode,
-        askQuestion,
-        { agentContext, gamma, operator, journal },
-        lang
-      );
-    },
-    [lang]
+    async (askMode, askQuestion) =>
+      buildFallbackAnswer(askMode, askQuestion, await fetchPayload(), lang),
+    [fetchPayload, lang]
   );
+
+  const startWalkthrough = useCallback(async () => {
+    setMode("tour");
+    setWalkStep(0);
+    setWalkLive("");
+    const payload = await fetchPayload();
+    setWalkLive(liveNowLine(payload, lang));
+  }, [fetchPayload, lang]);
 
   const ask = useCallback(
     async (askMode, askQuestion) => {
@@ -69,36 +92,46 @@ export default function TraderIntelligence() {
       lastAskRef.current = now;
       setBusy(true);
       setSource("");
+      let text = "";
+      let src = "";
       try {
         const res = await axios.post(
           `${API}/trader-intelligence/chat`,
-          { message: askQuestion, mode: askMode, language: lang },
+          {
+            message: askQuestion,
+            mode: askMode,
+            language: lang,
+            history: history.slice(-6),
+          },
           { withCredentials: true, timeout: 45000 }
         );
-        setAnswer(res.data.answer || "");
-        setSource(res.data.source || "");
+        text = res.data.answer || "";
+        src = res.data.source || "";
       } catch (e) {
         // Backend not deployed yet / AI unavailable / signed out:
         // honest SCRIPTED/CONTEXT from the same real read surfaces.
-        setAnswer(await fallback(askMode, askQuestion));
-        setSource(t.sourceScripted);
+        text = await fallback(askMode, askQuestion);
+        src = t.sourceScripted;
       } finally {
         setBusy(false);
       }
+      setAnswer(text);
+      setSource(src);
+      if (askQuestion) {
+        setHistory((h) => [...h.slice(-5), { q: askQuestion, a: text }]);
+      }
+      if (autoSpeakRef.current && text) speakText(cleanForSpeech(text));
     },
-    [busy, fallback, lang, t.sourceScripted]
+    [busy, fallback, history, lang, t.sourceScripted]
   );
 
-  const speak = () => {
+  const speakText = (text) => {
     try {
-      if (speaking) {
-        window.speechSynthesis?.cancel();
-        setSpeaking(false);
-        return;
-      }
-      if (!answer || !window.speechSynthesis) return;
-      const utter = new SpeechSynthesisUtterance(answer.replace(/\[.*?\]\n?/, ""));
+      if (!text || !window.speechSynthesis) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
       utter.lang = lang === "es" ? "es-US" : "en-US";
+      utter.rate = 0.98;
       const voices = window.speechSynthesis.getVoices() || [];
       const male = voices.find(
         (v) =>
@@ -115,9 +148,23 @@ export default function TraderIntelligence() {
     }
   };
 
+  const speak = () => {
+    if (speaking) {
+      window.speechSynthesis?.cancel();
+      setSpeaking(false);
+      return;
+    }
+    speakText(cleanForSpeech(answer));
+  };
+
   const listen = () => {
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Rec || listening) return;
+    if (!Rec) {
+      setVoiceMsg(t.voiceUnsupported);
+      return;
+    }
+    if (listening) return;
+    setVoiceMsg("");
     try {
       const rec = new Rec();
       rec.lang = lang === "es" ? "es-US" : "en-US";
@@ -130,7 +177,10 @@ export default function TraderIntelligence() {
         }
       };
       rec.onend = () => setListening(false);
-      rec.onerror = () => setListening(false);
+      rec.onerror = () => {
+        setListening(false);
+        setVoiceMsg(t.voiceError);
+      };
       setListening(true);
       rec.start();
     } catch (e) {
@@ -224,8 +274,13 @@ export default function TraderIntelligence() {
                   <button
                     key={m}
                     onClick={() => {
-                      setMode(m);
-                      ask(m, m === "moment" ? question : "");
+                      if (m === "tour") {
+                        startWalkthrough();
+                      } else {
+                        setWalkStep(null);
+                        setMode(m);
+                        ask(m, m === "moment" ? question : "");
+                      }
                     }}
                     disabled={busy}
                     data-testid={`trader-intel-mode-${m}`}
@@ -274,6 +329,109 @@ export default function TraderIntelligence() {
               </div>
               {listening && (
                 <p className="mt-1 text-[0.65rem] text-amber-400">{t.listening}</p>
+              )}
+
+              {walkStep !== null && (
+                <div
+                  className="mt-2 rounded-sm border border-[#34C759]/40 bg-black/50 p-2"
+                  data-testid="enforcer-walkthrough"
+                >
+                  <p className="text-[0.6rem] font-black tracking-widest text-[#34C759]">
+                    {t.step} {walkStep + 1} {t.of} {WALKTHROUGH[lang].length}
+                  </p>
+                  <h3 className="mt-1 text-xs font-black text-white">
+                    {WALKTHROUGH[lang][walkStep].title}
+                  </h3>
+                  {walkStep === 0 && (
+                    <div data-testid="enforcer-walk-live">
+                      <p className="mt-1 text-[0.65rem] font-bold text-amber-400">
+                        {t.walkLive}
+                      </p>
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
+                        {walkLive || t.thinking}
+                      </p>
+                    </div>
+                  )}
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-200">
+                    {WALKTHROUGH[lang][walkStep].body}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      onClick={() => setWalkStep((s) => Math.max(0, s - 1))}
+                      disabled={walkStep === 0}
+                      data-testid="enforcer-walk-back"
+                      className="rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200 disabled:opacity-40"
+                    >
+                      ← {t.back}
+                    </button>
+                    <button
+                      onClick={() =>
+                        speakText(
+                          cleanForSpeech(
+                            (walkStep === 0 && walkLive ? walkLive + ". " : "") +
+                              WALKTHROUGH[lang][walkStep].title +
+                              ". " +
+                              WALKTHROUGH[lang][walkStep].body
+                          )
+                        )
+                      }
+                      data-testid="enforcer-walk-speak"
+                      className="rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200"
+                    >
+                      🔊 {t.speak}
+                    </button>
+                    {walkStep < WALKTHROUGH[lang].length - 1 ? (
+                      <button
+                        onClick={() => setWalkStep((s) => s + 1)}
+                        data-testid="enforcer-walk-next"
+                        className="rounded-sm bg-[#34C759] px-3 py-1 text-[0.65rem] font-black text-black"
+                      >
+                        {t.next} →
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setWalkStep(null);
+                          setMode("moment");
+                        }}
+                        data-testid="enforcer-walk-done"
+                        className="rounded-sm bg-[#34C759] px-3 py-1 text-[0.65rem] font-black text-black"
+                      >
+                        {t.ask} →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <label className="mt-2 flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
+                <input
+                  type="checkbox"
+                  checked={autoSpeak}
+                  onChange={(e) => {
+                    setAutoSpeak(e.target.checked);
+                    localStorage.setItem(
+                      "enforcer_auto_speak",
+                      e.target.checked ? "1" : "0"
+                    );
+                  }}
+                  data-testid="enforcer-auto-speak"
+                />
+                {t.autoSpeak}
+              </label>
+              {voiceMsg && (
+                <p className="mt-1 text-[0.65rem] text-amber-400" data-testid="enforcer-voice-msg">
+                  {voiceMsg}
+                </p>
+              )}
+              {history.length > 0 && (
+                <div className="mt-2 space-y-1" data-testid="enforcer-history">
+                  {history.slice(0, -1).map((h, i) => (
+                    <p key={i} className="text-[0.65rem] leading-relaxed text-zinc-500">
+                      <span className="font-bold text-zinc-400">{t.you}:</span> {h.q}
+                    </p>
+                  ))}
+                </div>
               )}
 
               {busy && (

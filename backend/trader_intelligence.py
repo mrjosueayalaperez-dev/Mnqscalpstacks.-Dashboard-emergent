@@ -1,4 +1,4 @@
-"""Trader Intelligence — dashboard half of the two-intelligences project
+"""THE ENFORCER (Trader Intelligence) — dashboard half of the two-intelligences project
 (founder-approved Dec 19, 2026).
 
 The Teacher intelligence lives in M&Q University; this is the Trader
@@ -255,18 +255,20 @@ _TOUR = {
         "Dashboard tour (paper Command Center):",
         "• Header + FREE banner: session identity and the free-education promise.",
         "• Execution strip: paper price, signal card and chart-mode switcher (Standard / Footprint / Delta / Volume Profile / DOM). DOM is an ESTIMATED tape ladder, not true depth.",
-        "• MNQ Terminal: 15m range → 5m bias → 1m entry. Red line = VWAP (location), white line = EMA21 (spine), orange = last price. Volume bubbles are ESTIMATED from bar volume — not BigTrades tick prints. Feed label says DELAYED unless a licensed real-time tape is connected; RSI is not shown by default (founder layout).",
+        "• MNQ Terminal: 1m ENTRY top → 5m → 15m RANGE bottom (founder layout). Red line = VWAP (location), white line = EMA21 (spine), orange = last price. Volume bubbles are ESTIMATED from bar volume — not BigTrades tick prints. Feed label says DELAYED unless a licensed real-time tape is connected; RSI is not shown by default (founder layout).",
         "• Signal engine + Agent Context: A1 Director brief over A2–A9 evidence (feed truth, DOM estimate, footprint/delta estimate, volume/candle class, gamma delayed, cross-market, validation, risk sentinel). Supporting only — no agent grants trade permission.",
-        "• Copilot / Trader Intelligence (this slot): questions grounded in that same agent/journal/operator context. Teacher slot opens M&Q University lessons.",
+        "• MNQ AI Connect Oversight: governance section — system health, agent registry/assignments, progress, trades/journal, discrepancies, audit trail. Observe-and-report only, no trading authority.",
+        "• THE ENFORCER (this slot, read-only): conversational walkthrough + questions grounded in agent/gamma/journal/operator context, EN/ES voice or text. Teacher slot opens M&Q University lessons. DISPLAY-ONLY entry/TP lines are not journal trades.",
         "• Checklist, journal and More Tools: discipline and review. Everything here is PAPER; real-money trading is a future program behind separate written gates (platform approval, risk limits, founder authorization); Apex evaluations stay manual-only, untouched by AI — nothing on this screen arms or places a real order.",
     ],
     "es": [
         "Recorrido del panel (Command Center paper):",
         "• Encabezado + banner FREE: identidad de la sesión y la promesa de educación gratuita.",
         "• Franja de ejecución: precio paper, tarjeta de señal y selector de gráfico (Standard / Footprint / Delta / Volume Profile / DOM). El DOM es una escalera de cinta ESTIMADA, no profundidad real.",
-        "• Terminal MNQ: rango 15m → sesgo 5m → entrada 1m. Línea roja = VWAP (ubicación), línea blanca = EMA21 (columna), naranja = último precio. Las burbujas de volumen son ESTIMADAS desde el volumen de la vela — no son impresiones BigTrades. La etiqueta del feed dice DELAYED salvo que haya una cinta licenciada en tiempo real; el RSI no se muestra por defecto (diseño del fundador).",
+        "• Terminal MNQ: 1m ENTRADA arriba → 5m → 15m RANGO abajo (diseño del fundador). Línea roja = VWAP (ubicación), línea blanca = EMA21 (columna), naranja = último precio. Las burbujas de volumen son ESTIMADAS desde el volumen de la vela — no son impresiones BigTrades. La etiqueta del feed dice DELAYED salvo que haya una cinta licenciada en tiempo real; el RSI no se muestra por defecto (diseño del fundador).",
         "• Motor de señales + Contexto de Agentes: resumen del Director A1 sobre la evidencia A2–A9 (verdad del feed, DOM estimado, footprint/delta estimado, clase de volumen/vela, gamma retrasado, entre mercados, validación, centinela de riesgo). Solo apoyo — ningún agente otorga permiso para operar.",
-        "• Copiloto / Inteligencia Trader (este espacio): preguntas basadas en ese mismo contexto de agentes/diario/operador. El espacio Teacher abre las lecciones de M&Q University.",
+        "• Supervisión MNQ AI Connect: sección de gobernanza — salud del sistema, registro/asignaciones de agentes, progreso, operaciones/diario, discrepancias, auditoría. Solo observa e informa, sin autoridad de operación.",
+        "• EL EJECUTOR (este espacio, solo lectura): recorrido conversacional + preguntas basadas en agentes/gamma/diario/operador, EN/ES por voz o texto. El espacio Teacher abre las lecciones de M&Q University. Las líneas DISPLAY-ONLY no son operaciones del diario.",
         "• Checklist, diario y Más Herramientas: disciplina y revisión. Todo aquí es PAPER; operar con dinero real es un programa futuro detrás de puertas escritas separadas (aprobación de plataforma, límites de riesgo, autorización del fundador); las evaluaciones Apex siguen manuales sin IA — nada en esta pantalla arma ni coloca una orden real.",
     ],
 }
@@ -342,7 +344,11 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
               f"generado {digest.get('generated_at')}]",
     }[lang]
     if mode == "tour":
-        body = _TOUR[lang] + ["", _director_line(digest, lang)]
+        live_head = ("What is happening right now:" if lang == "en"
+                     else "Qué está pasando ahora mismo:")
+        body = ([live_head, _director_line(digest, lang),
+                 _gamma_line(digest, lang), _journal_line(digest, lang),
+                 str(digest.get("operator_state")), ""] + _TOUR[lang])
         return "\n".join([head] + body + ["", _sources_line(digest, lang), "", DISCLAIMER[lang]])
     if mode == "summary":
         signed = digest.get("signed_reports") or {}
@@ -402,6 +408,39 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
     # moment: keyword-grounded Q&A over the digest
     q = (question or "").lower()
     parts: List[str] = []
+    if re.search(r"happening|looking at|walk|tour|pasando|mirando|recorrido|qué pasa|que pasa", q):
+        parts.append(_director_line(digest, lang))
+        parts.append(_gamma_line(digest, lang))
+        parts.append(_journal_line(digest, lang))
+        parts.append(str(digest.get("operator_state")))
+    if re.search(r"dom|footprint|delta|volume profile|depth|profundidad", q):
+        parts.append(
+            "DOM/Footprint/Delta/Volume Profile: ESTIMATED from the "
+            "delayed tape — DOM is not true depth, bubbles are not "
+            "BigTrades, DISPLAY-ONLY lines are not journal trades."
+            if lang == "en" else
+            "DOM/Footprint/Delta/Volume Profile: ESTIMADOS desde la "
+            "cinta retrasada — el DOM no es profundidad real, las "
+            "burbujas no son BigTrades, DISPLAY-ONLY no es del diario.")
+    if re.search(r"oversight|connect|governance|supervisi|gobernanza", q):
+        parts.append(
+            "Connect Oversight: health, agent registry/assignments, "
+            "progress, trades/journal, discrepancies, audit — "
+            "observe-and-report only, no trading authority."
+            if lang == "en" else
+            "Connect Oversight: salud, registro/asignaciones, progreso, "
+            "operaciones/diario, discrepancias, auditoría — solo "
+            "observa e informa, sin autoridad de operación.")
+        parts.append(_director_line(digest, lang))
+    if re.search(r"risk|riesgo|369|600|limit|límite|limite", q):
+        parts.append(
+            "Strategy B paper risk: 1 MNQ, $369 max planned risk/trade "
+            "incl. fees, $600 daily max loss, stop never widened."
+            if lang == "en" else
+            "Riesgo paper Estrategia B: 1 MNQ, $369 máximo por "
+            "operación con comisiones, $600 pérdida diaria máxima, "
+            "stop nunca ampliado.")
+        parts.append(str(digest.get("operator_state")))
     if re.search(r"gamma|flip|wall", q):
         parts.append(_gamma_line(digest, lang))
     if re.search(r"journal|diario|trade|operaci|p&l|pnl|position|posici", q):
@@ -460,7 +499,9 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
 def ai_system_prompt(mode: str, lang: str) -> str:
     lang_name = "Spanish" if lang == "es" else "English"
     return (
-        "You are Trader Intelligence in the M&Q Command Center (paper/"
+        "You are THE ENFORCER, the dashboard intelligence in the M&Q "
+        "Command Center (read-only, name grants no execution "
+        "authority; paper/"
         "education only). Answer in " + lang_name + ", mode=" + mode + ". "
         "Ground every claim ONLY in the JSON context provided (agent-"
         "context A1-A9, signed-report status, gamma, paper journal, "
@@ -470,6 +511,10 @@ def ai_system_prompt(mode: str, lang: str) -> str:
         "bubbles are estimated from bars, not true depth or BigTrades "
         "tick prints). Chart match: red VWAP, white EMA21, orange last "
         "price, no RSI by default. Summary = brief the moment; "
+        "walkthrough/tour = walk the trader step by step through what "
+        "is happening now and each panel (charts/indicators, "
+        "footprint/delta/DOM estimated, agents A1-A9, Connect "
+        "Oversight governance, journal/risk, Teacher slot); "
         "research = evidence, disagreements (A8 discrepancies, A7 "
         "unverifiable), and what to verify — never a directional trade "
         "call; tour = explain the dashboard panels; moment = answer "
@@ -485,6 +530,8 @@ class TraderBody(BaseModel):
     message: str = Field(default="", max_length=2000)
     mode: str = "moment"
     language: str = "en"
+    # Prior turns [{q, a}] for conversational follow-ups; bounded.
+    history: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 # ai_fn(system, user, lang) -> (text, source_label) or None
@@ -548,10 +595,10 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             text = scripted_answer("moment", question, digest, lang)
             refusal = (
                 "I can't place, route, arm, flatten, or cancel anything "
-                "— Trader Intelligence is read-only education/paper "
+                "— THE ENFORCER is read-only education/paper "
                 "context.\n" if lang == "en" else
                 "No puedo colocar, enrutar, armar, cerrar ni cancelar "
-                "nada — la Inteligencia Trader es contexto educativo/"
+                "nada — EL EJECUTOR es contexto educativo/"
                 "paper de solo lectura.\n")
             return {"answer": refusal + text, "source": SOURCE_SCRIPTED,
                     "mode": mode, "language": lang, "paper_only": True,
@@ -564,8 +611,14 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
         answer, source = None, SOURCE_SCRIPTED
         if ai_fn is not None and ai_budget_available():
             import json as _json
+            hist = [
+                {"q": str(h.get("q", ""))[:500],
+                 "a": str(h.get("a", ""))[:1000]}
+                for h in (body.history or [])[-6:]
+                if isinstance(h, dict)]
             user_prompt = (
                 f"MODE: {mode}\nQUESTION: {question or '(no question — brief me)'}\n"
+                f"PRIOR TURNS JSON:\n{_json.dumps(hist, default=str)[:4000]}\n"
                 f"CONTEXT JSON:\n{_json.dumps(digest, default=str)[:9000]}")
             try:
                 result = await ai_fn(ai_system_prompt(mode, lang),

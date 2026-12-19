@@ -12,8 +12,11 @@ const assert = require("node:assert/strict");
 const {
   COPY,
   MODES,
+  WALKTHROUGH,
   buildFallbackAnswer,
+  cleanForSpeech,
   isExecutionRequest,
+  liveNowLine,
 } = require("../src/components/dashboard/traderIntelligenceCopy");
 const {
   CHART_MATCH_COLORS,
@@ -233,5 +236,56 @@ describe("indicator panel + THE ENFORCER rename (Dec 19 evening)", () => {
     assert.match(refused, /no execution authority/);
     const refusedEs = buildFallbackAnswer("moment", "compra 1 MNQ", payload, "es");
     assert.match(refusedEs, /EL EJECUTOR es solo lectura/);
+  });
+});
+
+
+describe("enforcer walkthrough (founder Dec 19)", () => {
+  it("7 steps EN/ES parity, live-first, honest labels", () => {
+    assert.equal(WALKTHROUGH.en.length, 7);
+    assert.equal(WALKTHROUGH.es.length, 7);
+    assert.match(WALKTHROUGH.en[1].body, /1m ENTRY on top/);
+    assert.match(WALKTHROUGH.en[1].body, /ESTIMATED/);
+    assert.match(WALKTHROUGH.en[2].body, /DISPLAY-ONLY/);
+    assert.match(WALKTHROUGH.en[4].body, /Connect Oversight/);
+    assert.match(WALKTHROUGH.es[4].body, /Connect Oversight/);
+    assert.match(WALKTHROUGH.en[5].body, /\$369/);
+    assert.match(WALKTHROUGH.es[6].body, /EL EJECUTOR/);
+  });
+
+  it("tour fallback leads with live context, invents nothing", () => {
+    const out = buildFallbackAnswer("tour", "", payload, "en");
+    assert.match(out, /what is happening now/);
+    assert.match(out, /Director brief \(paper\)/);
+    assert.match(out, /89\.5/);
+    assert.match(liveNowLine(payload, "es"), /Feed \(A2\)/);
+  });
+
+  it("moment answers walk/dom/oversight/risk/feed/help", () => {
+    assert.match(buildFallbackAnswer("moment", "what is happening?", payload, "en"), /Director brief/);
+    assert.match(buildFallbackAnswer("moment", "explain the DOM", payload, "en"), /not true depth/);
+    assert.match(buildFallbackAnswer("moment", "Connect Oversight?", payload, "en"), /no trading authority/);
+    assert.match(buildFallbackAnswer("moment", "risk limit 369?", payload, "en"), /\$600 daily/);
+    assert.match(buildFallbackAnswer("moment", "¿qué está pasando?", payload, "es"), /Resumen del Director/);
+    assert.match(buildFallbackAnswer("moment", "who are you?", payload, "en"), /THE ENFORCER/);
+  });
+
+  it("speech cleaner strips labels/sources/disclaimer", () => {
+    const spoken = cleanForSpeech(buildFallbackAnswer("summary", "", payload, "en"));
+    assert.doesNotMatch(spoken, /SCRIPTED\/CONTEXT/);
+    assert.doesNotMatch(spoken, /Sources:/);
+    assert.doesNotMatch(spoken, /not financial advice/);
+    assert.match(spoken, /Director brief/);
+  });
+
+  it("component wires walkthrough/history/voice honesty", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "../src/components/dashboard/TraderIntelligence.js"), "utf8");
+    assert.match(src, /enforcer-walkthrough/);
+    assert.match(src, /enforcer-walk-next/);
+    assert.match(src, /enforcer-auto-speak/);
+    assert.match(src, /voiceUnsupported/);
+    assert.match(src, /history: history\.slice\(-6\)/);
+    assert.doesNotMatch(src, /arm|flatten|placeOrder/i);
   });
 });
