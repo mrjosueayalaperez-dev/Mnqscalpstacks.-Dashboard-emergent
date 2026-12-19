@@ -6,7 +6,7 @@ export const CHART_MODES = [
   { id: "footprint", label: "Footprint", desc: "Buy × sell volume per price cell", icon: Grid3x3 },
   { id: "delta", label: "Delta", desc: "Buy vs sell pressure per bar", icon: BarChart2 },
   { id: "volume_profile", label: "Volume Profile", desc: "Volume at price with POC", icon: BarChart3 },
-  { id: "dom", label: "DOM", desc: "Buy × sell ladder from live tape", icon: Rows3 },
+  { id: "dom", label: "DOM", desc: "Estimated tape ladder — not true depth", icon: Rows3 },
 ];
 
 /** NinjaTrader-style blue switcher pill + bottom sheet (mobile) / modal (desktop).

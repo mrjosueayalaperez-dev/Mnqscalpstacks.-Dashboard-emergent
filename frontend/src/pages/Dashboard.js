@@ -25,6 +25,7 @@ import { MoreTools, BottomNav, SideRail, RiskDisclaimer } from "@/components/das
 import { ReferralCard } from "@/components/ReferralCard";
 import { CopilotChat } from "@/components/CopilotChat";
 import OrderFlowChart from "@/components/dashboard/OrderFlowChart";
+import DomPanel from "@/components/dashboard/DomPanel";
 import FreeBanner from "@/components/dashboard/FreeBanner";
 import AgentContextPanel from "@/components/dashboard/AgentContextPanel";
 
@@ -209,9 +210,16 @@ export default function Dashboard() {
             <RiskDisclaimer />
           </div>
 
-          {/* ROW 0: MAIN CHART — Standard (TradingView) or order-flow view via blue-circle switcher */}
+          {/* ROW 0: MAIN CHART + DOM — Standard (TradingView) or order-flow view via
+              blue-circle switcher (Standard/Footprint/Delta/Volume Profile/DOM).
+              DOM panel sits beside the chart on desktop, collapsible under it on
+              mobile (founder Dec 19). In full-width DOM mode the panel would
+              duplicate the chart, so the chart takes all 12 columns instead. */}
           <div id="chart-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-12 gap-3 md:gap-4">
-            {chartMode === "standard" ? <LiveTerminalChart /> : <OrderFlowChart mode={chartMode} />}
+            <div className={`col-span-1 md:col-span-4 min-w-0 ${chartMode === "dom" ? "lg:col-span-12" : "lg:col-span-9"}`}>
+              {chartMode === "standard" ? <LiveTerminalChart /> : <OrderFlowChart mode={chartMode} />}
+            </div>
+            {chartMode !== "dom" && <DomPanel />}
           </div>
 
           {/* ROW 1: SIGNAL ENGINE — prominent stats + live feed */}
