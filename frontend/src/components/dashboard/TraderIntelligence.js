@@ -116,6 +116,32 @@ export default function TraderIntelligence() {
     setWalkStep(null);
   }, [clearHighlight]);
 
+  const speakText = useCallback(
+    (text) => {
+      try {
+        if (!text || !window.speechSynthesis) return;
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = lang === "es" ? "es-US" : "en-US";
+        utter.rate = 0.98;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const male = voices.find(
+          (v) =>
+            v.lang && v.lang.startsWith(lang) &&
+            /male|david|daniel|jorge|diego|carlos/i.test(v.name)
+        );
+        if (male) utter.voice = male;
+        utter.onend = () => setSpeaking(false);
+        utter.onerror = () => setSpeaking(false);
+        setSpeaking(true);
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        setSpeaking(false);
+      }
+    },
+    [lang]
+  );
+
   const speakStep = useCallback(
     (step, payload) => {
       const live = payload ? stepLiveLine(payload, lang, step) : "";
@@ -126,9 +152,7 @@ export default function TraderIntelligence() {
         )
       );
     },
-    // speakText is re-created each render; lang drives the copy.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lang]
+    [lang, speakText]
   );
 
   const goStep = useCallback(
@@ -202,31 +226,8 @@ export default function TraderIntelligence() {
       }
       if (autoSpeakRef.current && text) speakText(cleanForSpeech(text));
     },
-    [busy, fallback, history, lang, t.sourceScripted]
+    [busy, fallback, history, lang, speakText, t.sourceScripted]
   );
-
-  const speakText = (text) => {
-    try {
-      if (!text || !window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang === "es" ? "es-US" : "en-US";
-      utter.rate = 0.98;
-      const voices = window.speechSynthesis.getVoices() || [];
-      const male = voices.find(
-        (v) =>
-          v.lang && v.lang.startsWith(lang) &&
-          /male|david|daniel|jorge|diego|carlos/i.test(v.name)
-      );
-      if (male) utter.voice = male;
-      utter.onend = () => setSpeaking(false);
-      utter.onerror = () => setSpeaking(false);
-      setSpeaking(true);
-      window.speechSynthesis.speak(utter);
-    } catch (e) {
-      setSpeaking(false);
-    }
-  };
 
   const speak = () => {
     if (speaking) {
