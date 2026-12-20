@@ -103,14 +103,20 @@ DISCLAIMER = {
 }
 
 # Per-user burst limit (all answers) and daily AI-call cap (spend bound).
-# Scale (founder Dec 20, 1000 students, quality first): defaults stay
-# conservative so no spend happens without founder amount approval;
-# caps are env-raisable to paid tiers once he approves an exact budget.
+# Advanced intelligence v2 (founder Dec 20): the old 40/day GLOBAL cap
+# was exhausted almost immediately, after which every open question
+# silently fell back to scripted answers — the main "scripted feel".
+# Defaults are rebalanced (400 global / 40 per user) using the AI
+# account ALREADY configured server-side; this creates no purchase,
+# signup or new subscription. Both caps remain env-tunable spend
+# bounds (TRADER_AI_DAILY_CAP / TRADER_AI_USER_DAILY_CAP) the founder
+# can lower or raise on the host without a code change. Exact-fact
+# answers and shared-cache hits cost zero AI calls.
 BURST_LIMIT = 12
 BURST_WINDOW_SECONDS = 60
-AI_DAILY_CAP_DEFAULT = 40
+AI_DAILY_CAP_DEFAULT = 400
 AI_DAILY_CAP_MAX = 100000
-AI_USER_DAILY_CAP_DEFAULT = 20
+AI_USER_DAILY_CAP_DEFAULT = 40
 
 _hits: Dict[str, List[float]] = {}
 _ai_day: Optional[str] = None
@@ -145,15 +151,15 @@ def snapshot_ttl() -> int:
 
 
 def answer_cache_ttl() -> int:
-    return _env_int("TRADER_ANSWER_CACHE_TTL_SECONDS", 120, 10, 900)
+    return _env_int("TRADER_ANSWER_CACHE_TTL_SECONDS", 300, 10, 900)
 
 
 def ai_concurrency() -> int:
-    return _env_int("TRADER_AI_CONCURRENCY", 4, 1, 64)
+    return _env_int("TRADER_AI_CONCURRENCY", 6, 1, 64)
 
 
 def ai_queue_wait() -> int:
-    return _env_int("TRADER_AI_QUEUE_WAIT_SECONDS", 8, 0, 60)
+    return _env_int("TRADER_AI_QUEUE_WAIT_SECONDS", 12, 0, 60)
 
 
 def ai_user_daily_cap() -> int:
@@ -276,9 +282,16 @@ def budget_status(user_id: str = "") -> Dict[str, Any]:
         "snapshot_ttl_seconds": snapshot_ttl(),
         "answer_cache_ttl_seconds": answer_cache_ttl(),
         "cache": dict(_cache_stats),
-        "scripted_first": True,
-        "budget_note": ("Defaults bound spend; raising caps is a "
-                        "founder-approved paid-budget decision."),
+        "scripted_first": False,
+        "ai_first": True,
+        "advanced_intelligence_v2": True,
+        "active_ai_users_today": len(_ai_user_day),
+        "budget_note": ("AI-first for open/teach/research/explain/"
+                        "why/compare; exact dashboard facts stay "
+                        "scripted deterministic at zero AI cost. "
+                        "Caps are env-tunable spend bounds on the "
+                        "already-configured AI account — no new "
+                        "purchase or subscription is created."),
     }
 
 
@@ -323,45 +336,108 @@ def scope_digest(digest: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]
     return out
 
 
-# Exact dashboard-fact intents answered deterministically first (same
-# grounded answer, zero AI cost/latency). Open-ended synthesis,
-# search/research, teach/deep and detail requests go to real AI.
-SCRIPTED_FIRST_INTENTS = {
-    "indicators", "dom", "oversight", "feed", "risk", "agents",
-    "agents_attention", "ema_cross", "wait", "command_card",
-    "position", "gamma", "journal", "greeting", "help",
-    "agent_single", "kill_switch", "pnl", "rejections", "exits",
-    "session_times", "market_price", "range_boundary",
-    "bubbles_volume", "rsi",
+# Advanced intelligence v2 routing (founder Dec 20: "intelligence
+# still the same / scripted feel"). Diagnosis of v1: SCRIPTED_FIRST
+# covered most dashboard topics (indicators, EMA, RSI, gamma, DOM,
+# oversight, wait, range...) and classify_intent captured
+# search/teach asks into those topic intents before any open-question
+# check, so in the default watch/moment mode almost everything was
+# answered by canned text; the 40/day global AI cap then exhausted
+# and even AI-routed questions fell back scripted.
+#
+# v2: REAL AI FIRST for open / teach / research / explain / why /
+# compare questions (grounded context + memory + follow-ups).
+# Scripted deterministic ONLY for pure exact-fact lookups: price,
+# agents status, P&L, position, risk caps, feed, journal numbers,
+# rejections/exits, kill switch, session times, range location,
+# greeting, and the paper command card. Any open phrasing on those
+# topics ("why is the feed delayed?", "explain the risk caps",
+# "research the journal") routes to AI with the exact numbers in
+# grounded context; the scripted answer remains the honest labeled
+# fallback when AI/budget/queue is unavailable.
+EXACT_FACT_INTENTS = {
+    "market_price", "agents", "agents_attention", "agent_single",
+    "pnl", "position", "risk", "feed", "journal", "rejections",
+    "exits", "kill_switch", "session_times", "range_boundary",
+    "command_card", "greeting",
 }
-# Open/unknown/education/navigation/search/teach/follow-up intents
-# are NOT scripted-first: they route to gateway AI with grounded
-# context when available; the scripted answer is the honest
-# labeled fallback when AI is unavailable/budget/queue-bound.
+# Back-compat name: now ONLY the exact-fact set above.
+SCRIPTED_FIRST_INTENTS = set(EXACT_FACT_INTENTS)
 AI_ROUTED_INTENTS = {
     "unknown", "search_research", "teach_topic", "navigation",
     "strategy_a", "strategy_b", "external_ai", "training",
     "tick_value", "margin", "candles", "futures", "labels",
     "vwap", "followup_why", "details", "university", "happening",
-    "charts", "live_money", "generic",
+    "charts", "live_money", "generic", "help", "indicators",
+    "ema_cross", "rsi", "bubbles_volume", "gamma", "dom",
+    "oversight", "wait",
 }
+
+_OPEN_QUESTION_RE = re.compile(
+    r"\b(why|how come|how (does|do|can|should)|explain|teach|"
+    r"lesson|compare|comparison|difference|versus|vs\.?|should i|"
+    r"research|search|investigate|analy[sz]e|what does .{0,40} mean|"
+    r"meaning of|help me understand|walk me through|deep dive|"
+    r"opinion|think about|plan for|strategy for|"
+    r"por qué|por que|cómo (funciona|puedo|debo)|como funciona|"
+    r"explica|explícame|explicame|enséñame|ensenamé|enseña|"
+    r"lección|leccion|compara|diferencia|debería|deberia|"
+    r"investiga|busca|analiza|qué significa|que significa|"
+    r"ayúdame a entender|ayudame a entender|profundiza)\b")
+
+
+def is_open_question(question: str) -> bool:
+    """Open/teach/research/explain/why/compare phrasing (EN/ES),
+    regardless of the topic intent it also matches."""
+    q = (question or "").strip().lower()
+    if not q:
+        return True  # bare brief-me is synthesis, not a fact lookup
+    return bool(_OPEN_QUESTION_RE.search(q)) or wants_details(q)
+
+
+def route_decision(question: str, mode: str = "moment",
+                   persona: str = "enforcer", history: Any = None) -> str:
+    """'ai_first' or 'scripted_exact_fact' — the v2 routing truth,
+    mirrored in frontend conversationFocus.js routeDecision()."""
+    q = (question or "").strip()
+    intent = classify_intent(q)
+    # Paper command card + greeting stay deterministic always;
+    # execution requests are handled before routing in the chat
+    # endpoint (confirm-paper gate untouched).
+    if intent in ("command_card", "greeting"):
+        return "scripted_exact_fact"
+    if history:
+        return "ai_first"  # follow-up: memory/context synthesis
+    if is_open_question(q):
+        return "ai_first"
+    if intent in EXACT_FACT_INTENTS:
+        return "scripted_exact_fact"
+    return "ai_first"
 
 
 def scripted_first(question: str, mode: str, persona: str,
                    history: Any) -> bool:
-    if history:
-        return False
-    if wants_details(question):
-        return False
-    if mode in ("research", "teach", "tour", "summary"):
-        return False
-    return classify_intent(question) in SCRIPTED_FIRST_INTENTS
+    """Back-compat: True only for pure exact-fact lookups (v2)."""
+    return route_decision(question, mode, persona, history) == \
+        "scripted_exact_fact"
+
+
+def budget_block_reason(user_id: str = "") -> Optional[str]:
+    """Honest reason an AI call would be refused: 'global'|'user'|None."""
+    with _budget_lock:
+        if _ai_day == _today() and _ai_calls_today >= ai_daily_cap():
+            return "global"
+        if (user_id and _ai_day == _today()
+                and _ai_user_day.get(user_id, 0) >= ai_user_daily_cap()):
+            return "user"
+        return None
 
 
 def _answer_cache_key(persona, role, teacher_role, mode, lang,
                       question, digest) -> str:
     raw = "|".join([persona, role, teacher_role, mode, lang,
                     classify_intent(question),
+                    route_decision(question, mode, persona, None),
                     " ".join((question or "").lower().split()),
                     str(digest.get("_snapshot_version")
                         or digest.get("generated_at") or ""),
@@ -612,6 +688,16 @@ CONVERSATION_RULES = (
     "AI INTERPRETATION and anything unverifiable UNVERIFIABLE; "
     "never refuse merely because it is not a chip topic, and "
     "never dead-end with a fixed list of choices. "
+    "ADVANCED V2: you are the real AI answering first — sound like "
+    "a knowledgeable person, not a menu: use the prior turns and "
+    "memory to resolve follow-ups ('why?', 'and that one?'), "
+    "compare and explain in your own words, and keep it to 2-4 "
+    "sentences unless detail was asked. Exact dashboard numbers "
+    "(price, P&L, position, $369/$600 caps, feed state, journal "
+    "figures, agent status) must be copied verbatim from the "
+    "context — never recomputed, rounded into new values, or "
+    "invented; if the context lacks a number, say it is not in "
+    "the current context. "
 )
 
 
@@ -1905,7 +1991,9 @@ def teacher_ai_system_prompt(teacher_role: str, lang: str) -> str:
         "the JSON context and the curriculum; never invent prices, "
         "signals or agent records; label DELAYED feed and ESTIMATED "
         "DOM/footprint/bubbles honestly. No profit promises, no "
-        "personalized financial advice, Apex manual-only. "
+        "personalized financial advice, Apex manual-only. Voice: "
+        "warm, encouraging classroom teacher — patient, clear, "
+        "one idea at a time. "
         + CONVERSATION_RULES +
         "Plain text."
     )
@@ -1944,7 +2032,9 @@ def ai_system_prompt(mode: str, lang: str, role: str = "watch") -> str:
         "panels; moment = answer the question about right now. Paper "
         "now; real money only behind separate written gates; Apex "
         "evaluations manual-only, no broker. You cannot place, arm, "
-        "flatten, or approve anything live. No profit promises, no "
+        "flatten, or approve anything live. Voice: deeper, firmer, "
+        "direct command-center desk — short declarative sentences, "
+        "risk first, no fluff. No profit promises, no "
         "personalized financial advice. " + CONVERSATION_RULES +
         "Plain text."
     )
@@ -2022,6 +2112,9 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             "paper_only": True,
             "trade_permission": False,
             "any_question": True,
+            "advanced_intelligence_v2": True,
+            "ai_first": True,
+            "exact_fact_scripted_intents": sorted(EXACT_FACT_INTENTS),
             "ask_anything": ASK_ANYTHING,
             "chips_are_suggestions_only": True,
             "scale": budget_status(),
@@ -2095,18 +2188,31 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                     "sources": digest.get("sources") or [],
                     "generated_at": digest.get("generated_at"),
                     "cache": "answer_hit", "intent": _intent,
-                    "route": "answer_cache",
+                    "route": "answer_cache", "ai_status": "cache_hit",
+                    "advanced_intelligence_v2": True,
                     "suggestions": suggestion_chips(
                         lang, teacher_role if persona == "teacher"
                         else role, 0, _intent),
                     "scale": budget_status(user_id)}
+        # Advanced v2: AI FIRST for open/teach/research/explain/
+        # why/compare; scripted only for pure exact-fact lookups.
+        _decision = route_decision(question, mode, persona,
+                                   body.history)
+        _ai_status = ("exact_fact_scripted"
+                      if _decision == "scripted_exact_fact"
+                      else "ai_unavailable")
+        _route = _decision
         use_ai = (ai_fn is not None and answer is None
-                  and not scripted_first(question, mode, persona,
-                                         body.history))
-        if answer is None and not use_ai and ai_fn is not None:
+                  and _decision == "ai_first")
+        if _decision == "scripted_exact_fact":
             _cache_stats["scripted_first"] += 1
-        if use_ai:
-            _route = "ai_open_question"
+        elif ai_fn is None:
+            _route = "scripted_fallback_ai_unavailable"
+        _budget_block = budget_block_reason(user_id) if use_ai else None
+        if use_ai and _budget_block:
+            _route = f"scripted_fallback_budget_{_budget_block}"
+            _ai_status = f"budget_{_budget_block}"
+            use_ai = False
         if use_ai and _reserve_ai_budget(user_id):
             import json as _json
             hist = [
@@ -2123,6 +2229,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             except Exception:
                 pass
             user_prompt = (
+                f"PERSONA: {persona} ROUTE: ai_first\n"
                 f"MODE: {mode}\nINTENT: {classify_intent(question)}\n"
                 f"MEMORY: {_memory}\n"
                 f"RETRIEVED JSON:\n{_json.dumps(_retrieved, default=str)[:2000]}"
@@ -2141,6 +2248,8 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             except (asyncio.TimeoutError, TimeoutError):
                 _ai_queued -= 1
                 _cache_stats["queue_fallbacks"] += 1
+                _route = "scripted_fallback_queue"
+                _ai_status = "queue_full"
                 log.warning("trader-intel AI queue full; scripted fallback")
             else:
                 _ai_queued -= 1
@@ -2164,8 +2273,12 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                 if str(text).strip():
                     answer = str(text).strip()
                     source = str(label or SOURCE_AI)
-        if answer is None and use_ai:
+        if answer is not None and source != SOURCE_SCRIPTED:
+            _route = "ai_first"
+            _ai_status = "ai_answer"
+        elif answer is None and use_ai and _route == "ai_first":
             _route = "scripted_fallback_ai_unavailable"
+            _ai_status = "ai_unavailable"
         if answer is None:
             answer = (teacher_scripted_answer(teacher_role, question,
                                               digest, lang)
@@ -2176,7 +2289,13 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                           if persona == "teacher" else DISCLAIMER[lang])
             answer = (f"{answer}\n\n{_sources_line(digest, lang)}"
                       f"\n\n{disclaimer}")
-        if question and not body.history:
+        # Cache AI answers and exact-fact scripted answers only.
+        # v1 also cached AI-unavailable/budget/queue fallbacks, so a
+        # canned answer kept being served (answer_cache) even after
+        # AI/budget recovered — cache poisoning, fixed in v2.
+        if (question and not body.history
+                and (source != SOURCE_SCRIPTED
+                     or _decision == "scripted_exact_fact")):
             _cache_put(cache_key, answer, source)
         return {"answer": answer, "source": source, "mode": mode,
                 "persona": persona, "teacher_role": teacher_role,
@@ -2189,6 +2308,8 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                 "generated_at": digest.get("generated_at"),
                 "context_scope": digest.get("context_scope"),
                 "intent": _intent, "route": _route,
+                "ai_status": _ai_status,
+                "advanced_intelligence_v2": True,
                 "learning": _learning_status(user_id, question,
                                              _intent, lang),
                 "ask_anything": ASK_ANYTHING[lang],

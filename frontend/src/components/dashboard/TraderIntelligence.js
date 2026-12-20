@@ -25,10 +25,10 @@ import {
 } from "./enforcerRoles";
 import TeacherIntelligence from "./TeacherIntelligence";
 import { TEACHER_AVATAR_SRC, TEACHER_AVATAR_ALT } from "./teacherRoles";
-import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel } from "./characterVoice";
+import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel, aiRouteLabel } from "./characterVoice";
 import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
 import { recordFeedback, learnFromTurn, loadPreferences, savePreferences } from "./learningLoop";
-import { classifyIntent } from "./conversationFocus";
+import { classifyIntent, isOpenQuestion } from "./conversationFocus";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -453,7 +453,15 @@ export default function TraderIntelligence() {
           return;
         }
         const nav = parseNavigationIntent(spoken, lastSectionRef.current);
-        if (nav) {
+        if (nav && nav.type === "show" && (isOpenQuestion(spoken) || /^(what|why|how|explain|describe|tell me about|qué|que es|por qué|explica|describe|háblame)/i.test(spoken))) {
+          // Advanced v2: explain/why/teach about a section still
+          // highlights it, then the real AI answers first below —
+          // no canned section script intercepting the question.
+          setSlot("trader");
+          exitWalkthrough();
+          lastSectionRef.current = nav.section;
+          showSection(nav.section);
+        } else if (nav) {
           // Dec 20 acceptance: show/go/open/explain + section always
           // answers + scrolls/highlights, spoken, in thread memory.
           setSlot("trader");
@@ -565,6 +573,8 @@ export default function TraderIntelligence() {
         );
         text = String((res.data && res.data.answer) || "").trim();
         src = (res.data && res.data.source) || "";
+        const routeNote = aiRouteLabel(res.data && res.data.route, lang);
+        if (routeNote) setVoiceMsg(routeNote);
         if (!text) throw new Error("empty gateway answer");
       } catch (e) {
         // Gateway/auth/timeout/empty: VISIBLE reason + labeled

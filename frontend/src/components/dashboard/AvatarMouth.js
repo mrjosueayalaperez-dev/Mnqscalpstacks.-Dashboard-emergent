@@ -127,7 +127,7 @@ export function speakCharacter({
 
   awaitVoices(synth, 700).then((voices) => {
     if (token !== activeToken) return;
-    const voice = pickVoice(voices, lang);
+    const voice = pickVoice(voices, lang, character);
     let index = 0;
     let retried = false;
 
