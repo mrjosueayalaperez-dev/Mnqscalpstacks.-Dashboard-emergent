@@ -25,7 +25,7 @@ import {
 } from "./enforcerRoles";
 import TeacherIntelligence from "./TeacherIntelligence";
 import { TEACHER_AVATAR_SRC, TEACHER_AVATAR_ALT } from "./teacherRoles";
-import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY } from "./characterVoice";
+import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten } from "./characterVoice";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -98,10 +98,20 @@ export default function TraderIntelligence() {
   handsFreeRef.current = handsFree;
   const enforcerGreetedRef = useRef(0);
   const listenRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const conversationStoppedRef = useRef(false);
+  const busyRef = useRef(false);
+  const speakingRef = useRef(false);
+  const openRef = useRef(false);
+  const slotRef = useRef("trader");
   const autoSpeakRef = useRef(autoSpeak);
   autoSpeakRef.current = autoSpeak;
   const lastAskRef = useRef(0);
   const t = COPY[lang];
+  busyRef.current = busy || commandBusy;
+  speakingRef.current = speaking;
+  openRef.current = open;
+  slotRef.current = slot;
 
   const pickLang = useCallback((code) => {
     setLang(code);
@@ -191,12 +201,13 @@ export default function TraderIntelligence() {
         if (!opts.keepLast) lastSpokenRef.current = text;
         utter.onend = () => {
           setSpeaking(false);
+          speakingRef.current = false;
           // Conversational loop: speak -> listen for follow-up.
-          if (handsFreeRef.current && listenRef.current) {
+          if (shouldRelisten({ handsFree: handsFreeRef.current, active: openRef.current && slotRef.current === "trader", busy: busyRef.current, speaking: false, stopped: conversationStoppedRef.current })) {
             window.setTimeout(() => listenRef.current && listenRef.current(), 350);
           }
         };
-        utter.onerror = () => setSpeaking(false);
+        utter.onerror = () => { setSpeaking(false); speakingRef.current = false; };
         setSpeaking(true);
         window.speechSynthesis.speak(utter);
       } catch (e) {
@@ -393,6 +404,9 @@ export default function TraderIntelligence() {
           } else {
             const on = meta === "hands_free_on";
             setHandsFree(on);
+            handsFreeRef.current = on;
+            conversationStoppedRef.current = !on;
+            if (on) { setAutoSpeak(true); autoSpeakRef.current = true; localStorage.setItem("enforcer_auto_speak", "1"); }
             localStorage.setItem("enforcer_hands_free", on ? "1" : "0");
             setVoiceMsg(on ? v.handsFreeOn : v.handsFreeOff);
             if (on) speakText(v.handsFreeOn);
@@ -530,53 +544,105 @@ export default function TraderIntelligence() {
     speakText(cleanForSpeech(answer));
   };
 
+  const stopConversation = (announce = true) => {
+    conversationStoppedRef.current = true;
+    setHandsFree(false);
+    handsFreeRef.current = false;
+    localStorage.setItem("enforcer_hands_free", "0");
+    try { recognitionRef.current?.abort(); } catch (e) { /* noop */ }
+    recognitionRef.current = null;
+    try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+    setListening(false);
+    setSpeaking(false);
+    speakingRef.current = false;
+    if (announce) setVoiceMsg(VOICE_COPY[lang].handsFreeOff);
+  };
+
+  const startConversation = () => {
+    // ONE tap (founder Dec 20): enable spoken answers + hands-free
+    // listening together, then listen immediately. The browser may
+    // ask microphone permission on this first tap only.
+    conversationStoppedRef.current = false;
+    setAutoSpeak(true);
+    autoSpeakRef.current = true;
+    localStorage.setItem("enforcer_auto_speak", "1");
+    setHandsFree(true);
+    handsFreeRef.current = true;
+    localStorage.setItem("enforcer_hands_free", "1");
+    setVoiceMsg(VOICE_COPY[lang].handsFreeOn);
+    listen();
+  };
+
   const listen = () => {
+    if (!openRef.current || slotRef.current !== "trader") return;
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Rec) {
       setVoiceMsg(VOICE_COPY[lang].micUnsupported);
       inputRef.current?.focus();
       return;
     }
-    if (listening) return;
-    if (speaking) { // barge-in: interrupt myself, listen to you
+    if (recognitionRef.current) return;
+    if (speakingRef.current) { // barge-in: interrupt myself, listen to you
       try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
       setSpeaking(false);
+      speakingRef.current = false;
       setVoiceMsg(VOICE_COPY[lang].bargeIn);
-    } else {
-      setVoiceMsg("");
     }
     try {
       const rec = new Rec();
+      recognitionRef.current = rec;
       rec.lang = voiceProfile("enforcer").recognitionLang[lang];
-      rec.interimResults = false;
+      rec.continuous = true;
+      rec.interimResults = true;
+      let handledFinal = false;
       rec.onresult = (ev) => {
-        const text = ev.results?.[0]?.[0]?.transcript || "";
-        if (text) {
-          const cmd = walkStep !== null ? parseWalkCommand(text) : null;
-          if (cmd === "next") goStep(walkStep + 1);
-          else if (cmd === "back") goStep(walkStep - 1);
-          else if (cmd === "repeat") speakStep(walkStep, walkPayload);
-          else if (cmd === "stop") exitWalkthrough();
-          else {
+        let interim = "";
+        for (let i = ev.resultIndex || 0; i < ev.results.length; i += 1) {
+          const result = ev.results[i];
+          const transcript = result?.[0]?.transcript || "";
+          if (result.isFinal) {
+            if (handledFinal) return;
+            handledFinal = true;
+            const text = transcript.trim();
+            try { rec.stop(); } catch (e) { /* noop */ }
+            if (!text) return;
             setQuestion(text);
-            ask(mode, text);
+            const cmd = walkStep !== null ? parseWalkCommand(text) : null;
+            if (cmd === "next") goStep(walkStep + 1);
+            else if (cmd === "back") goStep(walkStep - 1);
+            else if (cmd === "repeat") speakStep(walkStep, walkPayload);
+            else if (cmd === "stop") exitWalkthrough();
+            else ask(mode, text);
+            return;
           }
+          interim += transcript;
+        }
+        if (interim.trim()) setQuestion(interim.trim());
+      };
+      rec.onend = () => {
+        if (recognitionRef.current === rec) recognitionRef.current = null;
+        setListening(false);
+        // Silence/timeout is not a press: keep the conversation open.
+        if (!handledFinal && shouldRelisten({ handsFree: handsFreeRef.current, active: openRef.current && slotRef.current === "trader", busy: busyRef.current, speaking: speakingRef.current, stopped: conversationStoppedRef.current })) {
+          window.setTimeout(() => listenRef.current && listenRef.current(), 500);
         }
       };
-      rec.onend = () => setListening(false);
       rec.onerror = (ev) => {
-        setListening(false);
         const denied = ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed");
-        setVoiceMsg(denied ? VOICE_COPY[lang].micDenied : VOICE_COPY[lang].micError);
         if (denied) {
+          conversationStoppedRef.current = true;
           setHandsFree(false);
+          handsFreeRef.current = false;
           localStorage.setItem("enforcer_hands_free", "0");
+          setVoiceMsg(VOICE_COPY[lang].micDenied);
           inputRef.current?.focus(); // typed fallback
         }
+        // no-speech/aborted/network: onend restarts while hands-free.
       };
       setListening(true);
       rec.start();
     } catch (e) {
+      recognitionRef.current = null;
       setListening(false);
       setVoiceMsg(VOICE_COPY[lang].micError);
     }
@@ -595,18 +661,29 @@ export default function TraderIntelligence() {
       setAnswer(greeting);
       setSource(t.sourceScripted);
       if (autoSpeakRef.current || handsFreeRef.current) speakText(greeting);
+      else if (handsFreeRef.current) listenRef.current && listenRef.current();
+    } else if (slot === "trader" && handsFreeRef.current && !speakingRef.current) {
+      conversationStoppedRef.current = false;
+      listenRef.current && listenRef.current();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    if (open && slot === "trader") return;
+    try { recognitionRef.current?.abort(); } catch (e) { /* noop */ }
+    recognitionRef.current = null;
+    setListening(false);
+  }, [open, slot]);
+
   return (
     <div
-      className="fixed right-[14px] bottom-[140px] md:bottom-[172px] z-[70] flex flex-col items-end gap-2"
+      className="fixed right-[14px] bottom-[76px] md:bottom-6 z-[10000] flex max-w-[calc(100vw-28px)] flex-col items-end gap-2"
       data-testid="trader-intelligence-dock"
     >
       {open && (
         <section
-          className="w-[min(370px,92vw)] max-h-[70vh] overflow-y-auto rounded-md border border-[#d4af37]/60 bg-[#0D0D0F] p-3 shadow-2xl"
+          className="w-[min(370px,92vw)] max-h-[calc(100dvh-170px)] overflow-y-auto rounded-md border border-[#d4af37]/60 bg-[#0D0D0F] p-3 shadow-2xl"
           data-testid="trader-intelligence-panel"
           aria-label={t.title}
         >
@@ -693,7 +770,7 @@ export default function TraderIntelligence() {
               className="flex flex-col items-center gap-0.5"
             >
               <img src={ENFORCER_AVATAR_SRC} alt={ENFORCER_AVATAR_ALT}
-                className={`h-11 w-11 rounded-full object-cover ring-2 ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
+                className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
               <span className="text-[0.55rem] font-black tracking-widest text-[#34C759]">{t.traderSlot}</span>
             </button>
           </div>
@@ -904,8 +981,8 @@ export default function TraderIntelligence() {
                   className="min-w-0 flex-1 rounded-sm border border-white/15 bg-black/60 px-2 py-1.5 text-xs text-white placeholder:text-zinc-500"
                 />
                 <button
-                  onClick={listen}
-                  disabled={busy || listening}
+                  onClick={handsFree ? stopConversation : startConversation}
+                  disabled={busy}
                   data-testid="trader-intel-voice"
                   aria-label={t.voice}
                   title={t.voice}
@@ -1046,6 +1123,16 @@ export default function TraderIntelligence() {
                 </div>
               )}
 
+              <button
+                onClick={handsFree ? stopConversation : startConversation}
+                data-testid="enforcer-talk-hands-free"
+                aria-pressed={handsFree}
+                className={`mt-2 w-full rounded-sm px-3 py-2 text-xs font-black tracking-wide ${handsFree ? "bg-red-500/90 text-white" : "bg-[#34C759] text-black"}`}
+              >
+                🎙 {handsFree ? VOICE_COPY[lang].stopTalk : VOICE_COPY[lang].talk}
+                {" · "}{VOICE_COPY[lang].micState[listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"]}
+              </button>
+              <p className="mt-1 text-[0.62rem] leading-relaxed text-zinc-500">{VOICE_COPY[lang].talkHint}</p>
               <label className="mt-2 flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
                 <input
                   type="checkbox"
@@ -1066,10 +1153,8 @@ export default function TraderIntelligence() {
                   type="checkbox"
                   checked={handsFree}
                   onChange={(e) => {
-                    setHandsFree(e.target.checked);
-                    localStorage.setItem("enforcer_hands_free", e.target.checked ? "1" : "0");
-                    setVoiceMsg(e.target.checked ? VOICE_COPY[lang].handsFreeOn : VOICE_COPY[lang].handsFreeOff);
-                    if (e.target.checked) listen();
+                    if (e.target.checked) startConversation();
+                    else stopConversation();
                   }}
                   data-testid="enforcer-hands-free"
                 />
@@ -1149,13 +1234,13 @@ export default function TraderIntelligence() {
         onClick={() => { if (open) exitWalkthrough(); setOpen((v) => !v); }}
         data-testid="trader-intelligence-toggle"
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-full border border-[#34C759]/70 bg-[#0D0D0F]/95 py-1 pl-1 pr-3 text-[0.65rem] font-black tracking-widest text-[#34C759] shadow-xl"
+        className="flex max-w-full items-center gap-2 overflow-hidden rounded-full border border-[#34C759]/70 bg-[#0D0D0F]/95 py-1 pl-1 pr-3 text-[0.65rem] font-black tracking-widest text-[#34C759] shadow-xl"
       >
         <img
           src={ENFORCER_AVATAR_SRC}
           alt={ENFORCER_AVATAR_ALT}
           data-testid="enforcer-avatar-toggle"
-          className={`h-11 w-11 rounded-full object-cover ring-2 ${
+          className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${
             speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
           }`}
         />
@@ -1164,7 +1249,7 @@ export default function TraderIntelligence() {
           src={TEACHER_AVATAR_SRC}
           alt={TEACHER_AVATAR_ALT}
           data-testid="teacher-avatar-toggle"
-          className="h-11 w-11 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80"
+          className="h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80"
         />
         {t.teacherSlot}
       </button>
