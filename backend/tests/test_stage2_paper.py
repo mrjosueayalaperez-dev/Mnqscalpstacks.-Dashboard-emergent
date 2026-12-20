@@ -203,11 +203,14 @@ def test_auto_close_closes_position(client, srv):
 def test_bracket_take_profit_fires_on_tape(client, srv):
     _enable(srv)
     _alert(client, _buy_alert())
+    # PRICE webhook disabled Dec 20 (TradingView display-only); bracket
+    # exits are driven by the internal tape seam / exit monitor.
     r = _alert(client, {"action": "PRICE", "symbol": "MNQ1!", "price": PRICE + 10,
                         "source": "stage2-test"})
-    body = r.json()
-    assert body["exit"]["reason"] == "TAKE_PROFIT"
-    assert body["exit"]["pnl"] == 20.0  # +10 pts x 1 x $2
+    assert r.status_code == 410
+    exit_entry = _run(srv._check_bracket_exits(PRICE + 10))
+    assert exit_entry["exit_reason"] == "TAKE_PROFIT"
+    assert exit_entry["exit_pnl"] == 20.0  # +10 pts x 1 x $2
     assert srv._operator_state["position"]["side"] is None
     exits = [o for o in _orders(srv) if o.get("exit_reason") == "TAKE_PROFIT"]
     assert len(exits) == 1 and exits[0]["origin"] == "ENGINE"
@@ -218,9 +221,10 @@ def test_bracket_stop_loss_fires_on_tape(client, srv):
     _alert(client, _buy_alert(action="SELL"))
     r = _alert(client, {"action": "PRICE", "symbol": "MNQ1!", "price": PRICE + 10,
                         "source": "stage2-test"})
-    body = r.json()
-    assert body["exit"]["reason"] == "STOP_LOSS"
-    assert body["exit"]["pnl"] == -20.0
+    assert r.status_code == 410
+    exit_entry = _run(srv._check_bracket_exits(PRICE + 10))
+    assert exit_entry["exit_reason"] == "STOP_LOSS"
+    assert exit_entry["exit_pnl"] == -20.0
     assert srv._operator_state["position"]["side"] is None
 
 

@@ -32,9 +32,10 @@ def test_execution_toasts_tagged_sim():
 
 def test_feed_label_helper():
     s = (SRC / "lib" / "fmt.js").read_text()
-    # Measured label (Dec 19): REAL-TIME only for licensed TV tape, else
-    # the backend's measured data_label, never a hard-coded claim.
-    assert 'src === "tradingview:live" && tick?.data_mode === "realtime"' in s
+    # Measured label: REAL-TIME only for a licensed API feed
+    # (massive:live; TradingView display-only, Dec 20), else the
+    # backend's measured data_label, never a hard-coded claim.
+    assert 'src === "massive:live" && tick?.data_mode === "realtime"' in s
     assert "tick?.data_label" in s
 
 

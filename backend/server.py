@@ -121,15 +121,6 @@ def require_write_key(x_api_key: Optional[str] = Header(default=None, alias="X-A
         raise HTTPException(status_code=401, detail="Missing or invalid X-API-Key header")
 
 
-def verify_webhook_secret(request: Request) -> None:
-    """Shared TradingView webhook verifier: X-Webhook-Secret header ONLY (no query/body),
-    constant-time compare, rejected (503) when SIGNAL_WEBHOOK_SECRET is unset."""
-    if not SIGNAL_WEBHOOK_SECRET:
-        raise HTTPException(status_code=503, detail="Webhook disabled: secret not configured")
-    got = request.headers.get("X-Webhook-Secret", "")
-    if not got or not hmac.compare_digest(got.encode(), SIGNAL_WEBHOOK_SECRET.encode()):
-        raise HTTPException(status_code=401, detail="Invalid webhook secret")
-
 # ---- KPI hygiene (CFTC 4.41): demo/test/generated rows never feed KPIs ----
 KPI_EXCLUDED_SOURCES = ["demo", "test", "seed", "random"]
 KPI_SIGNAL_FILTER: Dict[str, Any] = {"source": {"$nin": KPI_EXCLUDED_SOURCES}, "is_test": {"$ne": True}, "is_demo": {"$ne": True}}
@@ -620,14 +611,16 @@ async def scan_stocks(min_change: float = 3.0):
     return {"scanners": results, "status": "ok" if results else "data_unavailable"}
 
 # MNQ Futures Routes — paper tape (CME via Yahoo NQ=F delayed ~10m, or the
-# founder's own TradingView PRICE webhook when it is fresher; NQ/MNQ same price)
+# a licensed feed (Massive scaffold, env-gated OFF) when enabled; NQ/MNQ same price.
+# TradingView PRICE webhook tape ingestion is DISABLED (Terms §3 display-only).
 @api_router.get("/market/data-mode", tags=["market"])
 async def market_data_mode() -> Dict[str, Any]:
     """Drives UI feed labels. Env TV_DATA_MODE=delayed|realtime (default delayed)."""
     mode = tv_data_mode()
     snap = get_last_mnq()
     return {"tv_data_mode": mode, "tv_label": "REAL-TIME" if mode == "realtime" else "DELAYED 10m",
-            "yahoo_label": "DELAYED 10m", "ingest": "/api/signals/tradingview (X-Webhook-Secret header)",
+            "yahoo_label": "DELAYED 10m", "ingest": "/api/signals/tradingview (secret in JSON body or X-Webhook-Secret header; PRICE tape ingestion disabled — TradingView display-only)",
+            "price_tape_ingestion": "disabled",
             # Measured, not assumed: seconds between the print's own
             # timestamp and now (None until the first print lands).
             "measured_delay_seconds": snap.get("delay_seconds"),
@@ -1454,6 +1447,16 @@ async def signals_tradingview(request: Request):
     except HTTPException as e:
         await _log_signal_event(False, e.status_code, "Bad or missing secret" if e.status_code == 401 else e.detail, action, source)
         raise
+    if action == "PRICE":
+        # Lawful-feed ruling (Dec 20, 2026): TradingView Terms §3 license
+        # charts/alerts/webhooks for display only; non-display use
+        # (automated trading, price referencing, machine-driven
+        # processes) is prohibited even paper, even with the founder's
+        # own CME subscription. PRICE never touches the tape, bars, or
+        # the exit engine. Real-time tape requires a licensed API feed
+        # (Massive scaffold: backend/massive_feed.py, env-gated OFF).
+        await _log_signal_event(False, 410, "PRICE tape ingestion disabled: TradingView data is display-only (Terms \u00a73); use a licensed feed", action, source)
+        raise HTTPException(status_code=410, detail="PRICE tape ingestion disabled: TradingView data is display-only (Terms \u00a73); use a licensed feed")
     # Phase 2 pipeline ingest (Nov 28, 2026; env-flagged, default OFF —
     # with the flag off, or when the payload carries no canonical
     # `pipeline` event, this route behaves exactly as before). A
@@ -1491,61 +1494,9 @@ async def signals_tradingview(request: Request):
             float(alert_time), tz=timezone.utc).isoformat()
     tv_p = {"route": "primary", "action": action, "symbol": symbol, "interval": interval, "price": a["price"],
             "source": source, "note": note, "cooldown_min": signal_engine_state["cooldown_min"]}
-    if action not in ("BUY", "SELL", "CLOSE", "HOLD", "PRICE"):
+    if action not in ("BUY", "SELL", "CLOSE", "HOLD"):
         await _log_signal_event(False, 400, f"Unknown action: {action or raw[:60]}", action, source)
-        raise HTTPException(status_code=400, detail="action must be BUY, SELL, HOLD, PRICE, or CLOSE")
-    if action == "PRICE":
-        # Real-time tape update from a once-per-bar TradingView alert — no signal, no log spam
-        try:
-            fp = float(a["price"])
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=422, detail="PRICE action requires a numeric price")
-        if not math.isfinite(fp) or fp <= 0:
-            # Input validation (Nov 27, 2026): a tape price that is not a
-            # finite positive number (zero, negative, NaN, +/-infinity) is
-            # never a real MNQ print — reject it at the mouth so it cannot
-            # reach the tape, the live-price display, or the exit engine.
-            # NaN needs the explicit isfinite check: every comparison
-            # against NaN is False, so a bare ``<= 0`` guard waves it through.
-            raise HTTPException(status_code=422, detail="PRICE action requires a finite positive price")
-        # Tape alert may carry its 1m bar (open/high/low/close/volume +
-        # bar-open epoch in `time`/`bar_time`): upsert it so bars and
-        # indicators move with the price instead of lagging ~10m behind.
-        _bar = None
-        try:
-            _payload = json.loads(raw)
-        except ValueError:
-            _payload = {}
-        if isinstance(_payload, dict) and any(
-                k in _payload for k in ("open", "high", "low", "bar_time")):
-            _bar = {"time": _payload.get("bar_time") or _payload.get("time"),
-                    "open": _payload.get("open"), "high": _payload.get("high"),
-                    "low": _payload.get("low"), "close": _payload.get("close", fp),
-                    "volume": _payload.get("volume")}
-        market_feed_set_live_price(fp, bar=_bar)
-        # Stage 2: the tape drives the bracket exit engine. When the
-        # paper bridge exists in this process (the local integrated
-        # system served by paper_bridge_api), it is the single
-        # driver: the price is presented to it — with the alert's own
-        # time field, offset preserved — so bracket exits, the
-        # Amendment A1 scheduled/recovery time exits, and the bridge
-        # journal all evaluate through one path (readiness package
-        # §5.2). A missing time field presents the price with no
-        # timestamp (no time evaluation); an unparseable one is
-        # journaled by the bridge as a PRICE_TIME_GAP. Without a
-        # bridge, the engine's bracket check runs directly, as before.
-        _bridge = _paper_bridge_api._bridge
-        if _bridge is not None:
-            exit_entry = await _asyncio.to_thread(
-                _bridge.on_price, fp, alert_time)
-        else:
-            exit_entry = await _check_bracket_exits(fp)
-        out = {"ok": True, "action": "PRICE", "price": fp}
-        if exit_entry:
-            out["exit"] = {"reason": exit_entry["exit_reason"],
-                           "fill_price": exit_entry["fill_price"],
-                           "pnl": exit_entry["exit_pnl"]}
-        return out
+        raise HTTPException(status_code=400, detail="action must be BUY, SELL, HOLD, or CLOSE (PRICE tape ingestion disabled)")
     if symbol not in SYMBOL_MAP:
         await _log_signal_event(False, 400, f"Unsupported symbol: {symbol}", action, source)
         raise HTTPException(status_code=400, detail=f"Unsupported symbol {symbol} — use MNQ1! or NQ1!")
@@ -2017,7 +1968,7 @@ def _build_webhook_instructions(base_url: str) -> str:
     return f"""
 ## MNQ Scalp Stacks v3 — TradingView Setup
 
-### Webhook URL (signal + price ingest):
+### Webhook URL (signals only; PRICE tape ingestion disabled — TradingView display-only):
 {backend}/api/signals/tradingview
 Auth: X-Webhook-Secret header or JSON body `secret` (server env SIGNAL_WEBHOOK_SECRET). Query-string secrets are ignored.
 Data label: server env TV_DATA_MODE=delayed|realtime (default delayed). All signals are PAPER.
@@ -3104,10 +3055,10 @@ async def operator_candles(timeframe: str = "1m", count: int = 120) -> Dict[str,
         "last_close": agg[-1]["close"] if agg else None,
         "last_bar_time": agg[-1]["time"] if agg else None,
         "stale": bars_display_stale(),
-        # Bars may include fresher TradingView-webhook bars merged over
+        # Bars may include fresher licensed/supplied bars merged over
         # the delayed Yahoo window; say so instead of always Yahoo.
         "source": (get_last_mnq().get("source")
-                   if get_last_mnq().get("source") == "tradingview:live"
+                   if get_last_mnq().get("source") not in (None, "yahoo:NQ=F")
                    else "yahoo:NQ=F"),
         "delay_seconds": get_last_mnq().get("delay_seconds"),
         "data_label": get_last_mnq().get("data_label"),
@@ -4182,7 +4133,7 @@ async def paper_exit_monitor_loop() -> None:
     """Bracket-exit monitor (Dec 15, 2026 stop failure).
 
     Root cause: _check_bracket_exits was only invoked from the
-    TradingView PRICE-action webhook and at fill time. Canonical
+    (now disabled, Dec 20 2026) TradingView PRICE webhook and at fill time. Canonical
     pipeline alerts (every minute) returned before that handling,
     and no background loop fed any price to the bridge — so a paper
     LONG (26469.5, stop 26412) sat open at market 26244 with
