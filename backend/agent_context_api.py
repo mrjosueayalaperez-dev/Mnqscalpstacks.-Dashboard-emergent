@@ -22,7 +22,7 @@ GET /api/agent-context
 Supporting context ONLY, by construction:
   * trade_permission is always False, at the top level and per agent.
   * Nothing here arms, approves, qualifies, blocks, sizes or places
-    anything. Strategy B paper rules (1 MNQ, $369/trade cap, $300
+    anything. Strategy B paper rules (1 MNQ, $369/trade cap, $600
     daily max loss, session flatten times) are untouched.
   * A7 has no second-leg (NQ) bar feed connected, so it honestly
     returns its own UNVERIFIABLE record naming the missing leg.
@@ -56,7 +56,7 @@ AGENT_LABELS = {
     "A6": {"en": "A6 — Gamma context (delayed, supporting)", "es": "A6 — Contexto gamma (retrasado, de apoyo)"},
     "A7": {"en": "A7 — Cross-market (NQ vs MNQ only)", "es": "A7 — Entre mercados (solo NQ vs MNQ)"},
     "A8": {"en": "A8 — Independent validation", "es": "A8 — Validación independiente"},
-    "A9": {"en": "A9 — Risk & execution sentinel (read-only)", "es": "A9 — Centinela de riesgo y ejecución (solo lectura)"},
+    "A9": {"en": "A9 — Sentinel: 8 watch/report roles (read-only)", "es": "A9 — Centinela: 8 roles de vigilancia/reporte (solo lectura)"},
 }
 
 
@@ -249,8 +249,26 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
                      "record in this surface; set "
                      "AGENT_CONTEXT_EXPECTED_AUTOMATION_PAUSED to arm "
                      "this check)")
+        _conn = (status or {}).get("connectivity") or {}
+        feed = (_conn.get("feed") or (status or {}).get("feed_truth")
+                or {})
+        if not feed and tick:
+            import time as _time
+            fetched = tick.get("fetched_at") or bars_fetched_at
+            feed = {"source": tick.get("source") or "market_feed tick",
+                    "live_feed": False,
+                    "price_age_seconds": (
+                        round(_time.time() - fetched, 1)
+                        if fetched else None)}
+        move15 = None
+        closes = [b.get("close") for b in bars
+                  if isinstance(b, dict)
+                  and isinstance(b.get("close"), (int, float))]
+        if len(closes) >= 16:
+            move15 = round(closes[-1] - closes[-16], 2)
         result = evaluate_cycle(
             {"status": status or {}, "journal": journal or [],
+             "feed": feed, "market": {"move_15m_points": move15},
              "analyst_calls_today": analyst_calls_today},
             {"kill_switch": False, "automation_paused": expected_paused,
              "flags": {}},
@@ -306,11 +324,11 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
         "agents": [agents[k] for k in sorted(agents)],
         "note": ("Context for verifying setups while testing. No agent "
                  "here grants trade permission or changes Strategy B "
-                 "paper rules (1 MNQ, $369/trade, $300/day)."),
+                 "paper rules (1 MNQ, $369/trade, $600/day)."),
         "note_es": ("Contexto para verificar configuraciones durante "
                     "las pruebas. Ningún agente aquí otorga permiso "
                     "para operar ni cambia las reglas paper de la "
-                    "Estrategia B (1 MNQ, $369/operación, $300/día)."),
+                    "Estrategia B (1 MNQ, $369/operación, $600/día)."),
     }
     try:
         from agent_reports import sign_agent_reports

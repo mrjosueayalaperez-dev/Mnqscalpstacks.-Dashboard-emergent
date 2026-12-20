@@ -248,10 +248,11 @@ def test_position_traceable_to_journal_execution_is_compliant():
 
 def test_out_of_session_execution_is_violation():
     snap = clean_snapshot()
-    # 02:00 UTC = 9:00 PM ET the prior evening — outside 09:30-16:00.
+    # 22:00 UTC = 5:00 PM ET — between day flatten (3:30 PM) and
+    # evening open (6:00 PM): outside both Strategy B entry windows.
     snap["journal"] = [make_row(seq=1, action="EXECUTED",
                                 kind="EXECUTION",
-                                ts="2026-12-08T02:00:00+00:00",
+                                ts="2026-12-08T22:00:00+00:00",
                                 resulting_qty=0)]
     result = evaluate_cycle(snap, EXPECTED, now=NOW)
     assert len(findings(result, "VIOLATION", "A-2 #7")) == 1
