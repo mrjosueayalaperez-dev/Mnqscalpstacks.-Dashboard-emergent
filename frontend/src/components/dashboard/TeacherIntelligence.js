@@ -12,7 +12,7 @@ import {
   coachSectionFor,
   buildTeacherFallbackAnswer,
 } from "./teacherRoles";
-import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY } from "./characterVoice";
+import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten } from "./characterVoice";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ROLE_MODE = { lesson: "teach", coach: "tour", research: "research" };
@@ -68,6 +68,14 @@ export default function TeacherIntelligence({
   autoSpeakRef.current = autoSpeak;
   const greetedRef = useRef(0);
   const listenRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const conversationStoppedRef = useRef(false);
+  const busyRef = useRef(false);
+  const speakingRef = useRef(false);
+  const activeRef = useRef(active);
+  busyRef.current = busy;
+  speakingRef.current = speaking;
+  activeRef.current = active;
 
   const pickRole = useCallback((next) => {
     const r = normalizeTeacherRole(next);
@@ -94,12 +102,12 @@ export default function TeacherIntelligence({
         if (!opts.keepLast) lastSpokenRef.current = text;
         utter.onend = () => {
           setSpeaking(false);
-          // Conversational loop: speak -> listen for the follow-up.
-          if (handsFreeRef.current && listenRef.current) {
+          speakingRef.current = false;
+          if (shouldRelisten({ handsFree: handsFreeRef.current, active: activeRef.current, busy: busyRef.current, speaking: false, stopped: conversationStoppedRef.current })) {
             window.setTimeout(() => listenRef.current && listenRef.current(), 350);
           }
         };
-        utter.onerror = () => setSpeaking(false);
+        utter.onerror = () => { setSpeaking(false); speakingRef.current = false; };
         setSpeaking(true);
         window.speechSynthesis.speak(utter);
       } catch (e) {
@@ -124,6 +132,8 @@ export default function TeacherIntelligence({
     }
     if (autoSpeakRef.current || handsFreeRef.current) {
       speakText(cleanForSpeech(t.greeting));
+    } else if (handsFreeRef.current) {
+      listenRef.current && listenRef.current();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, greetingSignal]);
@@ -150,6 +160,9 @@ export default function TeacherIntelligence({
         if (meta === "hands_free_on" || meta === "hands_free_off") {
           const on = meta === "hands_free_on";
           setHandsFree(on);
+          handsFreeRef.current = on;
+          conversationStoppedRef.current = !on;
+          if (on) { setAutoSpeak(true); autoSpeakRef.current = true; localStorage.setItem("teacher_auto_speak", "1"); }
           localStorage.setItem("teacher_hands_free", on ? "1" : "0");
           setVoiceMsg(on ? v.handsFreeOn : v.handsFreeOff);
           if (on) speakText(on ? v.handsFreeOn : v.handsFreeOff);
@@ -241,50 +254,111 @@ export default function TeacherIntelligence({
      highlightSection, t, v]
   );
 
+  const stopConversation = useCallback((announce = true) => {
+    conversationStoppedRef.current = true;
+    setHandsFree(false);
+    handsFreeRef.current = false;
+    localStorage.setItem("teacher_hands_free", "0");
+    try { recognitionRef.current?.abort(); } catch (e) { /* noop */ }
+    recognitionRef.current = null;
+    stopSpeaking();
+    setListening(false);
+    if (announce) setVoiceMsg(v.handsFreeOff);
+  }, [stopSpeaking, v]);
+
   const listen = useCallback(() => {
+    if (!activeRef.current) return;
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Rec) {
       setVoiceMsg(v.micUnsupported);
       inputRef.current?.focus();
       return;
     }
-    if (listening) return;
-    // Barge-in: interrupt my own speech and listen to you.
-    if (speaking) {
+    if (recognitionRef.current) return;
+    if (speakingRef.current) {
       stopSpeaking();
       setVoiceMsg(v.bargeIn);
-    } else {
-      setVoiceMsg("");
     }
     try {
       const rec = new Rec();
+      recognitionRef.current = rec;
       rec.lang = voiceProfile("teacher").recognitionLang[lang];
-      rec.interimResults = false;
+      rec.continuous = true;
+      rec.interimResults = true;
+      let handledFinal = false;
       rec.onresult = (ev) => {
-        const text = ev.results?.[0]?.[0]?.transcript || "";
-        if (text) {
-          setQuestion(text);
-          ask(role, text);
+        let interim = "";
+        for (let i = ev.resultIndex || 0; i < ev.results.length; i += 1) {
+          const result = ev.results[i];
+          const transcript = result?.[0]?.transcript || "";
+          if (result.isFinal) {
+            if (handledFinal) return;
+            handledFinal = true;
+            const text = transcript.trim();
+            try { rec.stop(); } catch (e) { /* noop */ }
+            if (text) { setQuestion(text); ask(role, text); }
+            return;
+          }
+          interim += transcript;
+        }
+        if (interim.trim()) setQuestion(interim.trim());
+      };
+      rec.onend = () => {
+        if (recognitionRef.current === rec) recognitionRef.current = null;
+        setListening(false);
+        if (!handledFinal && shouldRelisten({ handsFree: handsFreeRef.current, active: activeRef.current, busy: busyRef.current, speaking: speakingRef.current, stopped: conversationStoppedRef.current })) {
+          window.setTimeout(() => listenRef.current && listenRef.current(), 500);
         }
       };
-      rec.onend = () => setListening(false);
       rec.onerror = (ev) => {
-        setListening(false);
         const denied = ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed");
-        setVoiceMsg(denied ? v.micDenied : v.micError);
         if (denied) {
+          conversationStoppedRef.current = true;
           setHandsFree(false);
+          handsFreeRef.current = false;
           localStorage.setItem("teacher_hands_free", "0");
-          inputRef.current?.focus(); // typed fallback
+          setVoiceMsg(v.micDenied);
+          inputRef.current?.focus();
         }
       };
       setListening(true);
       rec.start();
     } catch (e) {
+      recognitionRef.current = null;
       setListening(false);
       setVoiceMsg(v.micError);
     }
-  }, [ask, lang, listening, role, speaking, stopSpeaking, v]);
+  }, [ask, lang, role, stopSpeaking, v]);
+
+  const startConversation = useCallback(() => {
+    conversationStoppedRef.current = false;
+    setAutoSpeak(true);
+    autoSpeakRef.current = true;
+    localStorage.setItem("teacher_auto_speak", "1");
+    setHandsFree(true);
+    handsFreeRef.current = true;
+    localStorage.setItem("teacher_hands_free", "1");
+    setVoiceMsg(v.handsFreeOn);
+    listen();
+  }, [listen, v]);
+
+  // Only the visible character holds the mic. Switching slots stops
+  // this mic/speech; returning with hands-free persisted resumes it.
+  useEffect(() => {
+    if (!active) {
+      try { recognitionRef.current?.abort(); } catch (e) { /* noop */ }
+      recognitionRef.current = null;
+      setListening(false);
+      stopSpeaking();
+      return;
+    }
+    if (handsFreeRef.current && !speakingRef.current) {
+      conversationStoppedRef.current = false;
+      const id = window.setTimeout(() => listenRef.current && listenRef.current(), 250);
+      return () => window.clearTimeout(id);
+    }
+  }, [active, stopSpeaking]);
+
   listenRef.current = listen;
 
   const faceState = listening ? "listening" : busy ? "thinking" : speaking ? "speaking" : "idle";
@@ -375,8 +449,8 @@ export default function TeacherIntelligence({
           className="min-w-0 flex-1 rounded-sm border border-white/15 bg-black/60 px-2 py-1.5 text-xs text-white placeholder:text-zinc-500"
         />
         <button
-          onClick={listen}
-          disabled={busy || listening}
+          onClick={handsFree ? stopConversation : startConversation}
+          disabled={busy}
           data-testid="teacher-voice"
           aria-label={t.voice}
           title={t.voice}
@@ -397,6 +471,16 @@ export default function TeacherIntelligence({
       </div>
       {listening && <p className="mt-1 text-[0.65rem] text-amber-400">{t.listening}</p>}
 
+      <button
+        onClick={handsFree ? stopConversation : startConversation}
+        data-testid="teacher-talk-hands-free"
+        aria-pressed={handsFree}
+        className={`mt-2 w-full rounded-sm px-3 py-2 text-xs font-black tracking-wide ${handsFree ? "bg-red-500/90 text-white" : "bg-[#d4af37] text-black"}`}
+      >
+        🎙 {handsFree ? v.stopTalk : v.talk}
+        {" · "}{v.micState[listening ? "listening" : busy ? "thinking" : speaking ? "speaking" : "idle"]}
+      </button>
+      <p className="mt-1 text-[0.62rem] leading-relaxed text-zinc-500">{v.talkHint}</p>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
         <label className="flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
           <input
@@ -414,11 +498,9 @@ export default function TeacherIntelligence({
           <input
             type="checkbox"
             checked={handsFree}
-            onChange={(e) => {
-              setHandsFree(e.target.checked);
-              localStorage.setItem("teacher_hands_free", e.target.checked ? "1" : "0");
-              setVoiceMsg(e.target.checked ? v.handsFreeOn : v.handsFreeOff);
-              if (e.target.checked) listen();
+              onChange={(e) => {
+              if (e.target.checked) startConversation();
+              else stopConversation();
             }}
             data-testid="teacher-hands-free"
           />

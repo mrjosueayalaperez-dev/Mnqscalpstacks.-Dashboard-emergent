@@ -50,6 +50,9 @@ function adjustedRate(baseRate, factor) {
 const VOICE_COPY = {
   en: {
     handsFree: "Hands-free voice loop",
+    talk: "Talk hands-free",
+    stopTalk: "Stop conversation",
+    talkHint: "One tap: allow the microphone once, then just talk. I listen, answer aloud, and listen again — no pressing each turn.",
     handsFreeOn: "Hands-free ON — I listen, answer, then listen again. Say stop anytime.",
     handsFreeOff: "Hands-free OFF — tap the mic when you want to talk.",
     micDenied: "Microphone permission was denied — no problem, type your question below and I will still speak the answer.",
@@ -65,6 +68,9 @@ const VOICE_COPY = {
   },
   es: {
     handsFree: "Manos libres (bucle de voz)",
+    talk: "Hablar manos libres",
+    stopTalk: "Detener conversación",
+    talkHint: "Un toque: permite el micrófono una vez y habla. Escucho, respondo en voz alta y vuelvo a escuchar — sin presionar en cada turno.",
     handsFreeOn: "Manos libres ACTIVADO — escucho, respondo y vuelvo a escuchar. Di detener cuando quieras.",
     handsFreeOff: "Manos libres DESACTIVADO — toca el micrófono cuando quieras hablar.",
     micDenied: "El permiso de micrófono fue denegado — sin problema, escribe tu pregunta abajo y aún leeré la respuesta en voz alta.",
@@ -80,4 +86,12 @@ const VOICE_COPY = {
   },
 };
 
-module.exports = { VOICE_PROFILES, voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY };
+/** Pure restart decision for the conversational loop (unit-tested).
+ * Restart listening only while the founder-enabled conversation is
+ * still open/active and the character is neither thinking nor
+ * speaking. Permission denial and an explicit stop never restart. */
+function shouldRelisten({ handsFree, active, busy, speaking, denied, stopped }) {
+  return Boolean(handsFree && active && !busy && !speaking && !denied && !stopped);
+}
+
+module.exports = { VOICE_PROFILES, voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten };

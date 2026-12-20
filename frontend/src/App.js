@@ -28,7 +28,10 @@ import CommunityLab from "@/pages/CommunityLab";
 // Scripted-fallback widget served from the University site (single source,
 // includes idle sway). Education only: it receives no dashboard state,
 // calls no backend or trading-control endpoints, and cannot operate
-// any control. Hidden on operator/admin surfaces.
+// any control. Hidden on operator/admin surfaces and on /dashboard,
+// where the signed-in duo dock already shows BOTH faces (Teacher +
+// Enforcer); the global Teacher tile there only duplicates Teacher
+// and its open panel (z-index 9999) can cover the Enforcer dock.
 const MQ_TEACHER_SRC =
   "https://mrjosueayalaperez-dev.github.io/Mnqscalpstacks.-UNIVERSITY/assets/teacher-widget.js";
 function TeacherAvatarEmbed() {
@@ -36,7 +39,8 @@ function TeacherAvatarEmbed() {
   useEffect(() => {
     const restricted =
       location.pathname.startsWith("/operator") ||
-      location.pathname.startsWith("/admin");
+      location.pathname.startsWith("/admin") ||
+      location.pathname.startsWith("/dashboard");
     if (restricted) {
       document.getElementById("mq-teacher")?.remove();
       document.getElementById("mq-teacher-script")?.remove();
@@ -53,7 +57,7 @@ function TeacherAvatarEmbed() {
         window.MQTeacher?.setLesson("Command Center orientation", "dashboard");
       } catch (e) {}
     };
-    if (window.MQTeacher) { setEducationContext(); return; }
+    if (window.MQTeacher && document.getElementById("mq-teacher")) { setEducationContext(); return; }
     if (document.getElementById("mq-teacher-script")) return;
     const script = document.createElement("script");
     script.id = "mq-teacher-script";
