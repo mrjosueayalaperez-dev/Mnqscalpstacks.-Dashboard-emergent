@@ -22,7 +22,13 @@ const {
   offerLine,
   firstSentence,
   spokenSummary,
+  ASK_ANYTHING,
+  suggestionChips,
 } = require("./conversationFocus");
+
+// Any-question (founder Dec 20): chips rotate daily and are only
+// suggestions — free voice/text in EN/ES is the real interface.
+const CHIP_SEED = new Date().getDate();
 
 const TEACHER_URL =
   "https://mrjosueayalaperez-dev.github.io/Mnqscalpstacks.-UNIVERSITY/";
@@ -53,16 +59,17 @@ const COPY = {
       command: "Search / buy / sell desk: search returns research evidence; buy/sell only prepares a 1 MNQ paper/training card. Explicit confirmation required — no broker, no Apex, no live money.",
     },
     roleChips: {
-      teach: ["Teach me this trade setup", "Review my last paper trade", "Why is WAIT disciplined?"],
-      watch: ["What is happening?", "Research this moment", "Show me the indicators"],
-      command: ["Search for an MNQ setup", "Buy 1 MNQ paper stop 40 target 120", "Sell 1 MNQ paper stop 40 target 120"],
+      teach: suggestionChips("en", "teach", CHIP_SEED),
+      watch: suggestionChips("en", "watch", CHIP_SEED),
+      command: suggestionChips("en", "command", CHIP_SEED),
     },
+    askAnything: ASK_ANYTHING.en,
     rolePlaceholders: {
-      teach: "Ask for a lesson: teach me this setup…",
-      watch: "Ask the watch: what is happening, gamma, agents…",
-      command: "Search a setup, or say: buy 1 MNQ paper stop 40 target 120…",
+      teach: "Ask me anything — a lesson, a concept, why WAIT…",
+      watch: "Ask me anything — market, agents, feed, risk, journal…",
+      command: "Ask me anything, or say: buy 1 MNQ paper stop 40 target 120…",
     },
-    placeholder: "Ask, or say: buy 1 MNQ paper stop 40 target 120…",
+    placeholder: "Ask me anything (EN/ES), or say: buy 1 MNQ paper stop 40 target 120…",
     ask: "Ask",
     thinking: "Reading agent context…",
     speak: "Speak answer",
@@ -95,7 +102,7 @@ const COPY = {
     walkShowing: "Showing you this section",
     avatarName: "THE ENFORCER",
     avatarRole: "Three-in-one: Teach · Watch · Command",
-    statusIdle: "Ready — ask by voice or text",
+    statusIdle: "Ready — ask me anything by voice or text (EN/ES); chips are only suggestions",
     statusListening: "Listening…",
     statusThinking: "Reading the dashboard…",
     statusSpeaking: "Speaking…",
@@ -140,16 +147,17 @@ const COPY = {
       command: "Mesa de buscar / comprar / vender: buscar devuelve evidencia de investigación; comprar/vender solo prepara una tarjeta paper/entrenamiento de 1 MNQ. Confirmación explícita requerida — sin bróker, sin Apex, sin dinero real.",
     },
     roleChips: {
-      teach: ["Enséñame esta configuración", "Revisa mi última operación paper", "¿Por qué ESPERAR es disciplina?"],
-      watch: ["¿Qué está pasando?", "Investiga este momento", "Muéstrame los indicadores"],
-      command: ["Busca una configuración MNQ", "Compra 1 MNQ paper stop 40 objetivo 120", "Vende 1 MNQ paper stop 40 objetivo 120"],
+      teach: suggestionChips("es", "teach", CHIP_SEED),
+      watch: suggestionChips("es", "watch", CHIP_SEED),
+      command: suggestionChips("es", "command", CHIP_SEED),
     },
+    askAnything: ASK_ANYTHING.es,
     rolePlaceholders: {
-      teach: "Pide una lección: enséñame esta configuración…",
-      watch: "Pregunta a la vigilancia: qué pasa, gamma, agentes…",
-      command: "Busca una configuración, o di: compra 1 MNQ paper stop 40 objetivo 120…",
+      teach: "Pregúntame lo que sea — una lección, un concepto, por qué ESPERAR…",
+      watch: "Pregúntame lo que sea — mercado, agentes, feed, riesgo, diario…",
+      command: "Pregúntame lo que sea, o di: compra 1 MNQ paper stop 40 objetivo 120…",
     },
-    placeholder: "Pregunta, o di: compra 1 MNQ paper stop 40 objetivo 120…",
+    placeholder: "Pregúntame lo que sea (EN/ES), o di: compra 1 MNQ paper stop 40 objetivo 120…",
     ask: "Preguntar",
     thinking: "Leyendo el contexto de agentes…",
     speak: "Escuchar respuesta",
@@ -182,7 +190,7 @@ const COPY = {
     walkShowing: "Te muestro esta sección",
     avatarName: "EL EJECUTOR",
     avatarRole: "Tres en uno: Enseña · Vigila · Comando",
-    statusIdle: "Listo — pregunta por voz o texto",
+    statusIdle: "Listo — pregúntame lo que sea por voz o texto (EN/ES); los botones son solo sugerencias",
     statusListening: "Escuchando…",
     statusThinking: "Leyendo el panel…",
     statusSpeaking: "Hablando…",
@@ -542,6 +550,37 @@ function attentionLine(ctx, lang) {
     : `Agents needing attention: ${list}.`;
 }
 
+
+const AGENT_ROLES = {
+  A1: { en: "Director brief", es: "resumen del Director" },
+  A2: { en: "feed truth", es: "verdad del feed" },
+  A3: { en: "DOM estimate (ESTIMATED)", es: "DOM estimado (ESTIMATED)" },
+  A4: { en: "footprint/delta estimate", es: "footprint/delta estimado" },
+  A5: { en: "volume bubbles estimate", es: "burbujas de volumen estimadas" },
+  A6: { en: "gamma, delayed/supporting", es: "gamma, retrasado/de apoyo" },
+  A7: { en: "cross-market check", es: "chequeo entre mercados" },
+  A8: { en: "validation/discrepancies", es: "validación/discrepancias" },
+  A9: { en: "risk sentinel, WATCH_ONLY", es: "centinela de riesgo, WATCH_ONLY" },
+};
+
+/** Dashboard navigation: name the section and what it is for. */
+function navigationSection(question, lang) {
+  const q = String(question || "").toLowerCase();
+  const es = lang === "es";
+  const rows = [
+    [/checklist/, es ? "El Checklist es disciplina antes de operar: ubicación, acuerdo, riesgo escrito — si una casilla falla, ESPERAR." : "The Checklist is pre-trade discipline: location, agreement, written risk — if one box fails, WAIT."],
+    [/header|banner|encabezado/, es ? "El encabezado muestra identidad de sesión y la promesa de educación gratuita; el banner FREE es eso: gratis para estudiantes." : "The header shows session identity and the free-education promise; the FREE banner means free for students."],
+    [/more tools|más herramientas|mas herramientas/, es ? "Más Herramientas agrupa utilidades de revisión; nada ahí coloca órdenes reales." : "More Tools groups review utilities; nothing there places live orders."],
+    [/chart|gráfic|grafic/, es ? "Los gráficos van 1m ENTRADA arriba, 5m en el medio, 15m RANGO abajo: gatillo, acuerdo, límite." : "The charts stack 1m ENTRY on top, 5m middle, 15m RANGE bottom: trigger, agreement, boundary."],
+    [/agent|agente/, es ? "Contexto de Agentes A1–A9 es la sala de evidencia, solo apoyo." : "Agent Context A1–A9 is the evidence room, supporting-only."],
+    [/oversight|connect/, es ? "Connect Oversight es gobernanza de solo lectura: salud, registro, discrepancias, auditoría." : "Connect Oversight is read-only governance: health, registry, discrepancies, audit."],
+    [/journal|diario/, es ? "El diario registra cada decisión paper; sus números son la verdad." : "The journal records every paper decision; its numbers are the truth."],
+    [/risk|riesgo|execution|ejecución|ejecucion/, es ? "La franja de ejecución/riesgo muestra precio paper, señal y límites $369/$600; las líneas DISPLAY-ONLY no son operaciones." : "The execution/risk strip shows paper price, signal and $369/$600 caps; DISPLAY-ONLY lines are not trades."],
+  ];
+  for (const [re, line] of rows) if (re.test(q)) return line;
+  return null;
+}
+
 /** Direct on-topic answer for one intent; only that topic's evidence. */
 function intentAnswer(intent, question, payload, lang) {
   const ctx = (payload && payload.agentContext) || null;
@@ -693,9 +732,7 @@ function intentAnswer(intent, question, payload, lang) {
         es
           ? "Soy EL EJECUTOR, solo paper: 1 ENSEÑA, 2 VIGILA, 3 COMANDO, en inglés o español, por voz o texto."
           : "I am THE ENFORCER, paper only: 1 TEACH, 2 WATCH, 3 COMMAND, in English or Spanish, by voice or text.",
-        es
-          ? "Di muéstrame los indicadores, pregunta qué agentes necesitan atención, o pide buscar una configuración MNQ."
-          : "Say show me the indicators, ask which agents need attention, or ask me to search for an MNQ setup.",
+        ASK_ANYTHING[lang] || ASK_ANYTHING.en,
         offer,
       ];
     case "happening":
@@ -703,11 +740,209 @@ function intentAnswer(intent, question, payload, lang) {
       return ctx
         ? [firstSentence(directorLine(ctx, lang)), feedLine(ctx, lang), offer]
         : [noCtx, offer];
-    default:
+    case "greeting":
+      return [
+        es
+          ? "Hola — soy EL EJECUTOR, solo paper. Pregúntame lo que sea: mercado, agentes, riesgo, una sección del panel o una lección."
+          : "Hello — I am THE ENFORCER, paper only. Ask me anything: market, agents, risk, a dashboard section, or a lesson.",
+        offer,
+      ];
+    case "followup_why":
       return [
         ctx ? firstSentence(directorLine(ctx, lang)) : noCtx,
+        es
+          ? "Esa es la evidencia detrás de mi última respuesta; si quieres, profundizo en una parte — feed, agentes o rango."
+          : "That is the evidence behind my last answer; I can go deeper on one part — feed, agents, or range.",
+        offer,
+      ];
+    case "navigation": {
+      const sec = navigationSection(question, lang);
+      return [
+        sec || (es
+          ? "El panel, en orden: gráficos 1m/5m/15m e indicadores arriba, agentes A1–A9 y Connect Oversight en el medio, riesgo/diario/entrenamiento abajo — y yo aquí para guiarte."
+          : "The dashboard, in order: 1m/5m/15m charts and indicators up top, agents A1–A9 and Connect Oversight in the middle, risk/journal/training below — and me here to walk you through it."),
+        es ? "Dime una sección y te la explico o te guío hasta ella." : "Name a section and I will explain it or walk you to it.",
+        offer,
+      ];
+    }
+    case "market_price":
+      return [
+        operatorLine(payload && payload.operator, lang),
+        es
+          ? "Solo cito precios presentes en el estado del operador; la cinta es DELAYED/suministrada, no CME en tiempo real, así que un precio viejo no se persigue."
+          : "I only quote prices present in the operator state; the tape is DELAYED/supplied, not real-time CME, so a stale price is never chased.",
+        offer,
+      ];
+    case "range_boundary":
+      return [
+        ctx ? firstSentence(directorLine(ctx, lang)) : noCtx,
+        es
+          ? "La regla del rango 15m: en un límite se estudia el plan paper; en el centro es ESPERAR, porque la recompensa es pobre y el stop no es claro."
+          : "The 15m range rule: at a boundary a paper plan can be studied; mid-range is WAIT, because reward is poor and the stop is unclear.",
+        offer,
+      ];
+    case "vwap":
+      return [
+        es
+          ? "VWAP (línea roja) es ubicación de sesión: el precio promedio ponderado por volumen. Sobre VWAP sesga largo, bajo VWAP sesga corto — contexto, nunca permiso solo."
+          : "VWAP (red line) is session location: the volume-weighted average price. Above VWAP leans long, below leans short — context, never permission alone.",
+        es ? "Lejos del VWAP significa extendido: perseguir ahí rompe la disciplina." : "Far from VWAP means extended: chasing there breaks discipline.",
+        offer,
+      ];
+    case "rsi":
+      return [
+        es
+          ? "El RSI no se muestra por defecto en este panel — es el diseño del fundador: VWAP, EMA21 y EMA8 mandan la lectura."
+          : "RSI is not shown by default on this dashboard — that is the founder layout: VWAP, EMA21 and EMA8 carry the read.",
+        es ? "Como concepto mide impulso 0–100; aquí solo apoya, nunca decide." : "As a concept it measures momentum 0–100; here it would only support, never decide.",
+        offer,
+      ];
+    case "bubbles_volume":
+      return [
+        es
+          ? "Las burbujas de volumen son ESTIMADAS desde la cinta retrasada — no son BigTrades ni impresiones tick reales."
+          : "The volume bubbles are ESTIMATED from the delayed tape — they are not BigTrades or real tick prints.",
+        es ? "Léelas como presión de apoyo junto a ubicación y límite 15m, nunca como señal sola." : "Read them as supporting pressure beside location and the 15m boundary, never as a signal alone.",
+        offer,
+      ];
+    case "agent_single": {
+      const id = (String(question || "").toUpperCase().match(/\bA[1-9]\b/) || ["A1"])[0];
+      const a = agentById(ctx, id);
+      const role = (AGENT_ROLES[id] || {})[lang] || id;
+      return [
+        a && a.status
+          ? (es ? `${id} (${role}): estado ${a.status}, ${a.record_count ?? "—"} registros este ciclo.` : `${id} (${role}): status ${a.status}, ${a.record_count ?? "—"} records this cycle.`)
+          : (es ? `${id} es ${role}. Sin registro legible este ciclo — declarado, no inventado.` : `${id} is ${role}. No readable record this cycle — stated, not invented.`),
+        es ? "Solo apoyo, trade_permission=false; ningún agente puede operar." : "Supporting-only, trade_permission=false; no agent can trade.",
+        offer,
+      ];
+    }
+    case "kill_switch":
+      return [
+        es
+          ? "El kill switch detiene la automatización paper de inmediato: con él activo no hay entradas nuevas, y solo el fundador lo libera."
+          : "The kill switch stops paper automation immediately: while it is on there are no new entries, and only the founder releases it.",
+        operatorLine(payload && payload.operator, lang),
+        offer,
+      ];
+    case "pnl":
+      return [
+        operatorLine(payload && payload.operator, lang),
+        es ? "Ese P&L es paper y sale del estado del operador; el diario es la verdad detrás del número." : "That P&L is paper and comes from the operator state; the journal is the truth behind the number.",
+        offer,
+      ];
+    case "rejections":
+      return [
+        journalLine(payload && payload.journal, lang),
+        es
+          ? "Un rechazo es la regla trabajando: centro del rango, desacuerdo 15m/5m/1m, feed retrasado o riesgo fuera de $369 — cada rechazo debe llevar su razón en el diario."
+          : "A rejection is the rule working: mid-range, 15m/5m/1m disagreement, stale feed, or risk outside $369 — every rejection should carry its reason in the journal.",
+        offer,
+      ];
+    case "exits":
+      return [
+        journalLine(payload && payload.journal, lang),
+        es
+          ? "Salidas paper: stop, objetivo en el límite opuesto 15m, o cierre por hora de sesión — lo que el diario registre es la verdad; las líneas en pantalla son DISPLAY-ONLY."
+          : "Paper exits: stop, target at the opposite 15m boundary, or session-time flatten — whatever the journal records is the truth; screen lines are DISPLAY-ONLY.",
+        offer,
+      ];
+    case "strategy_a":
+      return [
+        es
+          ? "Estrategia A, las Seis Puertas (atendida, manual): 1 ubicación en zona central S/R, 2 actividad, 3 cierre de vela, 4 retest sin perseguir, 5 alineación 15m→5m→1m con EMA21 y VWAP de acuerdo, 6 riesgo dentro del límite."
+          : "Strategy A, the Six Gates (attended, manual): 1 location at a center S/R zone, 2 activity, 3 candle close, 4 retest/no-chase, 5 alignment 15m→5m→1m with EMA21 and VWAP agreeing, 6 risk inside the cap.",
+        es ? "Si una puerta falla, es ESPERAR — las seis o ninguna." : "If one gate fails, it is WAIT — all six or none.",
+        offer,
+      ];
+    case "strategy_b":
+      return [
+        es
+          ? "Estrategia B (paper automatizada): límite del rango 15m + vela envolvente con acuerdo 15m/5m/1m, 1 MNQ, $369 máximo, $600 diario, objetivo en el límite opuesto; centro = ESPERAR."
+          : "Strategy B (automated paper): 15m range boundary + engulfing candle with 15m/5m/1m agreement, 1 MNQ, $369 max, $600 daily, target at the opposite boundary; mid-range = WAIT.",
+        es ? "La ruptura fuerte más allá del límite se puede estudiar; sobre-extendido es ESPERAR, nunca perseguir." : "A strong breakout beyond the boundary can be studied; over-extended is WAIT, never a chase.",
+        offer,
+      ];
+    case "session_times":
+      return [
+        es
+          ? "Sesión paper (ET): día, última entrada 3:15 PM y cierre 3:30 PM; noche desde 6:00 PM, última entrada 3:45 AM y cierre 4:00 AM."
+          : "Paper session (ET): day last entry 3:15 PM, flatten 3:30 PM; evening from 6:00 PM, last entry 3:45 AM, flatten 4:00 AM.",
+        es ? "Fuera de esas ventanas no hay entradas nuevas — disciplina de reloj." : "Outside those windows there are no new entries — clock discipline.",
+        offer,
+      ];
+    case "external_ai":
+      return [
+        es
+          ? "La IA externa (ChatGPT/Grok/Copilot) es consulta independiente con un paquete de contexto aprobado, con hora y sin secretos."
+          : "External AI (ChatGPT/Grok/Copilot) is independent consultation with an approved, timestamped, secrets-free context package.",
+        es ? "Ninguna IA externa puede autorizar despliegues, configuración ni operaciones." : "No external AI can authorize deploys, config, or trades.",
+        offer,
+      ];
+    case "training":
+      return [
+        es
+          ? "El entrenamiento/simulador es práctica paper aislada: estudias la configuración, preparas la tarjeta de 1 MNQ y solo tu confirmo paper la registra."
+          : "Training/simulator is isolated paper practice: study the setup, prepare the 1 MNQ card, and only your confirm paper records it.",
+        es ? "Sin bróker, sin Apex, sin dinero real — proceso primero." : "No broker, no Apex, no live money — process first.",
+        offer,
+      ];
+    case "tick_value":
+      return [
+        es
+          ? "MNQ: $2 por punto y $0.50 por tick (tick = 0.25 puntos) por contrato. Un stop de 40 ticks en 1 MNQ son $20 antes de comisiones."
+          : "MNQ: $2 per point and $0.50 per tick (tick = 0.25 point) per contract. A 40-tick stop on 1 MNQ is $20 before fees.",
+        offer,
+      ];
+    case "margin":
+      return [
+        es
+          ? "El margen es el depósito que un bróker exige para mantener una posición de futuros; varía por bróker y por hora, y no es tu riesgo máximo."
+          : "Margin is the deposit a broker requires to hold a futures position; it varies by broker and time of day, and it is not your maximum risk.",
+        es ? "Aquí en paper manda el riesgo planificado: $369 por operación, $600 diario, 1 MNQ." : "Here in paper, planned risk rules: $369 per trade, $600 daily, 1 MNQ.",
+        offer,
+      ];
+    case "candles":
+      return [
+        es
+          ? "Una vela envolvente cubre el cuerpo de la anterior y muestra cambio de compromiso — pero solo importa en ubicación: en un límite 15m tras rechazo se estudia; en el centro es ruido."
+          : "An engulfing candle covers the prior body and shows a commitment shift — but it only matters at location: at a 15m boundary after rejection it is study-worthy; mid-range it is noise.",
+        offer,
+      ];
+    case "futures":
+      return [
+        es
+          ? "MNQ es el micro futuro del Nasdaq-100: un contrato sobre el índice, $2 por punto, con apalancamiento que magnifica ambas direcciones."
+          : "MNQ is the micro Nasdaq-100 future: a contract on the index, $2 per point, with leverage that magnifies both directions.",
+        es ? "Por eso el riesgo se escribe antes de entrar: $369 máximo, $600 diario en paper." : "That is why risk is written before entry: $369 max, $600 daily in paper.",
+        offer,
+      ];
+    case "labels":
+      return [
+        es
+          ? "Etiquetas: VERIFIED diario/operador, DELAYED feed, ESTIMATED DOM/burbujas, PROPOSED ideas del analista, UNVERIFIABLE lo que A7/A8 no confirman, AI INTERPRETATION cualquier narrativa — incluida la mía."
+          : "Labels: VERIFIED journal/operator, DELAYED feed, ESTIMATED DOM/bubbles, PROPOSED analyst ideas, UNVERIFIABLE what A7/A8 cannot confirm, AI INTERPRETATION any narrative — including mine.",
+        es ? "Regla: nunca mejores una etiqueta en tu cabeza." : "Rule: never upgrade a label in your head.",
+        offer,
+      ];
+    default: {
+      // Open question (any-question, Dec 20): never a dead end and
+      // never "only 3 choices". Attempt the closest grounded read,
+      // label it, and offer research/clarifying routes. When the
+      // gateway AI is available this question goes there first;
+      // this is the honest SCRIPTED/CONTEXT attempt without it.
+      const topic = String(question || "").trim().replace(/\?+$/, "");
+      return [
+        es
+          ? `Buena pregunta — es abierta, no un botón. Sobre "${topic.slice(0, 90)}": lo más cercano que puedo verificar ahora es esto.`
+          : `Good question — that is an open question, not a chip. On "${topic.slice(0, 90)}", the closest I can verify right now is this.`,
+        ctx ? firstSentence(directorLine(ctx, lang)) : noCtx,
+        es
+          ? "Etiqueta honesta: AI INTERPRETATION sobre evidencia DELAYED/ESTIMATED; lo no verificable se declara UNVERIFIABLE, no se inventa."
+          : "Honest label: AI INTERPRETATION over DELAYED/ESTIMATED evidence; anything unverifiable is stated UNVERIFIABLE, not invented.",
         offerLine("unknown", lang),
       ];
+    }
   }
 }
 
@@ -881,5 +1116,9 @@ module.exports = {
   spokenSummary,
   attentionLine,
   intentAnswer,
+  AGENT_ROLES,
+  navigationSection,
+  suggestionChips,
+  ASK_ANYTHING,
   detailsAnswer,
 };

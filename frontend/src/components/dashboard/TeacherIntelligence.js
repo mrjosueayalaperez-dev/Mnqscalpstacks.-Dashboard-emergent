@@ -14,6 +14,8 @@ import {
 } from "./teacherRoles";
 import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel } from "./characterVoice";
 import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
+import { recordFeedback } from "./learningLoop";
+import { classifyIntent } from "./conversationFocus";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ROLE_MODE = { lesson: "teach", coach: "tour", research: "research" };
@@ -53,6 +55,7 @@ export default function TeacherIntelligence({
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [source, setSource] = useState("");
+  const [feedback, setFeedback] = useState(null);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -463,6 +466,9 @@ export default function TeacherIntelligence({
       <p className="mt-2 text-[0.65rem] leading-relaxed text-zinc-300" data-testid="teacher-role-note" aria-live="polite">
         {t.roleNotes[role]}
       </p>
+      <p className="mt-2 text-[0.65rem] font-bold leading-relaxed text-[#f0d27a]" data-testid="teacher-ask-anything">
+        {t.askAnything}
+      </p>
       <div className="mt-2 flex flex-wrap gap-1.5" data-testid="teacher-role-chips">
         {(t.roleChips[role] || []).map((chip) => (
           <button
@@ -562,6 +568,22 @@ export default function TeacherIntelligence({
                 {chip}
               </button>
             ))}
+          </div>
+          <div className="mt-2 flex items-center gap-1.5" data-testid="teacher-feedback">
+            <span className="text-[0.6rem] text-zinc-400">{lang === "es" ? "¿Te ayudó?" : "Helpful?"}</span>
+            {["up", "down"].map((rating) => (
+              <button
+                key={rating}
+                aria-label={rating === "up" ? "Thumbs up" : "Thumbs down"}
+                aria-pressed={feedback === rating}
+                onClick={() => { setFeedback(rating); recordFeedback({ persona: "teacher", role, intent: classifyIntent(question), rating, question, at: Date.now() }); }}
+                data-testid={`teacher-feedback-${rating}`}
+                className={`rounded-sm border px-2 py-1 text-[0.65rem] font-bold ${feedback === rating ? "border-[#d4af37] text-[#f0d27a]" : "border-white/15 text-zinc-200"}`}
+              >
+                {rating === "up" ? "👍" : "👎"}
+              </button>
+            ))}
+            {feedback && <span className="text-[0.6rem] text-zinc-400">{lang === "es" ? "Gracias — aprendo tus preferencias." : "Thanks — I learn your preferences."}</span>}
           </div>
           <button
             onClick={() => { unlockSpeech(); if (speaking) stopSpeaking(); else speakText(cleanForSpeech(answer)); }}

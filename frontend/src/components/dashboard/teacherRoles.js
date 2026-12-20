@@ -22,7 +22,12 @@
 
 const TEACHER_ROLES = ["lesson", "coach", "research"];
 
-const { wantsDetails, offerLine } = require("./conversationFocus");
+const { wantsDetails, offerLine, classifyIntent, ASK_ANYTHING, suggestionChips } = require("./conversationFocus");
+// Any-question parity: Teacher reuses the same grounded intent
+// answers (education framing + disclaimer stay Teacher's), so a
+// question outside the curriculum still gets a real attempt.
+const { intentAnswer } = require("./traderIntelligenceCopy");
+const CHIP_SEED = new Date().getDate();
 const TEACHER_TRADE_PERMISSION = false;
 
 const TEACHER_AVATAR_SRC =
@@ -36,7 +41,7 @@ const TEACHER_COPY = {
     roleLine: "Three-in-one: Lesson · Coach · Research",
     subtitle: "M&Q University teacher inside the dashboard — navy/gold, education-only. THE ENFORCER (emerald) is the separate execution-side character.",
     paperOnly: "EDUCATION ONLY · trade_permission=false · NEVER BUYS OR SELLS",
-    greeting: "Hello, I am your M&Q Teacher. Three intelligences under one face: LESSON teaches the curriculum, COACH guides you around this dashboard and your training, RESEARCH weighs concepts with evidence labels. Ask by voice or text — education before execution, knowledge is the legacy.",
+    greeting: "Hello, I am your M&Q Teacher. Three intelligences under one face: LESSON teaches the curriculum, COACH guides you around this dashboard and your training, RESEARCH weighs concepts with evidence labels. Ask me anything by voice or text, in English or Spanish — the chips are only suggestions. Education before execution, knowledge is the legacy.",
     roles: { lesson: "1 · LESSON", coach: "2 · COACH", research: "3 · RESEARCH" },
     roleNotes: {
       lesson: "Curriculum intelligence: Phase I modules, concept → example → check yourself. Full lessons live in M&Q University.",
@@ -44,19 +49,20 @@ const TEACHER_COPY = {
       research: "Concept research with evidence labels: VERIFIED / ESTIMATED / DELAYED / PROPOSED / UNVERIFIABLE / AI INTERPRETATION, with sources and disagreement shown.",
     },
     roleChips: {
-      lesson: ["Teach me VWAP and EMA21", "Lesson: the 15m range and WAIT", "Teach me risk: $369 and $600"],
-      coach: ["Coach me: show me the charts", "Show me the agents", "Guide my training practice"],
-      research: ["Research: is the DOM real depth?", "Research gamma evidence", "What is VERIFIED vs ESTIMATED here?"],
+      lesson: suggestionChips("en", "lesson", CHIP_SEED),
+      coach: suggestionChips("en", "coach", CHIP_SEED),
+      research: suggestionChips("en", "research", CHIP_SEED),
     },
+    askAnything: ASK_ANYTHING.en,
     followUps: {
       lesson: ["Check yourself: quiz me", "Next lesson: candlesticks", "Coach me on the charts"],
       coach: ["Show me the risk section", "Show me Oversight", "Lesson: why WAIT?"],
       research: ["Research the feed truth", "What do agents disagree on?", "Lesson: market structure"],
     },
     placeholders: {
-      lesson: "Ask for a lesson: teach me VWAP…",
-      coach: "Ask your coach: show me the indicators…",
-      research: "Research a concept: is gamma verified?…",
+      lesson: "Ask me anything — a lesson or concept (EN/ES)…",
+      coach: "Ask me anything — show me a section, guide my practice…",
+      research: "Ask me anything — research a concept or label…",
     },
     ask: "Ask",
     thinking: "Teacher is thinking…",
@@ -64,7 +70,7 @@ const TEACHER_COPY = {
     stopSpeak: "Stop",
     voice: "Voice question for Teacher",
     listening: "Listening…",
-    statusIdle: "Ready — ask by voice or text",
+    statusIdle: "Ready — ask me anything by voice or text (EN/ES); chips are only suggestions",
     statusListening: "Listening to you…",
     statusThinking: "Preparing your lesson…",
     statusSpeaking: "Teaching aloud…",
@@ -83,7 +89,7 @@ const TEACHER_COPY = {
     roleLine: "Tres en uno: Lección · Coach · Investigación",
     subtitle: "Maestro de M&Q University dentro del panel — azul marino/dorado, solo educación. EL EJECUTOR (esmeralda) es el personaje separado del lado de ejecución.",
     paperOnly: "SOLO EDUCACIÓN · trade_permission=false · NUNCA COMPRA NI VENDE",
-    greeting: "Hola, soy tu maestro de M&Q. Tres inteligencias bajo un rostro: LECCIÓN enseña el currículo, COACH te guía por este panel y tu entrenamiento, INVESTIGACIÓN pesa conceptos con etiquetas de evidencia. Pregunta por voz o texto — educación antes que ejecución, el conocimiento es el legado.",
+    greeting: "Hola, soy tu maestro de M&Q. Tres inteligencias bajo un rostro: LECCIÓN enseña el currículo, COACH te guía por este panel y tu entrenamiento, INVESTIGACIÓN pesa conceptos con etiquetas de evidencia. Pregúntame lo que sea por voz o texto, en inglés o español — los botones son solo sugerencias. Educación antes que ejecución, el conocimiento es el legado.",
     roles: { lesson: "1 · LECCIÓN", coach: "2 · COACH", research: "3 · INVESTIGACIÓN" },
     roleNotes: {
       lesson: "Inteligencia de currículo: módulos Fase I, concepto → ejemplo → compruébate. Las lecciones completas viven en M&Q University.",
@@ -91,19 +97,20 @@ const TEACHER_COPY = {
       research: "Investigación de conceptos con etiquetas de evidencia: VERIFIED / ESTIMATED / DELAYED / PROPOSED / UNVERIFIABLE / AI INTERPRETATION, con fuentes y desacuerdo visibles.",
     },
     roleChips: {
-      lesson: ["Enséñame VWAP y EMA21", "Lección: el rango 15m y ESPERAR", "Enséñame riesgo: $369 y $600"],
-      coach: ["Guíame: muéstrame los gráficos", "Muéstrame los agentes", "Guía mi práctica de entrenamiento"],
-      research: ["Investiga: ¿el DOM es profundidad real?", "Investiga la evidencia de gamma", "¿Qué es VERIFIED vs ESTIMATED aquí?"],
+      lesson: suggestionChips("es", "lesson", CHIP_SEED),
+      coach: suggestionChips("es", "coach", CHIP_SEED),
+      research: suggestionChips("es", "research", CHIP_SEED),
     },
+    askAnything: ASK_ANYTHING.es,
     followUps: {
       lesson: ["Compruébate: hazme un quiz", "Siguiente lección: velas", "Guíame en los gráficos"],
       coach: ["Muéstrame la sección de riesgo", "Muéstrame Oversight", "Lección: ¿por qué ESPERAR?"],
       research: ["Investiga la verdad del feed", "¿En qué discrepan los agentes?", "Lección: estructura de mercado"],
     },
     placeholders: {
-      lesson: "Pide una lección: enséñame VWAP…",
-      coach: "Pregunta a tu coach: muéstrame los indicadores…",
-      research: "Investiga un concepto: ¿gamma está verificado?…",
+      lesson: "Pregúntame lo que sea — una lección o concepto (EN/ES)…",
+      coach: "Pregúntame lo que sea — muéstrame una sección, guía mi práctica…",
+      research: "Pregúntame lo que sea — investiga un concepto o etiqueta…",
     },
     ask: "Preguntar",
     thinking: "El maestro está pensando…",
@@ -111,7 +118,7 @@ const TEACHER_COPY = {
     stopSpeak: "Detener",
     voice: "Pregunta por voz al maestro",
     listening: "Escuchando…",
-    statusIdle: "Listo — pregunta por voz o texto",
+    statusIdle: "Listo — pregúntame lo que sea por voz o texto (EN/ES); los botones son solo sugerencias",
     statusListening: "Te escucho…",
     statusThinking: "Preparando tu lección…",
     statusSpeaking: "Enseñando en voz alta…",
@@ -181,8 +188,17 @@ const CONCEPTS = [
     es: ["LECCIÓN · Fundamentos de futuros (Fase I, Módulo 1)", "Concepto: MNQ es el micro futuro del Nasdaq-100 — $2 por punto, $0.50 por tick (0.25 puntos). El apalancamiento magnifica ambas direcciones, por eso el riesgo planificado se escribe antes de entrar.", "Ejemplo: un stop de 40 ticks en 1 MNQ son 10 puntos = $20 de riesgo planificado antes de comisiones — números pequeños, disciplina real.", "Compruébate: convierte cualquier stop en ticks a dólares en voz alta antes de estudiar una configuración."] },
   { id: "psychology", re: /psychology|psicolog|discipline|disciplina|journal|diario|emotion|emocion|patience|paciencia|quiz/,
     en: ["LESSON · Psychology & journal (Phase I, Modules 7–8)", "Concept: measure process, not outcome. Journal every decision — setup, location, planned risk, what you felt, what the rules said.", "Example: a skipped mid-range trade journaled as 'WAIT per rules' is a win for process even with $0 P&L.", "Check yourself (quiz): a setup wins but broke the $369 cap — good trade or bad process? (Bad process. Process is the legacy.)"],
-    es: ["LECCIÓN · Psicología y diario (Fase I, Módulos 7–8)", "Concepto: mide el proceso, no el resultado. Registra cada decisión — configuración, ubicación, riesgo planificado, qué sentiste, qué dijeron las reglas.", "Ejemplo: una operación saltada en el centro registrada como 'ESPERAR según reglas' es una victoria de proceso aunque el P&L sea $0.", "Compruébate (quiz): una configuración gana pero rompió el límite de $369 — ¿buena operación o mal proceso? (Mal proceso. El proceso es el legado.)"] },
+    es: ["LECCIÓN · Psicología y diario (Fase I, Módulos 7–8)", "Concepto: mide el proceso, no el resultado. Registra cada decisión — configuración, ubicación, riesgo planificado, qué sentiste, qué dijeron las reglas.", "Ejemplo: una operación saltada en el centro registrada como 'ESPERAR según reglas' es una victoria de proceso aunque el P&L sea $0.", "Compruébate (quiz): una configuración gana pero rompió el límite de $369 — ¿buena operación o mal proceso? (Mal proceso. El proceso es el legado.)"] },  { id: "six-gates", re: /six gates|seis puertas|strategy a|estrategia a/,
+    en: ["LESSON · Strategy A — the Six Gates", "Concept: attended/manual checklist — 1 location at a center S/R zone, 2 activity, 3 candle close, 4 retest/no-chase, 5 alignment 15m→5m→1m with EMA21 and VWAP agreeing, 6 risk inside the cap. All six or WAIT.", "Check yourself: which gate fails most often in your journal? That is your next lesson."],
+    es: ["LECCIÓN · Estrategia A — las Seis Puertas", "Concepto: lista atendida/manual — 1 ubicación en zona central S/R, 2 actividad, 3 cierre de vela, 4 retest sin perseguir, 5 alineación 15m→5m→1m con EMA21 y VWAP de acuerdo, 6 riesgo dentro del límite. Las seis o ESPERAR.", "Compruébate: ¿qué puerta falla más en tu diario? Esa es tu próxima lección."] },
+  { id: "margin", re: /\bmargin\b|margen/,
+    en: ["LESSON · Margin, simply", "Concept: margin is the broker deposit required to hold a futures position; it varies by broker/time and is NOT your maximum risk. Planned risk is separate and written first.", "Check yourself: in paper here, what rules instead? ($369 per trade, $600 daily, 1 MNQ.)"],
+    es: ["LECCIÓN · Margen, simple", "Concepto: el margen es el depósito que el bróker exige para mantener una posición de futuros; varía por bróker/hora y NO es tu riesgo máximo. El riesgo planificado es separado y se escribe primero.", "Compruébate: en paper aquí, ¿qué manda en su lugar? ($369 por operación, $600 diario, 1 MNQ.)"] },
+  { id: "session", re: /session|sesión|sesion|flatten|last entry|última entrada|ultima entrada|what time|a qué hora|a que hora/,
+    en: ["LESSON · Session clock (ET)", "Concept: paper day last entry 3:15 PM, flatten 3:30 PM; evening from 6:00 PM, last entry 3:45 AM, flatten 4:00 AM. The clock is a risk rule.", "Check yourself: is it inside an entry window right now? If not, study — do not press."],
+    es: ["LECCIÓN · Reloj de sesión (ET)", "Concepto: paper día última entrada 3:15 PM, cierre 3:30 PM; noche desde 6:00 PM, última entrada 3:45 AM, cierre 4:00 AM. El reloj es una regla de riesgo.", "Compruébate: ¿estás dentro de una ventana de entrada ahora? Si no, estudia — no presiones."] },
 ];
+
 
 const RESEARCH_TOPICS = [
   { id: "dom", re: /dom|depth|profundidad|footprint|delta|bubble|burbuja|bigtrades/,
@@ -237,7 +253,29 @@ function buildTeacherFallbackAnswer(role, question, payload, lang) {
   }
   const q = String(question || "").toLowerCase();
   let body = null;
-  if (r === "coach") {
+  const intent = classifyIntent(question);
+  if (intent === "greeting" || intent === "help") {
+    body = [t.greeting, ASK_ANYTHING[lang] || ASK_ANYTHING.en, offerLine("help", lang)];
+  } else if (intent !== "unknown" && intent !== "generic" && intent !== "details"
+      && !CONCEPTS.some((x) => x.re.test(q))
+      && !(r === "research" && RESEARCH_TOPICS.some((x) => x.re.test(q)))
+      && !(r === "coach" && coachSectionFor(q))) {
+    // Known topic outside the curriculum scripts: same grounded
+    // answer, Teacher framing. Education-only, never an order.
+    body = intentAnswer(intent, question, payload || {}, lang);
+  } else if (intent === "unknown" && String(question || "").trim()) {
+    const topic = String(question).trim().replace(/\?+$/, "");
+    body = lang === "es"
+      ? [`Buena pregunta — es abierta, no un botón. Sobre "${topic.slice(0, 90)}": la conecto con lo verificable del currículo y el panel, con etiquetas honestas.`,
+         "Lo que no pueda verificar lo declaro UNVERIFIABLE y no lo invento; la narrativa es AI INTERPRETATION.",
+         offerLine("unknown", lang)]
+      : [`Good question — that is an open question, not a chip. On "${topic.slice(0, 90)}", I connect it to what is verifiable in the curriculum and dashboard, with honest labels.`,
+         "Anything I cannot verify I state as UNVERIFIABLE and do not invent; narrative is AI INTERPRETATION.",
+         offerLine("unknown", lang)];
+  }
+  if (body) {
+    // any-question body already composed above
+  } else if (r === "coach") {
     const section = coachSectionFor(q);
     if (section && COACH_SECTIONS[section]) {
       body = [

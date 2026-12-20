@@ -34,8 +34,13 @@ Hard rules, by construction:
   * Real-money trading is a future, separately gated program; this
     surface says so and grants nothing toward it.
 """
+import asyncio
+import copy
+import hashlib
+import json
 import logging
 import os
+import threading
 import re
 import time
 from datetime import datetime, timezone
@@ -72,7 +77,8 @@ PERMISSIONS = {
     "command_scope": "paper_training_confirmation_only",
     "live_execution": False,
 }
-LABELS = ["DELAYED", "ESTIMATED", "UNVERIFIABLE", "NO_DATA",
+LABELS = ["VERIFIED", "ESTIMATED", "DELAYED", "PROPOSED",
+          "UNVERIFIABLE", "AI INTERPRETATION", "NO_DATA",
           "SCRIPTED/CONTEXT"]
 
 
@@ -97,14 +103,62 @@ DISCLAIMER = {
 }
 
 # Per-user burst limit (all answers) and daily AI-call cap (spend bound).
+# Scale (founder Dec 20, 1000 students, quality first): defaults stay
+# conservative so no spend happens without founder amount approval;
+# caps are env-raisable to paid tiers once he approves an exact budget.
 BURST_LIMIT = 12
 BURST_WINDOW_SECONDS = 60
 AI_DAILY_CAP_DEFAULT = 40
-AI_DAILY_CAP_MAX = 100
+AI_DAILY_CAP_MAX = 100000
+AI_USER_DAILY_CAP_DEFAULT = 20
 
 _hits: Dict[str, List[float]] = {}
 _ai_day: Optional[str] = None
 _ai_calls_today = 0
+_ai_user_day: Dict[str, int] = {}
+_budget_lock = threading.Lock()
+
+# Shared snapshot cache: A1-A9/operator/journal context built once per
+# TTL for ALL users (single-flight), instead of once per question.
+_snapshot: Dict[str, Any] = {"digest": None, "at": 0.0, "version": ""}
+_snapshot_lock = asyncio.Lock()
+# Answer cache: identical question+intent+context-version reuses the
+# exact same grounded answer (scripted or AI) within TTL.
+_answer_cache: Dict[str, Dict[str, Any]] = {}
+_cache_stats = {"snapshot_hits": 0, "snapshot_builds": 0,
+                "answer_hits": 0, "answer_misses": 0,
+                "scripted_first": 0, "queue_fallbacks": 0}
+_ai_semaphore: Optional[asyncio.Semaphore] = None
+_ai_in_flight = 0
+_ai_queued = 0
+
+
+def _env_int(name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(int(os.environ.get(name, "") or default), hi))
+    except ValueError:
+        return default
+
+
+def snapshot_ttl() -> int:
+    return _env_int("TRADER_SNAPSHOT_TTL_SECONDS", 30, 5, 300)
+
+
+def answer_cache_ttl() -> int:
+    return _env_int("TRADER_ANSWER_CACHE_TTL_SECONDS", 120, 10, 900)
+
+
+def ai_concurrency() -> int:
+    return _env_int("TRADER_AI_CONCURRENCY", 4, 1, 64)
+
+
+def ai_queue_wait() -> int:
+    return _env_int("TRADER_AI_QUEUE_WAIT_SECONDS", 8, 0, 60)
+
+
+def ai_user_daily_cap() -> int:
+    return _env_int("TRADER_AI_USER_DAILY_CAP",
+                    AI_USER_DAILY_CAP_DEFAULT, 1, 10000)
 
 
 def normalize_language(value: Any) -> str:
@@ -145,9 +199,15 @@ def ai_daily_cap() -> int:
 
 
 def reset_for_tests() -> None:
-    global _ai_day, _ai_calls_today
+    global _ai_day, _ai_calls_today, _ai_semaphore, _ai_in_flight, _ai_queued
     _hits.clear()
     _ai_day, _ai_calls_today = None, 0
+    _ai_user_day.clear()
+    _snapshot.update({"digest": None, "at": 0.0, "version": ""})
+    _answer_cache.clear()
+    for k in _cache_stats:
+        _cache_stats[k] = 0
+    _ai_semaphore, _ai_in_flight, _ai_queued = None, 0, 0
 
 
 def check_rate_limit(user_id: str, now: Optional[float] = None) -> bool:
@@ -162,17 +222,168 @@ def check_rate_limit(user_id: str, now: Optional[float] = None) -> bool:
     return True
 
 
-def ai_budget_available() -> bool:
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    return _ai_day != today or _ai_calls_today < ai_daily_cap()
+def _today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def _spend_ai_budget() -> None:
+def ai_budget_available(user_id: str = "") -> bool:
+    with _budget_lock:
+        if _ai_day == _today() and _ai_calls_today >= ai_daily_cap():
+            return False
+        if user_id and _ai_user_day.get(user_id, 0) >= ai_user_daily_cap():
+            return False
+        return True
+
+
+def _reserve_ai_budget(user_id: str = "") -> bool:
+    """Atomically reserve one AI call BEFORE the provider request, so
+    concurrent students cannot race past global/per-user caps.
+    A failed provider call still counts (honest spend bound)."""
     global _ai_day, _ai_calls_today
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    if _ai_day != today:
-        _ai_day, _ai_calls_today = today, 0
-    _ai_calls_today += 1
+    with _budget_lock:
+        today = _today()
+        if _ai_day != today:
+            _ai_day, _ai_calls_today = today, 0
+            _ai_user_day.clear()
+        if _ai_calls_today >= ai_daily_cap():
+            return False
+        if user_id and _ai_user_day.get(user_id, 0) >= ai_user_daily_cap():
+            return False
+        _ai_calls_today += 1
+        if user_id:
+            _ai_user_day[user_id] = _ai_user_day.get(user_id, 0) + 1
+        return True
+
+
+def _spend_ai_budget(user_id: str = "") -> None:
+    _reserve_ai_budget(user_id)
+
+
+def budget_status(user_id: str = "") -> Dict[str, Any]:
+    with _budget_lock:
+        used = _ai_calls_today if _ai_day == _today() else 0
+        user_used = _ai_user_day.get(user_id, 0) if user_id else 0
+    return {
+        "ai_daily_cap_global": ai_daily_cap(),
+        "ai_calls_today_global": used,
+        "ai_remaining_global": max(0, ai_daily_cap() - used),
+        "ai_daily_cap_per_user": ai_user_daily_cap(),
+        "ai_calls_today_user": user_used,
+        "ai_remaining_user": max(0, ai_user_daily_cap() - user_used),
+        "ai_concurrency": ai_concurrency(),
+        "ai_in_flight": _ai_in_flight,
+        "ai_queued": _ai_queued,
+        "snapshot_ttl_seconds": snapshot_ttl(),
+        "answer_cache_ttl_seconds": answer_cache_ttl(),
+        "cache": dict(_cache_stats),
+        "scripted_first": True,
+        "budget_note": ("Defaults bound spend; raising caps is a "
+                        "founder-approved paid-budget decision."),
+    }
+
+
+async def get_snapshot(context_fn) -> Dict[str, Any]:
+    """Single-flight shared context snapshot for all users."""
+    now = time.time()
+    if (_snapshot["digest"] is not None
+            and now - _snapshot["at"] < snapshot_ttl()):
+        _cache_stats["snapshot_hits"] += 1
+        return copy.deepcopy(_snapshot["digest"])
+    async with _snapshot_lock:
+        now = time.time()
+        if (_snapshot["digest"] is not None
+                and now - _snapshot["at"] < snapshot_ttl()):
+            _cache_stats["snapshot_hits"] += 1
+            return copy.deepcopy(_snapshot["digest"])
+        digest = await context_fn()
+        version = hashlib.sha256(json.dumps(
+            digest, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        digest = copy.deepcopy(digest)
+        digest["_snapshot_version"] = version
+        _snapshot.update({"digest": copy.deepcopy(digest),
+                          "at": time.time(), "version": version})
+        _cache_stats["snapshot_builds"] += 1
+        return digest
+
+
+def scope_digest(digest: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
+    """Role-scoped context: students never receive operator state or
+    the shared paper journal; admins keep the full operator digest."""
+    out = copy.deepcopy(digest)
+    role = str((user or {}).get("role") or "student").lower()
+    out["context_scope"] = "admin" if role == "admin" else "student"
+    if role != "admin":
+        out["operator_state"] = ("(student scope — operator state "
+                                 "withheld; ask about agents, feed, "
+                                 "indicators, risk rules or lessons)")
+        out["journal_recent"] = []
+        out["sources"] = [src for src in (out.get("sources") or [])
+                          if src.get("source") not in
+                          ("operator/state", "paper-bridge/journal")]
+    return out
+
+
+# Exact dashboard-fact intents answered deterministically first (same
+# grounded answer, zero AI cost/latency). Open-ended synthesis,
+# search/research, teach/deep and detail requests go to real AI.
+SCRIPTED_FIRST_INTENTS = {
+    "indicators", "dom", "oversight", "feed", "risk", "agents",
+    "agents_attention", "ema_cross", "wait", "command_card",
+    "position", "gamma", "journal", "greeting", "help",
+    "agent_single", "kill_switch", "pnl", "rejections", "exits",
+    "session_times", "market_price", "range_boundary",
+    "bubbles_volume", "rsi",
+}
+# Open/unknown/education/navigation/search/teach/follow-up intents
+# are NOT scripted-first: they route to gateway AI with grounded
+# context when available; the scripted answer is the honest
+# labeled fallback when AI is unavailable/budget/queue-bound.
+AI_ROUTED_INTENTS = {
+    "unknown", "search_research", "teach_topic", "navigation",
+    "strategy_a", "strategy_b", "external_ai", "training",
+    "tick_value", "margin", "candles", "futures", "labels",
+    "vwap", "followup_why", "details", "university", "happening",
+    "charts", "live_money", "generic",
+}
+
+
+def scripted_first(question: str, mode: str, persona: str,
+                   history: Any) -> bool:
+    if history:
+        return False
+    if wants_details(question):
+        return False
+    if mode in ("research", "teach", "tour", "summary"):
+        return False
+    return classify_intent(question) in SCRIPTED_FIRST_INTENTS
+
+
+def _answer_cache_key(persona, role, teacher_role, mode, lang,
+                      question, digest) -> str:
+    raw = "|".join([persona, role, teacher_role, mode, lang,
+                    classify_intent(question),
+                    " ".join((question or "").lower().split()),
+                    str(digest.get("_snapshot_version")
+                        or digest.get("generated_at") or ""),
+                    str(digest.get("context_scope") or "")])
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _cache_get(key: str):
+    row = _answer_cache.get(key)
+    if row and time.time() - row["at"] < answer_cache_ttl():
+        _cache_stats["answer_hits"] += 1
+        return row["answer"], row["source"]
+    _cache_stats["answer_misses"] += 1
+    return None
+
+
+def _cache_put(key: str, answer: str, source: str) -> None:
+    if len(_answer_cache) >= 512:
+        oldest = min(_answer_cache, key=lambda k: _answer_cache[k]["at"])
+        _answer_cache.pop(oldest, None)
+    _answer_cache[key] = {"answer": answer, "source": source,
+                          "at": time.time()}
 
 
 # ---------------------------------------------------------------- context
@@ -392,7 +603,15 @@ CONVERSATION_RULES = (
     "one short follow-up offer on the same topic instead of "
     "adding unasked sections. If the question is unclear, say the "
     "closest grounded read in one sentence and ask which part "
-    "they mean. "
+    "they mean. ANY-QUESTION (founder Dec 20): chips are only "
+    "suggestions, never limits — answer ANY question (market, "
+    "dashboard navigation, agents, feed, risk, journal, "
+    "Strategy A/B, education concepts, open research) in the "
+    "user's language. For open questions beyond the context, "
+    "give the closest grounded read, label general knowledge "
+    "AI INTERPRETATION and anything unverifiable UNVERIFIABLE; "
+    "never refuse merely because it is not a chip topic, and "
+    "never dead-end with a fixed list of choices. "
 )
 
 
@@ -406,91 +625,354 @@ def wants_details(question: str) -> bool:
 
 
 def classify_intent(question: str) -> str:
-    """Exact-question intent, specific-first (mirrors the frontend
-    conversationFocus.js so both paths answer the same way)."""
-    q = (question or "").strip().lower()
+    """Any-question intent (founder Dec 20: "only 3 choices...
+    cannot answer other questions, give more intelligence").
+    Chips are suggestions, never limits: broad EN/ES intents
+    first; anything unmatched is "unknown" — an OPEN question
+    routed to gateway AI with grounded context, or an honest
+    labeled scripted attempt + clarifying options. Mirrors the
+    frontend conversationFocus.js so both paths agree."""
+    q = (question or "").strip().lower().lstrip("¿¡ ")
     if not q:
         return "generic"
     if re.fullmatch(
             r"(more|tell me more|explain more|go deeper|details|"
-            r"full details|más|mas|dime más|dime mas|cuéntame más|"
-            r"cuentame mas|detalles|más detalle|mas detalle|"
-            r"profundiza)[.!?]*", q):
+            r"full details|and then|and|what else|continue|go on|"
+            r"más|mas|dime más|dime mas|cuéntame más|cuentame mas|"
+            r"detalles|más detalle|mas detalle|profundiza|y luego|y|"
+            r"qué más|que mas|sigue|continúa|continua)[.!?]*", q):
         return "details"
+    if re.fullmatch(r"(why|why is that|how come|por qué|por que|"
+                    r"y por qué|y por que)[.!?]*", q):
+        return "followup_why"
+    if re.fullmatch(
+            r"(hi|hello|hey|hola|buenas|buenos días|buenos dias|"
+            r"buenas tardes|buenas noches|good morning|good "
+            r"afternoon|good evening)[\s,!.]*"
+            r"(enforcer|teacher|maestro|ejecutor)?[.!?]*", q):
+        return "greeting"
     if (re.search(r"\b(buy|sell|compra|comprar|vende|vender)\b", q)
             and re.search(r"\b(paper|training|entrenamiento|stop|"
                           r"target|objetivo)\b", q)):
         return "command_card"
     if re.search(r"\b(search|research|look for|find|investigate|"
-                 r"busca|buscar|investiga|investigar|encuentra)\b", q):
+                 r"look into|busca|buscar|investiga|investigar|"
+                 r"encuentra|averigua)\b", q):
         if re.search(r"gamma|flip|wall|muro", q):
             return "gamma"
         if re.search(r"journal|diario|trade|operaci", q):
             return "journal"
         if re.search(r"agent|agente", q):
             return "agents_attention"
+        if re.search(r"\bfeed\b|delay|retras|stale", q):
+            return "feed"
+        if re.search(r"risk|riesgo|369|600", q):
+            return "risk"
+        if re.search(r"indicator|indicador|vwap|ema|rsi", q):
+            return "indicators"
+        if re.search(r"\bdom\b|depth|profundidad", q):
+            return "dom"
         return "search_research"
-    if re.search(r"ema|cruce|cross", q) and re.search(
-            r"cross|cruce|crossing|cruz", q):
-        return "ema_cross"
-    if re.search(r"which agents|agents? (need|needing|require) "
-                 r"attention|qué agentes|que agentes|"
-                 r"agentes.*(atención|atencion|necesitan)", q):
-        return "agents_attention"
-    if re.search(r"journal|diario|last (paper )?trade|"
-                 r"última operación|ultima operacion|my trades|"
-                 r"mis operaciones|p&l|pnl|historial", q):
+    if re.search(r"a1\s*(?:-|–|to|a)\s*a9|all (the )?agents|"
+                 r"todos los agentes", q):
+        return "agents"
+    if re.search(r"\ba[1-9]\b", q):
+        return "agent_single"
+    if re.search(r"six gates|seis puertas|strategy a|estrategia a|"
+                 r"gate [1-6]\b|puerta [1-6]\b", q):
+        return "strategy_a"
+    if re.search(r"strategy b|estrategia b|breakout|ruptura|"
+                 r"breaks? (out|above|below)|"
+                 r"rompe (arriba|abajo|el límite|el limite)", q):
+        return "strategy_b"
+    if re.search(r"kill switch|interruptor de (paro|emergencia)|"
+                 r"botón de pánico|boton de panico|emergency stop", q):
+        return "kill_switch"
+    if re.search(r"what time|when does|session (times?|hours|open|"
+                 r"close)|flatten|last entry|horario|a qué hora|"
+                 r"a que hora|cuándo (abre|cierra|termina)|"
+                 r"cuando (abre|cierra|termina)|última entrada|"
+                 r"ultima entrada|cierre de sesión|cierre de sesion", q):
+        return "session_times"
+    if re.search(r"external ai|chatgpt|grok|copilot|ia externa|"
+                 r"otra ia|other ai", q):
+        return "external_ai"
+    if re.search(r"simulat|training mode|practice mode|training practice|simulador|"
+                 r"modo (de )?entrenamiento|práctica|practica|"
+                 r"student training", q):
+        return "training"
+    if re.search(r"reject|rechaz", q):
+        return "rejections"
+    if re.search(r"take.?profit|stop.?loss|how did (we|it) exit|"
+                 r"exit reason|salida de|por qué salimos|"
+                 r"por que salimos|cómo salimos|como salimos|"
+                 r"objetivo alcanzado", q):
+        return "exits"
+    if re.search(r"p&l|pnl|profit (today|so far)|how much (did|have) "
+                 r"(we|i) (make|made|lose|lost)|ganancia|"
+                 r"pérdida de hoy|perdida de hoy|"
+                 r"cuánto (ganamos|perdimos|llevo|llevamos)|"
+                 r"cuanto (ganamos|perdimos|llevo|llevamos)", q):
+        return "pnl"
+    if re.search(r"review.*(last|paper) trade|last (paper )?trade|"
+                 r"última operación|ultima operacion|revisa.*operaci|"
+                 r"journal|diario|my trades|mis operaciones|"
+                 r"historial|trade history", q):
         return "journal"
     if re.search(r"gamma|flip|call wall|put wall|muro", q):
         return "gamma"
-    if re.search(r"indicators?|indicadores?|\bvwap\b|"
-                 r"\bema ?(8|21)?\b|bubbles?|burbujas?|\brsi\b", q):
+    if (re.search(r"ema|cruce|cross", q)
+            and re.search(r"cross|cruce|crossing|cruz", q)):
+        return "ema_cross"
+    if re.search(r"\bvwap\b", q):
+        return "vwap"
+    if re.search(r"\brsi\b", q):
+        return "rsi"
+    if re.search(r"bubbles?|burbujas?|bigtrades|volume|volumen", q):
+        return "bubbles_volume"
+    if re.search(r"indicators?|indicadores?|\bema ?(8|21)?\b", q):
         return "indicators"
     if re.search(r"\bdom\b|footprint|\bdelta\b|volume profile|"
-                 r"\bdepth\b|profundidad|display-only", q):
+                 r"\bdepth\b|profundidad|display-only|display only|"
+                 r"solo visual", q):
         return "dom"
     if re.search(r"oversight|\bconnect\b|governance|supervisi|"
                  r"gobernanza|protector", q):
         return "oversight"
     if re.search(r"\bfeed\b|stale|delayed|retras|frescura|fresh|"
-                 r"\btape\b|cinta|live data|datos en vivo", q):
+                 r"\btape\b|cinta|live data|datos en vivo|"
+                 r"real.?time|tiempo real|data source|"
+                 r"fuente de datos|licensed|licenciad|"
+                 r"tradingview data|datos de tradingview", q):
         return "feed"
-    if re.search(r"flat|position|posici|armed|armado|paused|"
-                 r"pausado|session|sesi", q):
-        return "position"
-    if re.search(r"risk|riesgo|369|600|limits?|límites|limites", q):
+    if re.search(r"range|boundary|boundaries|mid-range|mid range|"
+                 r"support|resistance|rango|límite del rango|"
+                 r"limite del rango|centro del rango|soporte|"
+                 r"resistencia", q):
+        return "range_boundary"
+    if re.search(r"tick (value|size|worth)|value of a tick|how much.*tick|"
+                 r"tick.*worth|per point|"
+                 r"point value|cuánto vale (un|el) tick|"
+                 r"cuanto vale (un|el) tick|valor del tick|"
+                 r"por punto", q):
+        return "tick_value"
+    if re.search(r"\bmargin\b|margen|buying power|poder de compra", q):
+        return "margin"
+    if re.search(r"engulf|envolvente|candlestick|candle pattern|"
+                 r"patrón de vela|patron de vela|wick|mecha", q):
+        return "candles"
+    if re.search(r"what is (a |an )?(future|futures|mnq|contract)|"
+                 r"qué es (un |el )?(futuro|mnq|contrato)|"
+                 r"que es (un |el )?(futuro|mnq|contrato)|"
+                 r"futures contract|contrato de futuros|leverage|"
+                 r"apalancamiento", q):
+        return "futures"
+    if re.search(r"verified|estimated|unverifiable|proposed|"
+                 r"evidence labels?|etiquetas? de evidencia|"
+                 r"ai interpretation", q):
+        return "labels"
+    if re.search(r"price (now|right now)|where is (mnq|price|the "
+                 r"market)|current price|precio (ahora|actual)|"
+                 r"dónde está (mnq|el precio)|"
+                 r"donde esta (mnq|el precio)", q):
+        return "market_price"
+    if re.search(r"risk|riesgo|369|600|daily (max )?loss|"
+                 r"pérdida diaria|perdida diaria|limits?|límites|"
+                 r"limites|max(imum)? risk", q):
         return "risk"
-    if re.search(r"agents?|agentes?|director|sentinel|centinela|"
-                 r"\ba[1-9]\b", q):
+    if re.search(r"flat|position|posici|armed|armado|paused|"
+                 r"pausado|are we in|estamos (planos|en posición|"
+                 r"en posicion)", q):
+        return "position"
+    if re.search(r"which agents|agents? (need|needing|require) "
+                 r"attention|attention.*agents?|qué agentes|"
+                 r"que agentes|agentes.*(atención|atencion|"
+                 r"necesitan)", q):
+        return "agents_attention"
+    if re.search(r"agents?|agentes?|director|sentinel|centinela", q):
         return "agents"
     if re.search(r"why.*wait|por qué.*esper|por que.*esper|"
                  r"\bwait\b|esperar|espera|no trade|sin operar", q):
         return "wait"
+    if re.search(r"university|universidad|\blearn\b|aprend|teacher|"
+                 r"maestro|curriculum|currículo|curriculo|"
+                 r"lesson plan", q):
+        return "university"
+    if re.search(r"real money|live money|dinero real|apex|"
+                 r"prop firm|broker|bróker", q):
+        return "live_money"
+    if re.search(r"who are you|quién eres|quien eres|what can you "
+                 r"do|qué puedes hacer|que puedes hacer|help me|"
+                 r"ayúdame|ayudame|^\s*(help|ayuda)\s*[.!?]*$", q):
+        return "help"
+    if re.search(r"where (is|do i find)|how do i (get to|find|use)|"
+                 r"show me the|explain (this|the) (section|panel|"
+                 r"screen|dashboard)|walk me|tour|checklist|header|"
+                 r"banner|more tools|dónde (está|encuentro)|"
+                 r"donde (esta|encuentro)|muéstrame (la|el|los|las)|"
+                 r"muestrame (la|el|los|las)|explica (esta|la) "
+                 r"(sección|seccion|pantalla)|recorrido", q):
+        return "navigation"
+    if re.search(r"happening|looking at|what.*now|pasando|qué pasa|"
+                 r"que pasa|mirando|market (now|today)|"
+                 r"mercado (ahora|hoy)", q):
+        return "happening"
     if re.search(r"teach|lesson|setup|enséñame|enseña|lección|"
-                 r"leccion|configuraci", q):
+                 r"leccion|configuraci|explain|explica|what is|"
+                 r"qué es|que es|how does|how do|cómo funciona|"
+                 r"como funciona|quiz", q):
         if re.fullmatch(r"(teach me|teach|enséñame|enseña|"
                         r"lección|leccion)[.!?]*", q):
             return "generic"
         return "teach_topic"
-    if re.search(r"university|universidad|\blearn\b|aprend|"
-                 r"teacher|maestro", q):
-        return "university"
-    if re.search(r"real money|live money|dinero real|apex|"
-                 r"prop firm", q):
-        return "live_money"
-    if re.search(r"who are you|quién eres|quien eres|help|ayuda|"
-                 r"can you do|puedes hacer", q):
-        return "help"
-    if re.search(r"happening|looking at|pasando|qué pasa|"
-                 r"que pasa|mirando", q):
-        return "happening"
     if re.search(r"price|precio|chart|gráfic|grafic|candle|vela", q):
         return "charts"
     if re.fullmatch(r"(summary|resumen|research|investigación|"
-                    r"investigacion|tour|recorrido|brief me|"
-                    r"resúmeme|resumeme)[.!?]*", q):
+                    r"investigacion|brief me|resúmeme|resumeme)[.!?]*",
+                    q):
         return "generic"
     return "unknown"
+
+
+# Ask-anything copy + rotating suggestion pools (mirror frontend).
+ASK_ANYTHING = {
+    "en": ("Ask me anything — market, indicators, agents A1–A9, "
+           "feed, risk, journal, Strategy A/B, a dashboard section, "
+           "or a lesson. The chips are only suggestions, in English "
+           "or Spanish."),
+    "es": ("Pregúntame lo que sea — mercado, indicadores, agentes "
+           "A1–A9, feed, riesgo, diario, Estrategia A/B, una "
+           "sección del panel o una lección. Los botones son solo "
+           "sugerencias, en inglés o español."),
+}
+SUGGESTION_POOLS = {
+    "en": {
+        "watch": ["What is happening?", "Research this moment",
+                  "Show me the indicators", "Why are we waiting?",
+                  "Which agents need attention?",
+                  "Is the feed delayed?",
+                  "Where is price in the 15m range?",
+                  "What does A9 say?", "Explain the DOM"],
+        "teach": ["Teach me this trade setup",
+                  "What are the Six Gates?", "Explain VWAP",
+                  "What is an engulfing candle?",
+                  "How much is one MNQ tick worth?",
+                  "Teach me Strategy B breakout rules",
+                  "Review my last paper trade", "What is margin?",
+                  "Why is WAIT disciplined?"],
+        "command": ["Search for an MNQ setup",
+                    "Buy 1 MNQ paper stop 40 target 120",
+                    "Sell 1 MNQ paper stop 40 target 120",
+                    "What are the risk caps?",
+                    "Are we flat or in a position?",
+                    "Show me the journal",
+                    "When is the last entry?",
+                    "What does the kill switch do?",
+                    "Research gamma walls"],
+        "lesson": ["Teach me VWAP and EMA21",
+                   "What are the Six Gates?",
+                   "Lesson: the 15m range and WAIT",
+                   "What is an engulfing candle?",
+                   "How much is one MNQ tick worth?",
+                   "Teach me risk: $369 and $600",
+                   "What is a futures contract?",
+                   "Explain margin simply",
+                   "Check yourself: quiz me"],
+        "coach": ["Coach me: show me the charts",
+                  "Show me the agents",
+                  "Where is Connect Oversight?",
+                  "Guide my training practice",
+                  "Explain this dashboard section",
+                  "Show me the risk section",
+                  "What does External AI do?", "Show me the journal",
+                  "When does the session flatten?"],
+        "research": ["Research: is the DOM real depth?",
+                     "What is VERIFIED vs ESTIMATED here?",
+                     "Research gamma evidence",
+                     "Is the feed real-time?",
+                     "What do agents disagree on?",
+                     "Research the feed truth",
+                     "What does A7 verify?",
+                     "Explain evidence labels",
+                     "Research Strategy B evidence"],
+    },
+    "es": {
+        "watch": ["¿Qué está pasando?", "Investiga este momento",
+                  "Muéstrame los indicadores", "¿Por qué esperamos?",
+                  "¿Qué agentes necesitan atención?",
+                  "¿El feed está retrasado?",
+                  "¿Dónde está el precio en el rango 15m?",
+                  "¿Qué dice A9?", "Explica el DOM"],
+        "teach": ["Enséñame esta configuración",
+                  "¿Qué son las Seis Puertas?", "Explica VWAP",
+                  "¿Qué es una vela envolvente?",
+                  "¿Cuánto vale un tick de MNQ?",
+                  "Enséñame la ruptura de la Estrategia B",
+                  "Revisa mi última operación paper",
+                  "¿Qué es el margen?",
+                  "¿Por qué ESPERAR es disciplina?"],
+        "command": ["Busca una configuración MNQ",
+                    "Compra 1 MNQ paper stop 40 objetivo 120",
+                    "Vende 1 MNQ paper stop 40 objetivo 120",
+                    "¿Cuáles son los límites de riesgo?",
+                    "¿Estamos planos o en posición?",
+                    "Muéstrame el diario",
+                    "¿Cuándo es la última entrada?",
+                    "¿Qué hace el kill switch?",
+                    "Investiga los muros gamma"],
+        "lesson": ["Enséñame VWAP y EMA21",
+                   "¿Qué son las Seis Puertas?",
+                   "Lección: el rango 15m y ESPERAR",
+                   "¿Qué es una vela envolvente?",
+                   "¿Cuánto vale un tick de MNQ?",
+                   "Enséñame riesgo: $369 y $600",
+                   "¿Qué es un contrato de futuros?",
+                   "Explica el margen simple",
+                   "Compruébate: hazme un quiz"],
+        "coach": ["Guíame: muéstrame los gráficos",
+                  "Muéstrame los agentes",
+                  "¿Dónde está Connect Oversight?",
+                  "Guía mi práctica de entrenamiento",
+                  "Explica esta sección del panel",
+                  "Muéstrame la sección de riesgo",
+                  "¿Qué hace la IA externa?", "Muéstrame el diario",
+                  "¿Cuándo cierra la sesión?"],
+        "research": ["Investiga: ¿el DOM es profundidad real?",
+                     "¿Qué es VERIFIED vs ESTIMATED aquí?",
+                     "Investiga la evidencia de gamma",
+                     "¿El feed es en tiempo real?",
+                     "¿En qué discrepan los agentes?",
+                     "Investiga la verdad del feed",
+                     "¿Qué verifica A7?",
+                     "Explica las etiquetas de evidencia",
+                     "Investiga la evidencia de la Estrategia B"],
+    },
+}
+
+
+def suggestion_chips(lang: str, role: str, seed: int = 0,
+                     last_intent: str = "") -> List[str]:
+    """Contextual rotating chips; suggestions only, never limits."""
+    table = SUGGESTION_POOLS.get(lang) or SUGGESTION_POOLS["en"]
+    pool = table.get(role) or table["watch"]
+    start = abs(int(seed or 0)) % len(pool)
+    rotated = pool[start:] + pool[:start]
+    follow = {
+        "feed": "¿Qué dice A2 del feed?" if lang == "es"
+                else "What does A2 say about the feed?",
+        "gamma": "¿Qué dice A6 de gamma?" if lang == "es"
+                 else "What does A6 say about gamma?",
+        "risk": "¿Qué hace el kill switch?" if lang == "es"
+                else "What does the kill switch do?",
+        "journal": "¿Hubo rechazos recientes?" if lang == "es"
+                   else "Any recent rejections?",
+        "indicators": "¿Y el cruce EMA?" if lang == "es"
+                      else "What about the EMA cross?",
+    }.get(last_intent)
+    out = ([follow] + [c for c in rotated if c != follow]
+           if follow else rotated)
+    return out[:6]
+
 
 
 _OFFERS = {
@@ -515,7 +997,30 @@ _OFFERS = {
         "happening": "Want agents, feed, or indicators next?",
         "charts": "Want the indicators explained?",
         "help": "What shall we look at first?",
-        "unknown": "Ask me about agents, gamma, journal/position, why WAIT, or price/VWAP/EMA — which one?",
+        "greeting": "What shall we look at — market, agents, or a lesson?",
+        "navigation": "Want me to walk you to another section?",
+        "market_price": "Want the range boundaries or the indicators?",
+        "range_boundary": "Want Strategy B rules at the boundary?",
+        "vwap": "Want EMA8/EMA21 next?",
+        "rsi": "Want the indicators that are on the chart?",
+        "bubbles_volume": "Want the DOM, or volume profile?",
+        "agent_single": "Want the other agents, or only attention items?",
+        "kill_switch": "Want the risk caps next?",
+        "pnl": "Want the journal entries behind that?",
+        "rejections": "Want the Strategy B rules that rejected it?",
+        "exits": "Want the journal, or today's P&L?",
+        "strategy_a": "Want Strategy B, or a gate in detail?",
+        "strategy_b": "Want the Six Gates, or why WAIT?",
+        "session_times": "Want the risk caps, or today's position?",
+        "external_ai": "Want Connect Oversight next?",
+        "training": "Want a lesson first, or the command card?",
+        "tick_value": "Want to convert a stop to dollars together?",
+        "margin": "Want the $369 planned-risk rule?",
+        "candles": "Want the 15m range lesson?",
+        "futures": "Want tick value, or margin?",
+        "labels": "Want the feed truth next?",
+        "followup_why": "Want the evidence behind that in detail?",
+        "unknown": "Want me to research that deeper, or clarify — market, dashboard, or lesson?",
         "generic": "Want more detail on any part?",
         "details": "Want me to go deeper on one part?",
     },
@@ -540,7 +1045,30 @@ _OFFERS = {
         "happening": "¿Agentes, feed o indicadores?",
         "charts": "¿Explico los indicadores?",
         "help": "¿Qué miramos primero?",
-        "unknown": "Pregúntame por agentes, gamma, diario/posición, por qué ESPERAR, o precio/VWAP/EMA — ¿cuál?",
+        "greeting": "¿Qué miramos — mercado, agentes o una lección?",
+        "navigation": "¿Te guío a otra sección?",
+        "market_price": "¿Los límites del rango o los indicadores?",
+        "range_boundary": "¿Las reglas de la Estrategia B en el límite?",
+        "vwap": "¿Seguimos con EMA8/EMA21?",
+        "rsi": "¿Los indicadores que sí están en la gráfica?",
+        "bubbles_volume": "¿El DOM o el perfil de volumen?",
+        "agent_single": "¿Los demás agentes, o solo los de atención?",
+        "kill_switch": "¿Seguimos con los límites de riesgo?",
+        "pnl": "¿Las entradas del diario detrás de eso?",
+        "rejections": "¿Las reglas de la Estrategia B que lo rechazaron?",
+        "exits": "¿El diario o el P&L de hoy?",
+        "strategy_a": "¿La Estrategia B, o una puerta en detalle?",
+        "strategy_b": "¿Las Seis Puertas, o por qué ESPERAR?",
+        "session_times": "¿Los límites de riesgo, o la posición de hoy?",
+        "external_ai": "¿Seguimos con Connect Oversight?",
+        "training": "¿Una lección primero, o la tarjeta de comando?",
+        "tick_value": "¿Convertimos un stop a dólares juntos?",
+        "margin": "¿La regla de riesgo planificado de $369?",
+        "candles": "¿La lección del rango 15m?",
+        "futures": "¿Valor del tick, o margen?",
+        "labels": "¿Seguimos con la verdad del feed?",
+        "followup_why": "¿La evidencia detrás de eso en detalle?",
+        "unknown": "¿Investigo eso más a fondo, o aclaramos — mercado, panel o lección?",
         "generic": "¿Más detalle de alguna parte?",
         "details": "¿Profundizo en una parte?",
     },
@@ -571,7 +1099,7 @@ def _first_sentence(text: str) -> str:
 
 
 def _intent_answer(intent: str, digest: Dict[str, Any],
-                   lang: str) -> List[str]:
+                   lang: str, question: str = "") -> List[str]:
     """Direct on-topic answer; only that topic's evidence."""
     es = lang == "es"
     offer = _offer(intent, lang)
@@ -728,10 +1256,263 @@ def _intent_answer(intent: str, digest: Dict[str, Any],
              "3 COMANDO, por voz o texto." if es else
              "I am THE ENFORCER, paper only: 1 TEACH, 2 WATCH, "
              "3 COMMAND, by voice or text."),
+            ASK_ANYTHING[lang],
             offer]
     if intent in ("happening", "charts"):
         return [_first_sentence(_director_line(digest, lang)),
                 offer]
+    if intent == "greeting":
+        return [
+            ("Hola — soy EL EJECUTOR, solo paper. Pregúntame lo que "
+             "sea: mercado, agentes, riesgo, una sección del panel "
+             "o una lección." if es else
+             "Hello — I am THE ENFORCER, paper only. Ask me "
+             "anything: market, agents, risk, a dashboard section, "
+             "or a lesson."),
+            offer]
+    if intent == "followup_why":
+        return [_first_sentence(_director_line(digest, lang)),
+                ("Esa es la evidencia detrás de mi última respuesta; "
+                 "profundizo en una parte si quieres." if es else
+                 "That is the evidence behind my last answer; I can "
+                 "go deeper on one part."),
+                offer]
+    if intent == "navigation":
+        return [
+            ("El panel, en orden: gráficos 1m/5m/15m e indicadores "
+             "arriba, agentes A1–A9 y Connect Oversight en el "
+             "medio, riesgo/diario/entrenamiento abajo. Dime una "
+             "sección y te la explico." if es else
+             "The dashboard, in order: 1m/5m/15m charts and "
+             "indicators up top, agents A1–A9 and Connect "
+             "Oversight in the middle, risk/journal/training "
+             "below. Name a section and I will explain it."),
+            offer]
+    if intent == "market_price":
+        return [str(digest.get("operator_state")),
+                ("Solo cito precios del estado del operador; la "
+                 "cinta es DELAYED/suministrada, no CME en tiempo "
+                 "real." if es else
+                 "I only quote prices from the operator state; the "
+                 "tape is DELAYED/supplied, not real-time CME."),
+                offer]
+    if intent == "range_boundary":
+        return [_first_sentence(_director_line(digest, lang)),
+                ("En un límite 15m se estudia el plan paper; en el "
+                 "centro es ESPERAR." if es else
+                 "At a 15m boundary a paper plan can be studied; "
+                 "mid-range is WAIT."),
+                offer]
+    if intent == "vwap":
+        return [
+            ("VWAP (rojo) es ubicación de sesión: precio promedio "
+             "ponderado por volumen. Sobre VWAP sesga largo, bajo "
+             "sesga corto — contexto, nunca permiso solo." if es else
+             "VWAP (red) is session location: the volume-weighted "
+             "average price. Above VWAP leans long, below leans "
+             "short — context, never permission alone."),
+            offer]
+    if intent == "rsi":
+        return [
+            ("El RSI no se muestra por defecto — diseño del "
+             "fundador: VWAP, EMA21 y EMA8 mandan la lectura."
+             if es else
+             "RSI is not shown by default — founder layout: VWAP, "
+             "EMA21 and EMA8 carry the read."),
+            offer]
+    if intent == "bubbles_volume":
+        return [
+            ("Las burbujas de volumen son ESTIMADAS desde la cinta "
+             "retrasada — no BigTrades ni impresiones tick reales."
+             if es else
+             "Volume bubbles are ESTIMATED from the delayed tape "
+             "— not BigTrades or real tick prints."),
+            offer]
+    if intent == "agent_single":
+        m = re.search(r"\bA[1-9]\b", (question or "").upper())
+        aid = m.group(0) if m else "A1"
+        roles = {
+            "A1": ("Director brief", "resumen del Director"),
+            "A2": ("feed truth", "verdad del feed"),
+            "A3": ("DOM estimate (ESTIMATED)", "DOM estimado"),
+            "A4": ("footprint/delta estimate", "footprint/delta estimado"),
+            "A5": ("volume bubbles estimate", "burbujas estimadas"),
+            "A6": ("gamma, delayed/supporting", "gamma retrasado"),
+            "A7": ("cross-market check", "chequeo entre mercados"),
+            "A8": ("validation/discrepancies", "validación/discrepancias"),
+            "A9": ("risk sentinel, WATCH_ONLY",
+                   "centinela de riesgo, WATCH_ONLY"),
+        }
+        role = roles[aid][1 if es else 0]
+        a = _agent({"agents": digest.get("agents")}, aid)
+        if a.get("status"):
+            line = (f"{aid} ({role}): estado {a.get('status')}, "
+                    f"{a.get('record_count')} registros este ciclo."
+                    if es else
+                    f"{aid} ({role}): status {a.get('status')}, "
+                    f"{a.get('record_count')} records this cycle.")
+        else:
+            line = (f"{aid} es {role}. Sin registro legible este "
+                    "ciclo — declarado, no inventado." if es else
+                    f"{aid} is {role}. No readable record this "
+                    "cycle — stated, not invented.")
+        return [line,
+                ("Solo apoyo, trade_permission=false; ningún agente "
+                 "puede operar." if es else
+                 "Supporting-only, trade_permission=false; no agent "
+                 "can trade."),
+                offer]
+    if intent == "kill_switch":
+        return [
+            ("El kill switch detiene la automatización paper de "
+             "inmediato: sin entradas nuevas hasta que el fundador "
+             "lo libere." if es else
+             "The kill switch stops paper automation immediately: "
+             "no new entries until the founder releases it."),
+            str(digest.get("operator_state")), offer]
+    if intent == "pnl":
+        return [str(digest.get("operator_state")),
+                ("Ese P&L es paper; el diario es la verdad detrás "
+                 "del número." if es else
+                 "That P&L is paper; the journal is the truth "
+                 "behind the number."),
+                offer]
+    if intent == "rejections":
+        return [_journal_line(digest, lang),
+                ("Un rechazo es la regla trabajando: centro del "
+                 "rango, desacuerdo 15m/5m/1m, feed retrasado o "
+                 "riesgo fuera de $369." if es else
+                 "A rejection is the rule working: mid-range, "
+                 "15m/5m/1m disagreement, stale feed, or risk "
+                 "outside $369."),
+                offer]
+    if intent == "exits":
+        return [_journal_line(digest, lang),
+                ("Salidas paper: stop, objetivo en el límite "
+                 "opuesto 15m, o cierre por hora. El diario es la "
+                 "verdad; pantalla es DISPLAY-ONLY." if es else
+                 "Paper exits: stop, target at the opposite 15m "
+                 "boundary, or session flatten. The journal is "
+                 "the truth; screen lines are DISPLAY-ONLY."),
+                offer]
+    if intent == "strategy_a":
+        return [
+            ("Estrategia A, las Seis Puertas (atendida): 1 "
+             "ubicación zona central S/R, 2 actividad, 3 cierre "
+             "de vela, 4 retest sin perseguir, 5 alineación "
+             "15m→5m→1m con EMA21 y VWAP de acuerdo, 6 riesgo "
+             "dentro del límite. Las seis o ESPERAR." if es else
+             "Strategy A, the Six Gates (attended): 1 location "
+             "at a center S/R zone, 2 activity, 3 candle close, "
+             "4 retest/no-chase, 5 alignment 15m→5m→1m with "
+             "EMA21 and VWAP agreeing, 6 risk inside the cap. "
+             "All six or WAIT."),
+            offer]
+    if intent == "strategy_b":
+        return [
+            ("Estrategia B (paper): límite 15m + envolvente con "
+             "acuerdo 15m/5m/1m, 1 MNQ, $369 máximo, $600 "
+             "diario, objetivo en el límite opuesto; centro = "
+             "ESPERAR. Ruptura fuerte se estudia; sobre-extendido "
+             "es ESPERAR." if es else
+             "Strategy B (paper): 15m boundary + engulfing with "
+             "15m/5m/1m agreement, 1 MNQ, $369 max, $600 daily, "
+             "target at the opposite boundary; mid-range = WAIT. "
+             "Strong breakout can be studied; over-extended is "
+             "WAIT."),
+            offer]
+    if intent == "session_times":
+        return [
+            ("Sesión paper (ET): día última entrada 3:15 PM, "
+             "cierre 3:30 PM; noche desde 6:00 PM, última "
+             "entrada 3:45 AM, cierre 4:00 AM." if es else
+             "Paper session (ET): day last entry 3:15 PM, "
+             "flatten 3:30 PM; evening from 6:00 PM, last entry "
+             "3:45 AM, flatten 4:00 AM."),
+            offer]
+    if intent == "external_ai":
+        return [
+            ("La IA externa (ChatGPT/Grok/Copilot) es consulta "
+             "independiente con paquete aprobado, con hora y sin "
+             "secretos; ninguna puede autorizar nada." if es else
+             "External AI (ChatGPT/Grok/Copilot) is independent "
+             "consultation with an approved, timestamped, "
+             "secrets-free package; none can authorize anything."),
+            offer]
+    if intent == "training":
+        return [
+            ("Entrenamiento/simulador: práctica paper aislada, "
+             "tarjeta de 1 MNQ, solo tu confirmo paper la "
+             "registra. Sin bróker, sin Apex." if es else
+             "Training/simulator: isolated paper practice, 1 MNQ "
+             "card, only your confirm paper records it. No "
+             "broker, no Apex."),
+            offer]
+    if intent == "tick_value":
+        return [
+            ("MNQ: $2 por punto, $0.50 por tick (0.25 puntos) "
+             "por contrato. Stop de 40 ticks en 1 MNQ = $20 "
+             "antes de comisiones." if es else
+             "MNQ: $2 per point, $0.50 per tick (0.25 point) "
+             "per contract. A 40-tick stop on 1 MNQ is $20 "
+             "before fees."),
+            offer]
+    if intent == "margin":
+        return [
+            ("El margen es el depósito del bróker para mantener "
+             "la posición; varía y no es tu riesgo máximo. En "
+             "paper manda $369/$600, 1 MNQ." if es else
+             "Margin is the broker deposit to hold a position; "
+             "it varies and is not your maximum risk. In paper, "
+             "$369/$600 and 1 MNQ rule."),
+            offer]
+    if intent == "candles":
+        return [
+            ("La envolvente muestra cambio de compromiso, pero "
+             "solo importa en ubicación: en un límite 15m tras "
+             "rechazo se estudia; en el centro es ruido." if es else
+             "An engulfing candle shows a commitment shift, but "
+             "only matters at location: at a 15m boundary after "
+             "rejection it is study-worthy; mid-range is noise."),
+            offer]
+    if intent == "futures":
+        return [
+            ("MNQ es el micro futuro del Nasdaq-100: $2 por "
+             "punto, apalancamiento en ambas direcciones. Riesgo "
+             "escrito primero: $369/$600 en paper." if es else
+             "MNQ is the micro Nasdaq-100 future: $2 per point, "
+             "leverage both ways. Risk written first: $369/$600 "
+             "in paper."),
+            offer]
+    if intent == "labels":
+        return [
+            ("Etiquetas: VERIFIED diario/operador, DELAYED feed, "
+             "ESTIMATED DOM/burbujas, PROPOSED analista, "
+             "UNVERIFIABLE A7/A8, AI INTERPRETATION cualquier "
+             "narrativa — incluida la mía." if es else
+             "Labels: VERIFIED journal/operator, DELAYED feed, "
+             "ESTIMATED DOM/bubbles, PROPOSED analyst, "
+             "UNVERIFIABLE A7/A8, AI INTERPRETATION any "
+             "narrative — including mine."),
+            offer]
+    if intent == "unknown":
+        # Open question: honest labeled attempt, never a dead end.
+        topic = (question or "").strip().rstrip("?")[:90]
+        return [
+            (f'Buena pregunta — es abierta, no un botón. Sobre '
+             f'"{topic}": lo más cercano verificable ahora es '
+             "esto." if es else
+             f'Good question — that is an open question, not a '
+             f'chip. On "{topic}", the closest I can verify '
+             "right now is this."),
+            _first_sentence(_director_line(digest, lang)),
+            ("Etiqueta honesta: AI INTERPRETATION sobre evidencia "
+             "DELAYED/ESTIMATED; lo no verificable es "
+             "UNVERIFIABLE, no se inventa." if es else
+             "Honest label: AI INTERPRETATION over "
+             "DELAYED/ESTIMATED evidence; unverifiable stays "
+             "UNVERIFIABLE, not invented."),
+            _offer("unknown", lang)]
     return [_first_sentence(_director_line(digest, lang)),
             _offer("unknown", lang)]
 
@@ -773,7 +1554,7 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                           + ["", _sources_line(digest, lang), "",
                              DISCLAIMER[lang]])
     if _intent != "generic":
-        return "\n".join([head] + _intent_answer(_intent, digest, lang)
+        return "\n".join([head] + _intent_answer(_intent, digest, lang, question)
                           + ["", _sources_line(digest, lang), "",
                              DISCLAIMER[lang]])
     if mode == "teach":
@@ -1002,6 +1783,39 @@ def teacher_scripted_answer(teacher_role: str, question: str,
     role = normalize_teacher_role(teacher_role)
     head = f"[SCRIPTED/CONTEXT \u00b7 TEACHER {role} \u00b7 trade_permission=false]"
     q = (question or "").lower()
+    _intent = classify_intent(question)
+    if _intent in ("greeting", "help"):
+        body = [("Hola, soy tu maestro de M&Q. Pregúntame lo que "
+                 "sea — lección, panel o investigación, en inglés "
+                 "o español; los botones son solo sugerencias."
+                 if lang == "es" else
+                 "Hello, I am your M&Q Teacher. Ask me anything "
+                 "— lesson, dashboard, or research, in English or "
+                 "Spanish; the chips are only suggestions."),
+                ASK_ANYTHING[lang], _offer("help", lang)]
+        return "\n".join([head] + body + ["", _sources_line(digest, lang),
+                                          "", TEACHER_DISCLAIMER[lang]])
+    if _intent not in ("unknown", "generic", "details", "command_card"):
+        body = _intent_answer(_intent, digest, lang, question)
+        return "\n".join([head] + body + ["", _sources_line(digest, lang),
+                                          "", TEACHER_DISCLAIMER[lang]])
+    if _intent == "unknown" and (question or "").strip():
+        topic = (question or "").strip().rstrip("?")[:90]
+        body = [(f'Buena pregunta — es abierta, no un botón. '
+                 f'Sobre "{topic}": la conecto con lo verificable '
+                 "del currículo y el panel, con etiquetas "
+                 "honestas." if lang == "es" else
+                 f'Good question — that is an open question, not '
+                 f'a chip. On "{topic}", I connect it to what is '
+                 "verifiable in the curriculum and dashboard, "
+                 "with honest labels."),
+                ("Lo no verificable es UNVERIFIABLE; la narrativa "
+                 "es AI INTERPRETATION." if lang == "es" else
+                 "Unverifiable stays UNVERIFIABLE; narrative is "
+                 "AI INTERPRETATION."),
+                _offer("unknown", lang)]
+        return "\n".join([head] + body + ["", _sources_line(digest, lang),
+                                          "", TEACHER_DISCLAIMER[lang]])
     if re.search(r"^(buy|sell|close|compra|comprar|vende|vender|cierra)\b|"
                  r"\b(place|execute|arm|flatten|coloca|ejecuta|arma)\b", q):
         body = [("Buying/selling is not my job — I never place or "
@@ -1136,6 +1950,22 @@ def ai_system_prompt(mode: str, lang: str, role: str = "watch") -> str:
     )
 
 
+
+def _learning_status(user_id: str, question: str, intent: str,
+                     lang: str) -> Dict[str, Any]:
+    """Safe learning loop: record preferences, report status.
+    Never changes strategy/risk; knowledge stays proposal-only."""
+    try:
+        import learning_loop as _ll
+        row = _ll.learn_from_turn(user_id, question, intent, lang)
+        return {"memory_turns": row.get("turns"),
+                "level": row.get("level"),
+                **_ll.knowledge_status()}
+    except Exception:
+        return {"memory_turns": None,
+                "knowledge_updates": "proposal-only"}
+
+
 class TraderBody(BaseModel):
     message: str = Field(default="", max_length=2000)
     mode: str = "moment"
@@ -1191,6 +2021,10 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             "teacher_separate": True,
             "paper_only": True,
             "trade_permission": False,
+            "any_question": True,
+            "ask_anything": ASK_ANYTHING,
+            "chips_are_suggestions_only": True,
+            "scale": budget_status(),
         }
 
     @router.post("/chat")
@@ -1206,7 +2040,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
         persona = normalize_persona(body.persona)
         teacher_role = normalize_teacher_role(body.teacher_role)
         question = (body.message or "").strip()
-        digest = await context_fn()
+        digest = scope_digest(await get_snapshot(context_fn), user)
 
         try:
             from copilot import is_execution_request
@@ -1245,33 +2079,93 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                     "generated_at": digest.get("generated_at")}
 
         answer, source = None, SOURCE_SCRIPTED
-        if ai_fn is not None and ai_budget_available():
+        _intent = classify_intent(question)
+        _route = "scripted_fallback"
+        cache_key = _answer_cache_key(persona, role, teacher_role, mode,
+                                      lang, question, digest)
+        cached = _cache_get(cache_key) if question and not body.history else None
+        if cached:
+            answer, source = cached
+            return {"answer": answer, "source": source, "mode": mode,
+                    "persona": persona, "teacher_role": teacher_role,
+                    "intelligence_role": role, "language": lang,
+                    "paper_only": True, "trade_permission": False,
+                    "permissions": dict(PERMISSIONS),
+                    "labels": list(LABELS),
+                    "sources": digest.get("sources") or [],
+                    "generated_at": digest.get("generated_at"),
+                    "cache": "answer_hit", "intent": _intent,
+                    "route": "answer_cache",
+                    "suggestions": suggestion_chips(
+                        lang, teacher_role if persona == "teacher"
+                        else role, 0, _intent),
+                    "scale": budget_status(user_id)}
+        use_ai = (ai_fn is not None and answer is None
+                  and not scripted_first(question, mode, persona,
+                                         body.history))
+        if answer is None and not use_ai and ai_fn is not None:
+            _cache_stats["scripted_first"] += 1
+        if use_ai:
+            _route = "ai_open_question"
+        if use_ai and _reserve_ai_budget(user_id):
             import json as _json
             hist = [
                 {"q": str(h.get("q", ""))[:500],
                  "a": str(h.get("a", ""))[:1000]}
                 for h in (body.history or [])[-6:]
                 if isinstance(h, dict)]
+            _memory = ""
+            _retrieved = []
+            try:
+                import learning_loop as _ll
+                _memory = _ll.memory_summary(user_id, lang)
+                _retrieved = _ll.retrieve(question, digest)
+            except Exception:
+                pass
             user_prompt = (
-                f"MODE: {mode}\nINTENT: {classify_intent(question)}"
+                f"MODE: {mode}\nINTENT: {classify_intent(question)}\n"
+                f"MEMORY: {_memory}\n"
+                f"RETRIEVED JSON:\n{_json.dumps(_retrieved, default=str)[:2000]}"
                 f" DETAILS_REQUESTED: {wants_details(question)}\n"
                 f"QUESTION: {question or '(no question — brief me)'}\n"
                 f"PRIOR TURNS JSON:\n{_json.dumps(hist, default=str)[:4000]}\n"
                 f"CONTEXT JSON:\n{_json.dumps(digest, default=str)[:9000]}")
+            global _ai_semaphore, _ai_in_flight, _ai_queued
+            if _ai_semaphore is None:
+                _ai_semaphore = asyncio.Semaphore(ai_concurrency())
+            result = None
+            _ai_queued += 1
             try:
-                system = (teacher_ai_system_prompt(teacher_role, lang)
-                          if persona == "teacher"
-                          else ai_system_prompt(mode, lang, role))
-                result = await ai_fn(system, user_prompt, lang)
-            except Exception as exc:  # never leak provider errors/keys
-                log.warning("trader-intel AI failed: %s", type(exc).__name__)
-                result = None
+                await asyncio.wait_for(_ai_semaphore.acquire(),
+                                       timeout=ai_queue_wait())
+            except (asyncio.TimeoutError, TimeoutError):
+                _ai_queued -= 1
+                _cache_stats["queue_fallbacks"] += 1
+                log.warning("trader-intel AI queue full; scripted fallback")
+            else:
+                _ai_queued -= 1
+                _ai_in_flight += 1
+                try:
+                    system = (teacher_ai_system_prompt(teacher_role, lang)
+                              if persona == "teacher"
+                              else ai_system_prompt(mode, lang, role))
+                    result = await ai_fn(system, user_prompt, lang)
+                except Exception as exc:  # never leak provider errors/keys
+                    log.warning("trader-intel AI failed: %s",
+                                type(exc).__name__)
+                    result = None
+                finally:
+                    _ai_in_flight -= 1
+                    _ai_semaphore.release()
+            if _ai_queued < 0:
+                _ai_queued = 0
             if result:
                 text, label = result if isinstance(result, tuple) else (result, SOURCE_AI)
                 if str(text).strip():
-                    _spend_ai_budget()
                     answer = str(text).strip()
                     source = str(label or SOURCE_AI)
+        if answer is None and use_ai:
+            _route = "scripted_fallback_ai_unavailable"
         if answer is None:
             answer = (teacher_scripted_answer(teacher_role, question,
                                               digest, lang)
@@ -1282,6 +2176,8 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                           if persona == "teacher" else DISCLAIMER[lang])
             answer = (f"{answer}\n\n{_sources_line(digest, lang)}"
                       f"\n\n{disclaimer}")
+        if question and not body.history:
+            _cache_put(cache_key, answer, source)
         return {"answer": answer, "source": source, "mode": mode,
                 "persona": persona, "teacher_role": teacher_role,
                 "intelligence_role": role,
@@ -1290,6 +2186,61 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                 "permissions": dict(PERMISSIONS),
                 "labels": list(LABELS),
                 "sources": digest.get("sources") or [],
-                "generated_at": digest.get("generated_at")}
+                "generated_at": digest.get("generated_at"),
+                "context_scope": digest.get("context_scope"),
+                "intent": _intent, "route": _route,
+                "learning": _learning_status(user_id, question,
+                                             _intent, lang),
+                "ask_anything": ASK_ANYTHING[lang],
+                "suggestions": suggestion_chips(
+                    lang, teacher_role if persona == "teacher"
+                    else role, 0, _intent),
+                "scale": budget_status(user_id)}
+
+
+    @router.post("/feedback")
+    async def trader_feedback(body: Dict[str, Any], request: Request):
+        """Thumbs/correction for one answer (own memory only).
+        Feedback personalizes; a correction files a PENDING
+        knowledge proposal — never auto-applied."""
+        user = await get_current_user(request, db)
+        user_id = str(user.get("user_id") or "unknown")
+        import learning_loop as _ll
+        row = _ll.record_feedback(
+            user_id, str(body.get("persona") or "enforcer"),
+            str(body.get("role") or ""), str(body.get("intent") or ""),
+            str(body.get("rating") or "up"),
+            str(body.get("question") or ""),
+            str(body.get("correction") or ""))
+        return {"ok": True, "feedback": row,
+                "learning": _ll.knowledge_status(),
+                "paper_only": True, "trade_permission": False}
+
+    @router.get("/memory")
+    async def trader_memory(request: Request):
+        """Own preferences only — per-user isolation."""
+        user = await get_current_user(request, db)
+        user_id = str(user.get("user_id") or "unknown")
+        import learning_loop as _ll
+        row = _ll.get_memory(user_id)
+        row.pop("feedback", None)
+        return {"memory": row, "learning": _ll.knowledge_status(),
+                "paper_only": True, "trade_permission": False}
+
+    @router.post("/knowledge/approve")
+    async def knowledge_approve(body: Dict[str, Any],
+                                request: Request):
+        """Founder/admin approval of a knowledge proposal.
+        Records a versioned note; edits no code/strategy/risk."""
+        user = await get_current_user(request, db)
+        import learning_loop as _ll
+        result = _ll.approve_knowledge(
+            str(body.get("proposal_id") or ""),
+            str(user.get("role") or ""))
+        if not result.get("ok"):
+            raise HTTPException(status_code=403,
+                                detail=result.get("error"))
+        return {**result, "paper_only": True,
+                "trade_permission": False}
 
     return router
