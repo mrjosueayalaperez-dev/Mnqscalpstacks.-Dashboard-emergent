@@ -48,6 +48,10 @@ logger = logging.getLogger(__name__)
 
 MODES = ("summary", "research", "tour", "moment", "teach", "command")
 ROLES = ("teach", "watch", "command")
+# TEACHER three intelligences (founder Dec 19, 2026): distinct
+# navy/gold character beside the emerald Enforcer, education-only.
+PERSONAS = ("enforcer", "teacher")
+TEACHER_ROLES = ("lesson", "coach", "research")
 SOURCE_AI = "AI"
 SOURCE_SCRIPTED = "SCRIPTED/CONTEXT"
 
@@ -62,6 +66,8 @@ PERMISSIONS = {
     "write_tools": False,
     "trade_permission": False,
     "teacher_scope": "education-only",
+    "teacher_roles": ["lesson", "coach", "research"],
+    "teacher_trade_permission": False,
     "enforcer_roles": ["teach", "watch", "command"],
     "command_scope": "paper_training_confirmation_only",
     "live_execution": False,
@@ -108,6 +114,15 @@ def normalize_language(value: Any) -> str:
 def normalize_mode(value: Any) -> str:
     mode = str(value or "moment").strip().lower()
     return mode if mode in MODES else "moment"
+
+
+def normalize_persona(value: Any) -> str:
+    return "teacher" if str(value or "").strip().lower() == "teacher" else "enforcer"
+
+
+def normalize_teacher_role(value: Any) -> str:
+    role = str(value or "").strip().lower()
+    return role if role in TEACHER_ROLES else "lesson"
 
 
 def normalize_role(value: Any, mode: str = "moment") -> str:
@@ -575,6 +590,132 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
     return "\n".join([head] + parts + ["", _sources_line(digest, lang), "", DISCLAIMER[lang]])
 
 
+TEACHER_DISCLAIMER = {
+    "en": ("Education and simulation only — not financial advice, not "
+           "a signal, no profit promises. Teacher trade_permission="
+           "false: I never buy, sell, arm, flatten or approve "
+           "anything. Execution practice crosses to THE ENFORCER "
+           "Command desk (paper/training confirmation only)."),
+    "es": ("Solo educación y simulación — no es asesoramiento "
+           "financiero, no es una señal, sin promesas de ganancias. "
+           "Teacher trade_permission=false: nunca compro, vendo, "
+           "armo, cierro ni apruebo nada. La práctica de ejecución "
+           "cruza a la mesa COMANDO de EL EJECUTOR (solo confirmación "
+           "paper/entrenamiento)."),
+}
+
+
+def teacher_scripted_answer(teacher_role: str, question: str,
+                            digest: Dict[str, Any], lang: str) -> str:
+    """Deterministic SCRIPTED/CONTEXT Teacher answer: LESSON
+    (curriculum), COACH (dashboard/training guide), RESEARCH
+    (concepts with evidence labels). Education-only; an execution
+    request cross-links to THE ENFORCER, never an order."""
+    role = normalize_teacher_role(teacher_role)
+    head = f"[SCRIPTED/CONTEXT \u00b7 TEACHER {role} \u00b7 trade_permission=false]"
+    q = (question or "").lower()
+    if re.search(r"^(buy|sell|close|compra|comprar|vende|vender|cierra)\b|"
+                 r"\b(place|execute|arm|flatten|coloca|ejecuta|arma)\b", q):
+        body = [("Buying/selling is not my job — I never place or "
+                 "prepare orders. Cross to THE ENFORCER (emerald) "
+                 "Command desk for paper/training practice with "
+                 "explicit confirmation." if lang == "en" else
+                 "Comprar/vender no es mi trabajo — nunca coloco ni "
+                 "preparo órdenes. Cruza a la mesa COMANDO de EL "
+                 "EJECUTOR (esmeralda) para práctica paper/"
+                 "entrenamiento con confirmación explícita.")]
+        return "\n".join([head] + body + ["", _sources_line(digest, lang),
+                                          "", TEACHER_DISCLAIMER[lang]])
+    if role == "coach":
+        body = (["COACH — dashboard/training guide: ask me to show "
+                 "the charts (1m/5m/15m), indicators (red VWAP, white "
+                 "EMA21, orange price, ESTIMATED bubbles), DOM "
+                 "(ESTIMATED, not true depth), agents A1-A9, Connect "
+                 "Oversight, risk ($369/$600 paper) or journal. I "
+                 "highlight the real section and coach the reading; "
+                 "you press every button.",
+                 _director_line(digest, lang)]
+                if lang == "en" else
+                ["COACH — guía del panel/entrenamiento: pídeme mostrar "
+                 "los gráficos (1m/5m/15m), indicadores (VWAP rojo, "
+                 "EMA21 blanca, precio naranja, burbujas ESTIMADAS), "
+                 "DOM (ESTIMADO, no profundidad real), agentes A1-A9, "
+                 "Connect Oversight, riesgo ($369/$600 paper) o "
+                 "diario. Resalto la sección real y guío la lectura; "
+                 "tú presionas cada botón.",
+                 _director_line(digest, lang)])
+    elif role == "research":
+        body = (["RESEARCH — evidence labels: VERIFIED journal/"
+                 "operator reads; DELAYED feed; ESTIMATED DOM/"
+                 "footprint/bubbles from bars (not true depth or "
+                 "BigTrades); PROPOSED analyst ideas; UNVERIFIABLE "
+                 "A7/A8-failed claims; AI INTERPRETATION for any "
+                 "narrative, including mine. Never upgrade a label.",
+                 _director_line(digest, lang), _gamma_line(digest, lang),
+                 _journal_line(digest, lang)]
+                if lang == "en" else
+                ["INVESTIGACIÓN — etiquetas de evidencia: VERIFIED "
+                 "diario/operador; DELAYED feed; ESTIMATED DOM/"
+                 "footprint/burbujas desde velas (no profundidad real "
+                 "ni BigTrades); PROPOSED ideas del analista; "
+                 "UNVERIFIABLE afirmaciones A7/A8 fallidas; AI "
+                 "INTERPRETATION para cualquier narrativa, incluida "
+                 "la mía. Nunca mejores una etiqueta.",
+                 _director_line(digest, lang), _gamma_line(digest, lang),
+                 _journal_line(digest, lang)])
+    else:
+        body = (["LESSON — Phase I curriculum: 1 Futures "
+                 "fundamentals (MNQ $2/point, $0.50/tick) · 2 "
+                 "Candlesticks in context · 3 EMA21 spine · 4 VWAP "
+                 "location · 5 Market structure / 15m range "
+                 "boundaries (mid-range = WAIT) · 6 Risk (1 MNQ, "
+                 "$369 max planned, $600 daily, stop never widened) "
+                 "· 7 Psychology/journal · 8 Simulation practice. "
+                 "Ask a topic for concept -> example -> check "
+                 "yourself; full lessons in M&Q University.",
+                 _director_line(digest, lang)]
+                if lang == "en" else
+                ["LECCIÓN — currículo Fase I: 1 Fundamentos de "
+                 "futuros (MNQ $2/punto, $0.50/tick) · 2 Velas en "
+                 "contexto · 3 Columna EMA21 · 4 Ubicación VWAP · 5 "
+                 "Estructura / límites del rango 15m (centro = "
+                 "ESPERAR) · 6 Riesgo (1 MNQ, $369 máximo "
+                 "planificado, $600 diario, stop nunca ampliado) · 7 "
+                 "Psicología/diario · 8 Práctica en simulación. Pide "
+                 "un tema: concepto -> ejemplo -> compruébate; "
+                 "lecciones completas en M&Q University.",
+                 _director_line(digest, lang)])
+    return "\n".join([head] + body + ["", _sources_line(digest, lang),
+                                      "", TEACHER_DISCLAIMER[lang]])
+
+
+def teacher_ai_system_prompt(teacher_role: str, lang: str) -> str:
+    lang_name = "Spanish" if lang == "es" else "English"
+    return (
+        "You are the TEACHER of M&Q University inside the Command "
+        "Center dashboard: a distinct navy/gold character, warmer "
+        "than THE ENFORCER (the separate emerald execution-side "
+        "character). Three intelligences: 1 LESSON curriculum "
+        "(Phase I: futures, candlesticks, EMA, VWAP, structure/15m "
+        "range, risk $369/$600, psychology/journal, simulation; "
+        "concept -> example -> check yourself), 2 COACH dashboard/"
+        "training guide (explain and point at sections; the student "
+        "presses every button), 3 RESEARCH concepts with evidence "
+        "labels VERIFIED/ESTIMATED/DELAYED/PROPOSED/UNVERIFIABLE/"
+        "AI INTERPRETATION, sources and disagreement. Active "
+        "teacher_role=" + normalize_teacher_role(teacher_role) + ". "
+        "Answer in " + lang_name + ". Education-only, "
+        "trade_permission=false: NEVER buy, sell, prepare orders, "
+        "give signals or directional calls; execution requests "
+        "cross-link to THE ENFORCER Command desk. Ground claims in "
+        "the JSON context and the curriculum; never invent prices, "
+        "signals or agent records; label DELAYED feed and ESTIMATED "
+        "DOM/footprint/bubbles honestly. No profit promises, no "
+        "personalized financial advice, Apex manual-only. Under 300 "
+        "words, plain text."
+    )
+
+
 def ai_system_prompt(mode: str, lang: str, role: str = "watch") -> str:
     lang_name = "Spanish" if lang == "es" else "English"
     return (
@@ -617,6 +758,9 @@ class TraderBody(BaseModel):
     message: str = Field(default="", max_length=2000)
     mode: str = "moment"
     intelligence_role: str = "watch"
+    # Two distinct characters, one gateway: enforcer | teacher.
+    persona: str = "enforcer"
+    teacher_role: str = "lesson"
     language: str = "en"
     # Prior turns [{q, a}] for conversational follow-ups; bounded.
     history: List[Dict[str, Any]] = Field(default_factory=list)
@@ -659,6 +803,9 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             "fallback": SOURCE_SCRIPTED,
             "modes": list(MODES),
             "roles": list(ROLES),
+            "personas": list(PERSONAS),
+            "teacher_roles": list(TEACHER_ROLES),
+            "teacher_trade_permission": False,
             "teacher_separate": True,
             "paper_only": True,
             "trade_permission": False,
@@ -674,6 +821,8 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
         lang = normalize_language(body.language)
         mode = normalize_mode(body.mode)
         role = normalize_role(body.intelligence_role, mode)
+        persona = normalize_persona(body.persona)
+        teacher_role = normalize_teacher_role(body.teacher_role)
         question = (body.message or "").strip()
         digest = await context_fn()
 
@@ -682,6 +831,17 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             execution = bool(question) and is_execution_request(question)
         except Exception:
             execution = False
+        if execution and persona == "teacher":
+            return {"answer": teacher_scripted_answer(
+                        teacher_role, question, digest, lang),
+                    "source": SOURCE_SCRIPTED, "mode": mode,
+                    "persona": "teacher", "teacher_role": teacher_role,
+                    "intelligence_role": role, "language": lang,
+                    "paper_only": True, "trade_permission": False,
+                    "permissions": dict(PERMISSIONS),
+                    "labels": list(LABELS),
+                    "sources": digest.get("sources") or [],
+                    "generated_at": digest.get("generated_at")}
         if execution:
             text = scripted_answer("command", question, digest, lang)
             refusal = (
@@ -715,8 +875,10 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                 f"PRIOR TURNS JSON:\n{_json.dumps(hist, default=str)[:4000]}\n"
                 f"CONTEXT JSON:\n{_json.dumps(digest, default=str)[:9000]}")
             try:
-                result = await ai_fn(ai_system_prompt(mode, lang, role),
-                                     user_prompt, lang)
+                system = (teacher_ai_system_prompt(teacher_role, lang)
+                          if persona == "teacher"
+                          else ai_system_prompt(mode, lang, role))
+                result = await ai_fn(system, user_prompt, lang)
             except Exception as exc:  # never leak provider errors/keys
                 log.warning("trader-intel AI failed: %s", type(exc).__name__)
                 result = None
@@ -727,11 +889,17 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                     answer = str(text).strip()
                     source = str(label or SOURCE_AI)
         if answer is None:
-            answer = scripted_answer(mode, question, digest, lang)
+            answer = (teacher_scripted_answer(teacher_role, question,
+                                              digest, lang)
+                      if persona == "teacher"
+                      else scripted_answer(mode, question, digest, lang))
         if source != SOURCE_SCRIPTED:
+            disclaimer = (TEACHER_DISCLAIMER[lang]
+                          if persona == "teacher" else DISCLAIMER[lang])
             answer = (f"{answer}\n\n{_sources_line(digest, lang)}"
-                      f"\n\n{DISCLAIMER[lang]}")
+                      f"\n\n{disclaimer}")
         return {"answer": answer, "source": source, "mode": mode,
+                "persona": persona, "teacher_role": teacher_role,
                 "intelligence_role": role,
                 "language": lang, "paper_only": True,
                 "trade_permission": False,
