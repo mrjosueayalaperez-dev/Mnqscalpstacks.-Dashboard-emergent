@@ -12,7 +12,8 @@ import {
   coachSectionFor,
   buildTeacherFallbackAnswer,
 } from "./teacherRoles";
-import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten } from "./characterVoice";
+import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel } from "./characterVoice";
+import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const ROLE_MODE = { lesson: "teach", coach: "tour", research: "research" };
@@ -40,6 +41,7 @@ export default function TeacherIntelligence({
   onHistory,
   onSwitchToEnforcer,
   highlightSection,
+  wakeSignal,
 }) {
   const t = TEACHER_COPY[lang];
   const v = VOICE_COPY[lang];
@@ -52,9 +54,10 @@ export default function TeacherIntelligence({
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [viseme, setViseme] = useState(REST_VISEME);
   const [voiceMsg, setVoiceMsg] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(
-    () => localStorage.getItem("teacher_auto_speak") === "1"
+    () => localStorage.getItem("teacher_auto_speak") !== "0"
   );
   const [handsFree, setHandsFree] = useState(
     () => localStorage.getItem("teacher_hands_free") === "1"
@@ -85,41 +88,38 @@ export default function TeacherIntelligence({
 
   const speakText = useCallback(
     (text, opts = {}) => {
-      try {
-        if (!text || !window.speechSynthesis) return;
-        const profile = voiceProfile("teacher");
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = profile.synthesisLang[lang];
-        utter.pitch = profile.pitch;
-        utter.rate = adjustedRate(profile.rate, rateFactorRef.current);
-        const voices = window.speechSynthesis.getVoices() || [];
-        const warm = voices.find(
-          (vc) => vc.lang && vc.lang.startsWith(lang) &&
-            /male|david|daniel|jorge|diego|carlos/i.test(vc.name)
-        );
-        if (warm) utter.voice = warm;
-        if (!opts.keepLast) lastSpokenRef.current = text;
-        utter.onend = () => {
+      if (!text) return;
+      if (!opts.keepLast) lastSpokenRef.current = text;
+      setSpeaking(true);
+      speakingRef.current = true;
+      speakCharacter({
+        character: "teacher",
+        lang,
+        text,
+        rateFactor: rateFactorRef.current,
+        onViseme: setViseme,
+        onError: (kind) => {
+          setVoiceMsg(kind === "blocked" || kind === "unsupported"
+            ? VOICE_COPY[lang].voiceBlocked
+            : VOICE_COPY[lang].voiceError);
+        },
+        onEnd: () => {
           setSpeaking(false);
           speakingRef.current = false;
+          setViseme(REST_VISEME);
           if (shouldRelisten({ handsFree: handsFreeRef.current, active: activeRef.current, busy: busyRef.current, speaking: false, stopped: conversationStoppedRef.current })) {
             window.setTimeout(() => listenRef.current && listenRef.current(), 350);
           }
-        };
-        utter.onerror = () => { setSpeaking(false); speakingRef.current = false; };
-        setSpeaking(true);
-        window.speechSynthesis.speak(utter);
-      } catch (e) {
-        setSpeaking(false);
-      }
+        },
+      });
     },
     [lang]
   );
 
   const stopSpeaking = useCallback(() => {
-    try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+    stopCharacterSpeech();
     setSpeaking(false);
+    setViseme(REST_VISEME);
   }, []);
 
   // Wake greeting on open (spoken only when auto-speak/hands-free).
@@ -140,6 +140,7 @@ export default function TeacherIntelligence({
 
   const ask = useCallback(
     async (askRole, askQuestion) => {
+      unlockSpeech();
       let r = normalizeTeacherRole(askRole || role);
       const spoken = String(askQuestion || "").trim();
       if (spoken) {
@@ -203,9 +204,10 @@ export default function TeacherIntelligence({
           }
         }
       }
-      if (busy) return;
+      if (busy) { setVoiceMsg(t.thinking); return; }
       setBusy(true);
       setSource("");
+      setAnswer(t.thinking);
       let text = "";
       let src = "";
       try {
@@ -220,12 +222,13 @@ export default function TeacherIntelligence({
             language: lang,
             history: (sharedHistory || []).slice(-6),
           },
-          { withCredentials: true, timeout: 45000 }
+          { withCredentials: true, timeout: 18000 }
         );
         text = res.data.answer || "";
         src = res.data.source || "";
         if (!text) throw new Error("empty");
       } catch (e) {
+        setVoiceMsg(`${VOICE_COPY[lang].gatewayFallback} (${gatewayErrorLabel(e, lang)})`);
         // Gateway/AI unavailable: labeled SCRIPTED/CONTEXT, expanded
         // curriculum — never dressed as AI, never invented context.
         let agentContext = null;
@@ -342,6 +345,25 @@ export default function TeacherIntelligence({
     listen();
   }, [listen, v]);
 
+  // One-tap avatar wake (founder Dec 20): tap Teacher face ->
+  // spoken greeting with lip-sync, then hands-free listening.
+  const wakeRef = useRef(0);
+  useEffect(() => {
+    if (!wakeSignal || wakeRef.current === wakeSignal) return;
+    wakeRef.current = wakeSignal;
+    conversationStoppedRef.current = false;
+    setAutoSpeak(true);
+    autoSpeakRef.current = true;
+    localStorage.setItem("teacher_auto_speak", "1");
+    setHandsFree(true);
+    handsFreeRef.current = true;
+    localStorage.setItem("teacher_hands_free", "1");
+    setAnswer(t.greeting);
+    setSource(t.sourceScripted);
+    speakText(cleanForSpeech(t.greeting));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wakeSignal]);
+
   // Only the visible character holds the mic. Switching slots stops
   // this mic/speech; returning with hands-free persisted resumes it.
   useEffect(() => {
@@ -368,7 +390,7 @@ export default function TeacherIntelligence({
 
   return (
     <div className="mt-3" data-testid="teacher-slot-body">
-      <style>{"@keyframes mqTeacherMouth{0%,100%{transform:scaleX(.55)}50%{transform:scaleX(1.15)}}@keyframes mqTeacherGlow{0%,100%{box-shadow:0 0 10px rgba(212,175,55,.55)}50%{box-shadow:0 0 26px rgba(212,175,55,.95)}}"}</style>
+      <style>{"@keyframes mqTeacherGlow{0%,100%{box-shadow:0 0 10px rgba(212,175,55,.55)}50%{box-shadow:0 0 26px rgba(212,175,55,.95)}}"}</style>
       <div className="flex items-center gap-2.5 rounded-md border border-[#1e3a5f] bg-[#0a1628] p-2.5" data-testid="teacher-character">
         <span
           className={`relative shrink-0 rounded-full p-[2px] ${
@@ -384,14 +406,7 @@ export default function TeacherIntelligence({
             data-testid="teacher-avatar"
             className={`h-14 w-14 rounded-full object-cover object-top ${speaking ? "animate-pulse" : ""} motion-reduce:animate-none`}
           />
-          {speaking && (
-            <span
-              aria-hidden="true"
-              data-testid="teacher-avatar-mouth"
-              className="absolute bottom-[13px] left-1/2 h-[5px] w-[18px] -translate-x-1/2 rounded-full bg-black/70 motion-reduce:animate-none"
-              style={{ animation: "mqTeacherMouth .38s ease-in-out infinite" }}
-            />
-          )}
+          <MouthOverlay testId="teacher-avatar-mouth" state={faceState} viseme={viseme} />
         </span>
         <div className="min-w-0">
           <p className="text-sm font-black tracking-wide text-white">{t.name}</p>
@@ -507,12 +522,19 @@ export default function TeacherIntelligence({
           {v.handsFree}
         </label>
       </div>
+      <button
+        onClick={() => { unlockSpeech(); speakText(VOICE_COPY[lang].voiceTestLine); }}
+        data-testid="teacher-voice-test"
+        className="mt-1.5 rounded-sm border border-[#d4af37]/60 px-2 py-1 text-[0.65rem] font-bold text-[#f0d27a]"
+      >
+        🔊 {VOICE_COPY[lang].voiceTest}
+      </button>
       {voiceMsg && (
         <p className="mt-1 text-[0.65rem] text-amber-400" data-testid="teacher-voice-msg" aria-live="polite">{voiceMsg}</p>
       )}
 
       {busy && <p className="mt-2 text-xs text-zinc-400" data-testid="teacher-thinking">{t.thinking}</p>}
-      {answer && !busy && (
+      {answer && (
         <div className="mt-2" data-testid="teacher-answer">
           {source && (
             <span
@@ -539,7 +561,7 @@ export default function TeacherIntelligence({
             ))}
           </div>
           <button
-            onClick={() => (speaking ? stopSpeaking() : speakText(cleanForSpeech(answer)))}
+            onClick={() => { unlockSpeech(); if (speaking) stopSpeaking(); else speakText(cleanForSpeech(answer)); }}
             data-testid="teacher-speak"
             className="mt-2 rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200"
           >
