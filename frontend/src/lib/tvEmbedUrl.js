@@ -24,10 +24,20 @@ export const PROXY_LABEL = IS_PROXY ? "Proxy: US100 CFD (not MNQ futures)" : "CM
 export const TV_LAYOUT_URL = "https://www.tradingview.com/chart/TZAT3lzi/";
 export const TV_CME_SYMBOL = "CME_MINI:MNQ1!";
 export const TV_CME_URL = "https://www.tradingview.com/chart/?symbol=CME_MINI%3AMNQ1!";
+// Three charts (Dec 20, 2026 founder: ES + all three): MNQ / ES / MES.
+// Embeds are CFD proxies (CME futures blocked in anonymous embeds);
+// live CME links open TradingView where founder subscription is real-time.
+export const CHART_SYMBOLS = [
+  { key: "MNQ", name: "MNQ · Micro Nasdaq", cme: "CME_MINI:MNQ1!", proxy: "CAPITALCOM:US100", proxyLabel: "Proxy: US100 CFD (not MNQ futures)" },
+  { key: "ES", name: "ES · E-mini S&P 500", cme: "CME_MINI:ES1!", proxy: "CAPITALCOM:SPX500", proxyLabel: "Proxy: SPX500 CFD (not ES futures)" },
+  { key: "MES", name: "MES · Micro S&P 500", cme: "CME_MINI:MES1!", proxy: "CAPITALCOM:SPX500", proxyLabel: "Proxy: SPX500 CFD (not MES futures)" },
+];
+export const tvCmeUrl = (cme) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(cme)}`;
+export const TV_NQ_URL = tvCmeUrl("CME_MINI:NQ1!");
 
-export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDateRanges = false, indicators } = {}) {
+export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDateRanges = false, indicators, symbol } = {}) {
   const params = new URLSearchParams({
-    symbol: TV_SYMBOL,
+    symbol: symbol || TV_SYMBOL,
     interval,
     theme: "dark",
     style: "1",
@@ -47,6 +57,7 @@ export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDa
   // the anonymous TV embed cannot draw tick bubbles.)
   const ind = indicators || {};
   const studies = [];
+  if (ind.ema8 !== false) studies.push({ id: "MAExp@tv-basicstudies", inputs: { length: 8 } });
   if (ind.ema21 !== false) studies.push({ id: "MAExp@tv-basicstudies", inputs: { length: 21 } });
   if (ind.vwap !== false) studies.push({ id: "VWAP@tv-basicstudies" });
   if (ind.volume !== false) studies.push({ id: "Volume@tv-basicstudies" });
