@@ -25,4 +25,11 @@ describe("TradingView lawful live panel", () => {
     assert.match(lib, /CAPITALCOM:US100/);
     assert.match(lib, /Proxy: US100 CFD \(not MNQ futures\)/);
   });
+  it("three charts MNQ ES MES + NQ link, proxies labeled", () => {
+    assert.match(chart, /three-charts-panel/);
+    assert.match(chart, /MNQ \+ ES \+ MES/);
+    assert.match(lib, /CME_MINI:ES1!/); assert.match(lib, /CME_MINI:MES1!/);
+    assert.match(lib, /CME_MINI:NQ1!/); assert.match(lib, /CAPITALCOM:SPX500/);
+    assert.match(lib, /not ES futures/); assert.match(chart, /paper = MNQ only/);
+  });
 });
