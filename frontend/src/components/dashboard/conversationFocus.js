@@ -315,6 +315,48 @@ function spokenSummary(text, lang, options) {
   return out;
 }
 
+/**
+ * Advanced intelligence v2 routing (founder Dec 20, mirrors backend
+ * trader_intelligence.route_decision): REAL AI FIRST for open /
+ * teach / research / explain / why / compare; scripted deterministic
+ * ONLY for pure exact-fact lookups (price, agents status, P&L,
+ * position, risk caps, feed, journal numbers, rejections/exits,
+ * kill switch, session times, range location, greeting, paper
+ * command card). Open phrasing on an exact topic ("why is the feed
+ * delayed?", "explain the risk caps") routes to AI grounded in the
+ * exact context numbers. v1 scripted-first covered most topics and
+ * the 40/day global AI cap exhausted — the scripted feel.
+ */
+const EXACT_FACT_INTENTS = [
+  "market_price", "agents", "agents_attention", "agent_single",
+  "pnl", "position", "risk", "feed", "journal", "rejections",
+  "exits", "kill_switch", "session_times", "range_boundary",
+  "command_card", "greeting",
+];
+const OPEN_QUESTION_RE = /\b(why|how come|how (does|do|can|should)|explain|teach|lesson|compare|comparison|difference|versus|vs\.?|should i|research|search|investigate|analy[sz]e|what does .{0,40} mean|meaning of|help me understand|walk me through|deep dive|opinion|think about|plan for|strategy for|por qué|por que|cómo (funciona|puedo|debo)|como funciona|explica|explícame|explicame|enséñame|ensenamé|enseña|lección|leccion|compara|diferencia|debería|deberia|investiga|busca|analiza|qué significa|que significa|ayúdame a entender|ayudame a entender|profundiza)(?![a-z0-9áéíóúñü])/;
+
+function isOpenQuestion(question) {
+  const q = norm(question);
+  if (!q) return true;
+  return OPEN_QUESTION_RE.test(q) || wantsDetails(q);
+}
+
+/** "ai_first" | "scripted_exact_fact" — same truth as backend. */
+function routeDecision(question, mode, history) {
+  const intent = classifyIntent(question);
+  if (intent === "command_card" || intent === "greeting") {
+    return "scripted_exact_fact";
+  }
+  if (history && history.length) return "ai_first";
+  if (isOpenQuestion(question)) return "ai_first";
+  if (EXACT_FACT_INTENTS.includes(intent)) return "scripted_exact_fact";
+  return "ai_first";
+}
+
+function scriptedFirst(question, mode, history) {
+  return routeDecision(question, mode, history) === "scripted_exact_fact";
+}
+
 module.exports = {
   wantsDetails,
   isDetailsFollowUp,
@@ -327,4 +369,8 @@ module.exports = {
   splitSentences,
   firstSentence,
   spokenSummary,
+  EXACT_FACT_INTENTS,
+  isOpenQuestion,
+  routeDecision,
+  scriptedFirst,
 };

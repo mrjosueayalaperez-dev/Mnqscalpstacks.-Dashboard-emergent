@@ -46,10 +46,15 @@ def test_student_scope_withholds_operator_and_journal():
 
 
 def test_scripted_first_exact_facts_ai_for_open():
-    assert ti.scripted_first("show me the indicators", "moment",
+    # Advanced v2: indicators are AI-first; exact facts scripted.
+    assert not ti.scripted_first("show me the indicators", "moment",
+                                 "enforcer", [])
+    assert not ti.scripted_first("muéstrame los indicadores", "moment",
+                                 "enforcer", [])
+    assert ti.scripted_first("what are the risk caps?", "moment",
                              "enforcer", [])
-    assert ti.scripted_first("muéstrame los indicadores", "moment",
-                             "enforcer", [])
+    assert ti.scripted_first("¿cuáles son los límites de riesgo?",
+                             "moment", "enforcer", [])
     assert not ti.scripted_first("research why MNQ moved today",
                                  "research", "enforcer", [])
     assert not ti.scripted_first("tell me more", "moment",

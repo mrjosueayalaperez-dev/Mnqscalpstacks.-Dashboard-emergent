@@ -17,10 +17,10 @@
 
 const VOICE_PROFILES = {
   // Warmer, classroom pace — matches the University teacher widget.
-  teacher: { pitch: 0.92, rate: 0.92, recognitionLang: { en: "en-US", es: "es-MX" },
+  teacher: { pitch: 0.9, rate: 0.92, recognitionLang: { en: "en-US", es: "es-MX" },
              synthesisLang: { en: "en-US", es: "es-MX" } },
   // Deeper and firmer than the Teacher — command-center character.
-  enforcer: { pitch: 0.68, rate: 0.97, recognitionLang: { en: "en-US", es: "es-MX" },
+  enforcer: { pitch: 0.72, rate: 0.96, recognitionLang: { en: "en-US", es: "es-MX" },
               synthesisLang: { en: "en-US", es: "es-MX" } },
 };
 
@@ -212,32 +212,87 @@ function chunkForSpeech(text, maxLen) {
   return chunks;
 }
 
-const MALE_VOICE_RE = /\b(male|david|daniel|christopher|eric|guy|george|james|john|mark|paul|richard|jorge|diego|carlos|miguel|ra[uú]l|pablo|juan|enrique|andrés|andres|álvaro|alvaro)\b/i;
-const FEMALE_VOICE_RE = /\b(female|zira|samantha|victoria|karen|moira|fiona|luc[ií]a|paulina|m[oó]nica|elena|sof[ií]a|isabela|francisca|mar[ií]a)\b/i;
+const MALE_VOICE_RE = /\b(male|david|daniel|christopher|eric|guy|george|james|john|mark|paul|richard|alex|fred|tom|andrew|brian|roger|steffan|ryan|brandon|jason|matthew|jorge|diego|carlos|miguel|ra[uú]l|pablo|juan|enrique|andrés|andres|álvaro|alvaro|héctor|hector|fernando|roberto)\b/i;
+const FEMALE_VOICE_RE = /\b(female|zira|samantha|victoria|karen|moira|fiona|aria|jenny|ana|michelle|emma|joanna|salli|amy|luc[ií]a|paulina|m[oó]nica|elena|sof[ií]a|isabela|francisca|mar[ií]a|dalia|renata|camila)\b/i;
+// Character flavor within male natural voices: Teacher warmer,
+// Enforcer deeper/firmer. Advanced v2 bug fix: v1 pickVoice took
+// no character, so BOTH avatars got the identical device voice and
+// only pitch differed — they sounded like the same person.
+const TEACHER_VOICE_RE = /\b(daniel|christopher|eric|andrew|brian|alex|jorge|diego|pablo|fernando)\b/i;
+const ENFORCER_VOICE_RE = /\b(david|george|james|guy|roger|fred|miguel|carlos|ra[uú]l|enrique|héctor|hector)\b/i;
 
-/** Pick a male voice in the requested language when the device has
- * one (both characters are male); never return a wrong-language
- * voice when a right-language one exists. */
-function pickVoice(voices, lang) {
+function voiceScore(v, want, character) {
+  let s = 0;
+  const name = String(v.name || "");
+  const vl = String(v.lang || "").toLowerCase().replace("_", "-");
+  if (vl.startsWith(want + "-")) s += 40;
+  else if (vl.startsWith(want)) s += 30;
+  else s -= 60;
+  if (want === "en" && vl === "en-us") s += 10;
+  if (want === "es" && (vl === "es-mx" || vl === "es-us")) s += 10;
+  if (MALE_VOICE_RE.test(name)) s += 25;
+  if (FEMALE_VOICE_RE.test(name)) s -= 25;
+  if (/natural|neural|premium|enhanced/i.test(name)) s += 10;
+  else if (/google|microsoft/i.test(name)) s += 4;
+  if (character === "teacher" && TEACHER_VOICE_RE.test(name)) s += 8;
+  if (character === "enforcer" && ENFORCER_VOICE_RE.test(name)) s += 8;
+  if (v.localService) s += 2;
+  if (v.default) s += 1;
+  return s;
+}
+
+function rankedVoices(voices, lang, character) {
   const list = Array.isArray(voices) ? voices.filter(Boolean) : [];
-  if (!list.length) return null;
   const want = lang === "es" ? "es" : "en";
-  const score = (v) => {
-    let s = 0;
-    const vl = String(v.lang || "").toLowerCase().replace("_", "-");
-    if (vl.startsWith(want + "-")) s += 40;
-    else if (vl.startsWith(want)) s += 30;
-    else s -= 60;
-    if (want === "en" && vl === "en-us") s += 6;
-    if (want === "es" && (vl === "es-mx" || vl === "es-us")) s += 6;
-    if (MALE_VOICE_RE.test(v.name || "")) s += 25;
-    if (FEMALE_VOICE_RE.test(v.name || "")) s -= 25;
-    if (/google|microsoft|natural|neural/i.test(v.name || "")) s += 4;
-    if (v.localService) s += 2;
-    if (v.default) s += 1;
-    return s;
-  };
-  return list.slice().sort((a, b) => score(b) - score(a))[0] || null;
+  // Never a wrong-language voice when a right-language one exists.
+  const inLang = list.filter((v) =>
+    String(v.lang || "").toLowerCase().replace("_", "-").startsWith(want));
+  const pool = inLang.length ? inLang : list;
+  return pool.slice().sort((a, b) =>
+    voiceScore(b, want, character) - voiceScore(a, want, character));
+}
+
+/** Pick a male natural voice in-language for THIS character.
+ * Distinctness: the Enforcer keeps his deeper top pick and the
+ * Teacher takes the best acceptable distinct voice (both rankings
+ * are deterministic on the same list), so the two
+ * characters do not share one device voice when the device offers
+ * a second male/right-language option. With only one acceptable
+ * voice both share it and pitch/rate still separate them
+ * (Teacher 0.90/0.92 warm vs Enforcer 0.72/0.96 deeper/firmer). */
+function pickVoice(voices, lang, character) {
+  const ranked = rankedVoices(voices, lang, character);
+  if (!ranked.length) return null;
+  if (character === "enforcer" || character === "teacher") {
+    const other = character === "enforcer" ? "teacher" : "enforcer";
+    const otherTop = rankedVoices(voices, lang, other)[0];
+    const want = lang === "es" ? "es" : "en";
+    const acceptable = (v) =>
+      String(v.lang || "").toLowerCase().replace("_", "-").startsWith(want) &&
+      !FEMALE_VOICE_RE.test(v.name || "");
+    if (otherTop && ranked[0] === otherTop) {
+      const distinct = ranked.find((v) => v !== otherTop && acceptable(v));
+      // Only the Teacher moves to the distinct voice; the Enforcer
+      // keeps the deeper top pick, pair stable in either order.
+      if (distinct && character === "teacher") return distinct;
+    }
+  }
+  return ranked[0];
+}
+
+/** Honest visible label when AI-first fell back to scripted
+ * (budget / queue / unavailable) — never a silent canned answer. */
+function aiRouteLabel(route, lang) {
+  const r = String(route || "");
+  if (!r.startsWith("scripted_fallback")) return "";
+  if (lang === "es") {
+    if (r.includes("budget")) return "IA en el límite de hoy — respuesta guionada con contexto real abajo; los datos exactos siguen actuales.";
+    if (r.includes("queue")) return "IA ocupada en la cola — respuesta guionada con contexto real abajo; pregúntame de nuevo en un momento.";
+    return "IA no disponible ahora — respuesta guionada etiquetada abajo, nada inventado.";
+  }
+  if (r.includes("budget")) return "AI is at today's limit — grounded scripted answer below; exact facts are still current.";
+  if (r.includes("queue")) return "AI queue is busy — grounded scripted answer below; ask me again in a moment.";
+  return "AI unavailable right now — labeled scripted answer below, nothing invented.";
 }
 
 /** Honest, visible label for a gateway failure (never silent). */
@@ -256,4 +311,4 @@ function gatewayErrorLabel(err, lang) {
   return "gateway: unreachable";
 }
 
-module.exports = { VOICE_PROFILES, voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten, REST_VISEME, VISEMES, visemeForChar, visemeForWord, visemeAtChar, visemeTimeline, chunkForSpeech, pickVoice, gatewayErrorLabel };
+module.exports = { VOICE_PROFILES, voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten, REST_VISEME, VISEMES, visemeForChar, visemeForWord, visemeAtChar, visemeTimeline, chunkForSpeech, pickVoice, rankedVoices, aiRouteLabel, gatewayErrorLabel };

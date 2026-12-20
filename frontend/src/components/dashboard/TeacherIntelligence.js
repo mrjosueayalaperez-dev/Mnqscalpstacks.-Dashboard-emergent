@@ -12,7 +12,7 @@ import {
   coachSectionFor,
   buildTeacherFallbackAnswer,
 } from "./teacherRoles";
-import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel } from "./characterVoice";
+import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel, aiRouteLabel } from "./characterVoice";
 import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
 import { recordFeedback } from "./learningLoop";
 import { classifyIntent } from "./conversationFocus";
@@ -231,6 +231,8 @@ export default function TeacherIntelligence({
         );
         text = res.data.answer || "";
         src = res.data.source || "";
+        const routeNote = aiRouteLabel(res.data.route, lang);
+        if (routeNote) setVoiceMsg(routeNote);
         if (!text) throw new Error("empty");
       } catch (e) {
         setVoiceMsg(`${VOICE_COPY[lang].gatewayFallback} (${gatewayErrorLabel(e, lang)})`);

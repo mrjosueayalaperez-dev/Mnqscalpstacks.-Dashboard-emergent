@@ -164,10 +164,16 @@ def test_open_unknown_routes_to_ai_not_scripted_first():
                      "Explain VWAP", "Tell me more"):
         assert not ti.scripted_first(question, "moment",
                                      "enforcer", []), question
-    for question in ("Show me the indicators", "What does A9 say?",
-                     "Is the feed delayed?"):
+    # Advanced v2: only pure exact-fact lookups stay scripted;
+    # indicators/teach/research/explain route AI-first.
+    for question in ("What does A9 say?", "Is the feed delayed?",
+                     "What are the risk caps?"):
         assert ti.scripted_first(question, "moment",
                                  "enforcer", []), question
+    for question in ("Show me the indicators", "Explain the DOM",
+                     "Research gamma walls", "Why is the feed delayed?"):
+        assert not ti.scripted_first(question, "moment",
+                                     "enforcer", []), question
 
 
 def test_suggestion_chips_rotate_and_are_suggestions_only():
@@ -222,7 +228,7 @@ def test_gateway_ai_answers_open_question():
     out = asyncio.run(endpoint(body, object()))
     assert out["source"] == "AI"
     assert out["intent"] == "unknown"
-    assert out["route"] == "ai_open_question"
+    assert out["route"] == "ai_first"
     assert out["trade_permission"] is False
     assert len(out["suggestions"]) == 6
     assert "ANY-QUESTION" in seen["system"]
