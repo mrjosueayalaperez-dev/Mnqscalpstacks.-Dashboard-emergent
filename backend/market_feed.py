@@ -191,7 +191,7 @@ def _compute_indicators(bars: List[Dict[str, Any]]) -> Dict[str, float]:
 def _merge_bars(incoming: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Merge bars by time; newer-source bars win per timestamp.
 
-    A TradingView PRICE webhook (founder's own alert) can carry bars
+    A licensed feed (or the paper bridge's supplied tape) can carry bars
     minutes fresher than the delayed Yahoo window. A Yahoo refresh must
     never roll the tape backwards and erase those bars, so cached bars
     newer than Yahoo's last bar survive the refresh."""
@@ -241,12 +241,16 @@ async def refresh_once() -> Dict[str, Any]:
     return get_last()
 
 
-_live_override: Dict[str, Any] = {"price": None, "ts": 0.0, "as_of": 0.0}
+_live_override: Dict[str, Any] = {"price": None, "ts": 0.0, "as_of": 0.0,
+                                  "source": "supplied:live"}
 
-# A TradingView PRICE print is trusted as the current tape for this long
-# after ARRIVAL. The Pine tape alert is throttled to one send per 15s
-# (TradingView stops an alert firing >15x in 3 minutes), so 120s covers
-# several missed sends without ever presenting an old print as current.
+# Sources licensed for real-time machine use. TradingView is display-only
+# (Terms \u00a73) and is NEVER in this set; its PRICE webhook is disabled
+# (410, Dec 20 2026). Only a licensed API feed may label REAL-TIME.
+LICENSED_REALTIME_SOURCES = frozenset({"massive:live"})
+
+# A pushed print is trusted as the current tape for this long after
+# ARRIVAL, so a stalled feed never presents an old print as current.
 LIVE_OVERRIDE_TTL_SECONDS: float = 120.0
 # Measured delay beyond this is STALE, not "delayed": Yahoo's expected
 # ~600s CME delay plus 300s grace (same bound as notifications.py).
@@ -254,8 +258,10 @@ STALE_DELAY_SECONDS: float = 900.0
 
 
 def tv_data_mode() -> str:
-    """TV_DATA_MODE=delayed|realtime (default delayed). 'realtime' only when the TradingView
-    data tier feeding the webhook is licensed real-time. Yahoo is ALWAYS delayed."""
+    """Legacy TV_DATA_MODE flag (default delayed), kept for the data-mode
+    endpoint. It no longer grants a REAL-TIME label: TradingView data is
+    display-only, so only LICENSED_REALTIME_SOURCES can label REAL-TIME.
+    Yahoo is ALWAYS delayed."""
     mode = os.environ.get("TV_DATA_MODE", "delayed").strip().lower()
     return "realtime" if mode == "realtime" else "delayed"
 
@@ -270,14 +276,14 @@ def _human_age(seconds: float) -> str:
 
 def _label(snap: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
     """Measured-delay label. Never hard-code "10m": a Friday print served
-    on Saturday is STALE with its real age, and a real-time TradingView
-    print whose bar is minutes old is DELAYED, whatever the env flag says."""
+    on Saturday is STALE with its real age, and a licensed-feed print
+    minutes old is DELAYED, whatever any env flag says."""
     now = time.time() if now is None else now
     as_of = _safe_float(snap.get("price_as_of"))
     delay = (now - as_of) if as_of > 0 else None
     snap["delay_seconds"] = round(delay, 1) if delay is not None else None
-    is_tv = snap.get("source") == "tradingview:live"
-    if is_tv and tv_data_mode() == "realtime" and delay is not None and delay <= 180:
+    is_licensed = snap.get("source") in LICENSED_REALTIME_SOURCES
+    if is_licensed and delay is not None and delay <= 180:
         snap["data_mode"] = "realtime"
         snap["data_label"] = "REAL-TIME"
         snap["stale"] = False
@@ -297,16 +303,16 @@ def _label(snap: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
 
 
 def set_live_price(price: float, bar: Optional[Dict[str, Any]] = None,
-                   as_of: Optional[float] = None) -> None:
-    """Price pushed from the founder's own TradingView alert webhook.
+                   as_of: Optional[float] = None,
+                   source: str = "supplied:live") -> None:
+    """Price pushed by a licensed feed or the paper bridge's supplied tape.
 
-    Overrides the delayed Yahoo tape and, when the alert carries its
-    1-minute bar (open/high/low/close/volume + bar-open epoch), upserts
-    that bar so chart/indicators/Strategy B see the same tape as the
-    price — previously only the scalar price moved and every bar stayed
-    ~10 minutes behind. `as_of` is the bar-open epoch from the alert
-    ({{time}}), so measured delay stays honest when the TradingView
-    account itself is on delayed CME data."""
+    `source` names the caller honestly ("massive:live" for the licensed
+    feed, "supplied:paper-bridge" for bridge-supplied prices) — never
+    "tradingview:live": TradingView PRICE ingestion is disabled
+    (display-only, Terms \u00a73). When a 1-minute bar is carried it is
+    upserted so chart/indicators/Strategy B see the same tape as the
+    price. `as_of` is the print's own epoch so measured delay is honest."""
     fp = round(float(price), 2)
     now = time.time()
     bar_time = 0
@@ -342,13 +348,14 @@ def set_live_price(price: float, bar: Optional[Dict[str, Any]] = None,
             del _minute_bars[:-1500]
     _live_override["price"] = fp
     _live_override["ts"] = now
+    _live_override["source"] = source
     # Bar-open epoch is the print's own time; without a bar, arrival time
     # is all we know (delay then measures webhook age, labeled by mode).
     _live_override["as_of"] = float(as_of or bar_time or now)
 
 
 def get_last() -> Dict[str, Any]:
-    """Return cached snapshot (does not network). Prefers a fresh TradingView price."""
+    """Return cached snapshot (does not network). Prefers a fresh pushed price."""
     snap = dict(_last_tick)
     lp, ts = _live_override["price"], _live_override["ts"]
     if lp and time.time() - ts < LIVE_OVERRIDE_TTL_SECONDS:
@@ -357,7 +364,7 @@ def get_last() -> Dict[str, Any]:
             "price": lp, "close": lp,
             "change": round(lp - prev, 2) if prev else snap.get("change"),
             "change_percent": round((lp - prev) / prev * 100, 2) if prev else snap.get("change_percent"),
-            "source": "tradingview:live",
+            "source": _live_override.get("source") or "supplied:live",
             "price_as_of": _live_override.get("as_of") or ts,
             "fetched_at": ts,
             "stale": False,

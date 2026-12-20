@@ -235,7 +235,7 @@ Hard rules (founder directive, Nov 20, 2026 — paper-trading readiness):
   from its recorded inputs.
 - Simulated fills are marked ``fill_price_source = "SIMULATED"`` (the
   tape is set from the record's own price through the same
-  ``market_feed.set_live_price`` seam the TradingView PRICE action uses)
+  ``market_feed.set_live_price`` licensed-feed seam; TradingView PRICE disabled)
   and are never presented as market prices.
 - The Stage 2 engine holds ONE position. The bridge therefore allows at
   most one open bridge position at a time and rejects further qualified
@@ -2142,11 +2142,11 @@ class PaperBridge:
                         " flatten is 04:00 ET"))
 
         # 5) Simulated execution through the real Stage 2 engine. The
-        # tape is set from the record's own price via the same feed seam
-        # the TradingView PRICE action uses; the fill is therefore the
+        # tape is set from the record's own price via the licensed-feed seam
+        # (TradingView PRICE ingestion disabled Dec 20 2026); the fill is therefore the
         # record's price, marked SIMULATED in the journal.
         srv = self.server
-        srv.market_feed_set_live_price(float(entry_ref))
+        srv.market_feed_set_live_price(float(entry_ref), source="supplied:paper-bridge")
         # The fill price is a price supplied to the bridge: record it
         # on the durable tape (source: the record's own data
         # timestamp) so the scheduler and the recovery pass read one
@@ -2328,7 +2328,7 @@ class PaperBridge:
             else:
                 self._clear_reanchor_candidates()
             srv = self.server
-            srv.market_feed_set_live_price(float(price))
+            srv.market_feed_set_live_price(float(price), source="supplied:paper-bridge")
             return self._on_price_locked(price, ts)
 
     def _clear_reanchor_candidates(self) -> None:

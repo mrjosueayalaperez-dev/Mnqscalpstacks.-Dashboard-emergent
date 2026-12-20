@@ -91,7 +91,9 @@ def test_disabled_keeps_existing_sync_semantics(ctx, monkeypatch):
     assert c.post(L, json={"secret": DUMMY, "type": "buy", "price": "29900"}).json() == {"status": "blocked", "reason": "Kill switch active"}
 
 
-def test_price_action_unaffected_and_synchronous(ctx, monkeypatch):
+def test_price_action_disabled_410_no_workflow(ctx, monkeypatch):
+    # Dec 20 lawful-feed ruling: PRICE tape ingestion disabled
+    # (TradingView display-only) — 410 after secret verify, no workflow.
     c, _ = ctx
     monkeypatch.setenv("TEMPORAL_ENABLED", "true")
 
@@ -100,7 +102,8 @@ def test_price_action_unaffected_and_synchronous(ctx, monkeypatch):
 
     monkeypatch.setattr(ingest_client, "run_ingest", boom)
     r = c.post(P, json={"secret": DUMMY, "action": "PRICE", "price": 29912.5})
-    assert r.status_code == 200 and r.json() == {"ok": True, "action": "PRICE", "price": 29912.5}
+    assert r.status_code == 410
+    assert "display-only" in r.json()["detail"]
 
 
 def test_enabled_kill_switch_still_blocks_before_workflow(ctx, monkeypatch):

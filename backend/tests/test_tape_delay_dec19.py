@@ -1,10 +1,11 @@
-"""Tape-delay fix (Dec 19, 2026): measured delay, honest labels, TV bars.
+"""Tape-delay fix (Dec 19, 2026) + lawful-feed ruling (Dec 20, 2026).
 
-No free lawful real-time CME API exists; the route is the founder's own
-TradingView PRICE webhook. These tests pin: measured delay from the
-print's own timestamp, STALE (not "DELAYED 10m") for old prints, TV bar
-upsert + Yahoo merge not rolling fresher bars back, and freshness/exit
-gates judging print age rather than fetch time.
+TradingView PRICE ingestion is DISABLED (display-only, Terms \u00a73);
+only a licensed API source (massive:live) may label REAL-TIME, and
+supplied prices name their caller. These tests pin: measured delay
+from the print's own timestamp, STALE (not "DELAYED 10m") for old
+prints, bar upsert + Yahoo merge not rolling fresher bars back, and
+freshness/exit gates judging print age rather than fetch time.
 """
 import time
 
@@ -18,6 +19,7 @@ def mf(monkeypatch):
     monkeypatch.setitem(market_feed._live_override, "price", None)
     monkeypatch.setitem(market_feed._live_override, "ts", 0.0)
     monkeypatch.setitem(market_feed._live_override, "as_of", 0.0)
+    monkeypatch.setitem(market_feed._live_override, "source", "supplied:live")
     monkeypatch.setitem(market_feed._last_tick, "source", "yahoo:NQ=F")
     monkeypatch.setitem(market_feed._last_tick, "price", 28000.0)
     monkeypatch.delenv("TV_DATA_MODE", raising=False)
@@ -42,14 +44,14 @@ def test_weekend_print_is_stale_not_delayed_10m(mf, monkeypatch):
     assert mf.exit_monitor_price(s) is None
 
 
-def test_tv_bar_upsert_and_measured_realtime(mf, monkeypatch):
-    monkeypatch.setenv("TV_DATA_MODE", "realtime")
+def test_licensed_bar_upsert_and_measured_realtime(mf, monkeypatch):
     bar_t = int(time.time()) // 60 * 60
     mf.set_live_price(28010.25, bar={"time": bar_t * 1000, "open": 28000,
                                      "high": 28012, "low": 27999,
-                                     "close": 28010.25, "volume": 42})
+                                     "close": 28010.25, "volume": 42},
+                      source="massive:live")
     s = mf.get_last()
-    assert s["source"] == "tradingview:live"
+    assert s["source"] == "massive:live"
     assert s["data_label"] == "REAL-TIME"
     assert s["price_as_of"] == bar_t
     bars = mf.get_bars()
@@ -57,17 +59,19 @@ def test_tv_bar_upsert_and_measured_realtime(mf, monkeypatch):
     # Same forming bar updates in place, widening the range.
     mf.set_live_price(28020.0, bar={"time": bar_t, "open": 28000,
                                     "high": 28021, "low": 27999,
-                                    "close": 28020.0, "volume": 50})
+                                    "close": 28020.0, "volume": 50},
+                      source="massive:live")
     bars = mf.get_bars()
     assert len(bars) == 1 and bars[0]["high"] == 28021 and bars[0]["volume"] == 50
 
 
-def test_tv_delayed_account_stays_delayed_even_if_flag_realtime(mf, monkeypatch):
-    # Delayed-entitlement account: bar-open is ~10m old, label must not
-    # claim REAL-TIME just because the env flag was flipped early.
+def test_old_licensed_print_stays_delayed(mf, monkeypatch):
+    # Bar-open ~10m old: label must not claim REAL-TIME even for a
+    # licensed source, and TV_DATA_MODE=realtime grants nothing.
     monkeypatch.setenv("TV_DATA_MODE", "realtime")
     bar_t = int(time.time()) - 600
-    mf.set_live_price(28010.0, bar={"time": bar_t, "close": 28010.0})
+    mf.set_live_price(28010.0, bar={"time": bar_t, "close": 28010.0},
+                      source="massive:live")
     s = mf.get_last()
     assert s["data_label"] == "DELAYED ~10m"
     assert s["data_mode"] == "delayed"
