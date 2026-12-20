@@ -83,6 +83,8 @@ export default function TraderIntelligence() {
     catch (e) { return []; }
   });
   const [teacherWake, setTeacherWake] = useState(0);
+  const [teacherStop, setTeacherStop] = useState(0);
+  const [teacherHandsFree, setTeacherHandsFree] = useState(false);
   const [voiceMsg, setVoiceMsg] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(
     () => localStorage.getItem("enforcer_auto_speak") !== "0"
@@ -654,6 +656,22 @@ export default function TraderIntelligence() {
     startConversation(greeting);
   };
 
+  // Press-the-avatar toggle (founder Dec 20): press Enforcer face ->
+  // alive (greeting, lip-sync, hands-free); press again -> stop.
+  const toggleEnforcerAvatar = () => {
+    if (handsFreeRef.current && slotRef.current === "trader") stopConversation();
+    else wakeEnforcer();
+  };
+  const toggleTeacherFace = () => {
+    unlockSpeech();
+    if (slot === "teacher" && teacherHandsFree) {
+      setTeacherStop((n) => n + 1);
+      return;
+    }
+    setSlot("teacher");
+    setTeacherWake((n) => n + 1);
+  };
+
   const listen = () => {
     if (!openRef.current || slotRef.current !== "trader") return;
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -770,15 +788,20 @@ export default function TraderIntelligence() {
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span
-                className={`relative shrink-0 rounded-full p-[2px] ${
+              <button
+                type="button"
+                onClick={toggleEnforcerAvatar}
+                aria-pressed={handsFree && slot === "trader"}
+                aria-label={`${handsFree && slot === "trader" ? VOICE_COPY[lang].pressAvatarStop : VOICE_COPY[lang].pressAvatar} — ${t.title}`}
+                title={handsFree && slot === "trader" ? VOICE_COPY[lang].pressAvatarStop : VOICE_COPY[lang].pressAvatar}
+                className={`relative shrink-0 cursor-pointer rounded-full p-[2px] transition-all duration-300 hover:scale-[1.04] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#34C759] ${
                   speaking
                     ? "bg-[#34C759] shadow-[0_0_18px_rgba(52,199,89,0.75)]"
                     : listening
                       ? "bg-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.75)]"
-                      : "bg-gradient-to-br from-[#34C759] to-[#d4af37]"
+                      : "bg-gradient-to-br from-[#34C759] to-[#d4af37] shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
                 }`}
-                data-testid="enforcer-avatar-ring"
+                data-testid="enforcer-avatar-press"
                 data-avatar-state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
               >
                 <img
@@ -794,14 +817,18 @@ export default function TraderIntelligence() {
                   state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                   viseme={viseme}
                 />
-              </span>
+                <span aria-hidden="true" data-testid="enforcer-avatar-dot"
+                  className={`absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-[#0D0D0F] ${listening ? "bg-amber-400" : speaking ? "bg-[#34C759]" : handsFree && slot === "trader" ? "bg-emerald-400" : "bg-zinc-500"}`} />
+              </button>
               <div>
               <h2 className="text-sm font-black tracking-wide text-white">{t.title}</h2>
               <p className="text-[0.6rem] font-bold tracking-wider text-[#34C759]" data-testid="enforcer-avatar-role">
                 {t.avatarRole}
               </p>
               <p className="text-[0.6rem] text-zinc-400" data-testid="enforcer-avatar-status" aria-live="polite">
-                {avatarStatus}
+                {avatarStatus} · {slot === "teacher"
+                  ? (teacherHandsFree ? VOICE_COPY[lang].pressAvatarStop : VOICE_COPY[lang].pressAvatar)
+                  : (handsFree ? VOICE_COPY[lang].pressAvatarStop : VOICE_COPY[lang].pressAvatar)}
               </p>
               <p className="text-[0.65rem] text-zinc-400">{t.subtitle}</p>
               <p className="mt-0.5 text-[0.6rem] font-bold tracking-wider text-amber-400">
@@ -830,7 +857,8 @@ export default function TraderIntelligence() {
               the conversation (shared history, panels stay mounted) */}
           <div className="mt-2 flex items-center justify-center gap-3" data-testid="character-duo">
             <button
-              onClick={() => { unlockSpeech(); setSlot("teacher"); setTeacherWake((n) => n + 1); }}
+              onClick={toggleTeacherFace}
+              aria-label={`${slot === "teacher" && teacherHandsFree ? VOICE_COPY[lang].pressAvatarStop : VOICE_COPY[lang].pressAvatar} — TEACHER`}
               data-testid="character-teacher-face"
               aria-pressed={slot === "teacher"}
               className="flex flex-col items-center gap-0.5"
@@ -841,7 +869,8 @@ export default function TraderIntelligence() {
             </button>
             <span className="text-[0.6rem] font-black text-zinc-500">⇄</span>
             <button
-              onClick={wakeEnforcer}
+              onClick={toggleEnforcerAvatar}
+              aria-label={`${slot === "trader" && handsFree ? VOICE_COPY[lang].pressAvatarStop : VOICE_COPY[lang].pressAvatar} — ${t.title}`}
               data-testid="character-enforcer-face"
               aria-pressed={slot === "trader"}
               className="flex flex-col items-center gap-0.5"
@@ -897,6 +926,8 @@ export default function TraderIntelligence() {
               onSwitchToEnforcer={() => { setSlot("trader"); pickRole("command"); }}
               highlightSection={showSection}
               wakeSignal={teacherWake}
+              stopSignal={teacherStop}
+              onConversationChange={setTeacherHandsFree}
             />
           </div>
           <div className={slot === "trader" ? "" : "hidden"}>
@@ -1064,7 +1095,7 @@ export default function TraderIntelligence() {
                   className="min-w-0 flex-1 rounded-sm border border-white/15 bg-black/60 px-2 py-1.5 text-xs text-white placeholder:text-zinc-500"
                 />
                 <button
-                  onClick={handsFree ? stopConversation : startConversation}
+                  onClick={toggleEnforcerAvatar}
                   disabled={busy}
                   data-testid="trader-intel-voice"
                   aria-label={t.voice}
@@ -1206,16 +1237,6 @@ export default function TraderIntelligence() {
                 </div>
               )}
 
-              <button
-                onClick={handsFree ? stopConversation : startConversation}
-                data-testid="enforcer-talk-hands-free"
-                aria-pressed={handsFree}
-                className={`mt-2 w-full rounded-sm px-3 py-2 text-xs font-black tracking-wide ${handsFree ? "bg-red-500/90 text-white" : "bg-[#34C759] text-black"}`}
-              >
-                🎙 {handsFree ? VOICE_COPY[lang].stopTalk : VOICE_COPY[lang].talk}
-                {" · "}{VOICE_COPY[lang].micState[listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"]}
-              </button>
-              <p className="mt-1 text-[0.62rem] leading-relaxed text-zinc-500">{VOICE_COPY[lang].talkHint}</p>
               <label className="mt-2 flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
                 <input
                   type="checkbox"
@@ -1231,21 +1252,10 @@ export default function TraderIntelligence() {
                 />
                 {t.autoSpeak}
               </label>
-              <label className="mt-1 flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
-                <input
-                  type="checkbox"
-                  checked={handsFree}
-                  onChange={(e) => {
-                    if (e.target.checked) startConversation();
-                    else stopConversation();
-                  }}
-                  data-testid="enforcer-hands-free"
-                />
-                {VOICE_COPY[lang].handsFree}
-                <span data-testid="enforcer-mic-state" aria-live="polite">
-                  · {VOICE_COPY[lang].micState[listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"]}
-                </span>
-              </label>
+              <p className="mt-1 text-[0.62rem] text-zinc-500" data-testid="enforcer-mic-state" aria-live="polite">
+                {VOICE_COPY[lang].micState[listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"]}
+                {" · "}{handsFree ? VOICE_COPY[lang].pressAvatarStop : VOICE_COPY[lang].pressAvatar}
+              </p>
               <button
                 onClick={() => { unlockSpeech(); speakText(VOICE_COPY[lang].voiceTestLine); }}
                 data-testid="enforcer-voice-test"

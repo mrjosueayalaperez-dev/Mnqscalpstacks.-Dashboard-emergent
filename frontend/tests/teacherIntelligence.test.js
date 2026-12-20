@@ -102,11 +102,11 @@ test("components carry character markers and voice loop wiring", () => {
   const dir = path.join(__dirname, "../src/components/dashboard");
   const teacherSrc = fs.readFileSync(path.join(dir, "TeacherIntelligence.js"), "utf8");
   const dockSrc = fs.readFileSync(path.join(dir, "TraderIntelligence.js"), "utf8");
-  for (const marker of ["teacher-roles", "teacher-avatar-mouth", "teacher-hands-free",
+  for (const marker of ["teacher-roles", "teacher-avatar-mouth", "teacher-avatar-press",
                         "teacher-to-enforcer", 'persona: "teacher"', "teacher-followups"]) {
     assert.ok(teacherSrc.includes(marker), marker);
   }
-  for (const marker of ["character-duo", "enforcer-avatar-mouth", "enforcer-hands-free",
+  for (const marker of ["character-duo", "enforcer-avatar-mouth", "enforcer-avatar-press",
                         "teacher-avatar-toggle", "enforcer-followups", "TeacherIntelligence"]) {
     assert.ok(dockSrc.includes(marker), marker);
   }
