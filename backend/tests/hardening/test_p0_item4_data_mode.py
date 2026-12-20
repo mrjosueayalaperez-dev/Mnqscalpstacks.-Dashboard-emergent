@@ -10,6 +10,8 @@ def mf(monkeypatch):
     monkeypatch.setitem(market_feed._last_tick, "source", "yahoo:NQ=F")
     monkeypatch.setitem(market_feed._last_tick, "price", 20000.0)
     monkeypatch.setitem(market_feed._live_override, "price", None)
+    monkeypatch.setitem(market_feed._live_override, "as_of", 0.0)
+    monkeypatch.setitem(market_feed._last_tick, "price_as_of", 0.0)
     return market_feed
 
 
@@ -23,7 +25,7 @@ def test_yahoo_always_delayed(mf, monkeypatch, mode):
     assert s["data_mode"] == "delayed" and s["data_label"] == "DELAYED 10m"
 
 
-@pytest.mark.parametrize("mode,label", [(None, "DELAYED 10m"), ("delayed", "DELAYED 10m"), ("bogus", "DELAYED 10m"), ("realtime", "REAL-TIME")])
+@pytest.mark.parametrize("mode,label", [(None, "DELAYED ~1m"), ("delayed", "DELAYED ~1m"), ("bogus", "DELAYED ~1m"), ("realtime", "REAL-TIME")])  # measured delay (Dec 19): fresh print, delayed mode
 def test_tradingview_tape_follows_flag(mf, monkeypatch, mode, label):
     if mode is None:
         monkeypatch.delenv("TV_DATA_MODE", raising=False)

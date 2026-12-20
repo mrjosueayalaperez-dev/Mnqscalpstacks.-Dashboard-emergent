@@ -93,9 +93,11 @@ def last_completed(bars: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return dict(bars[-1]) if bars else None
 
 
-# Snapshot timestamp fields, in preference order. market_feed.get_last() stamps
-# `fetched_at` (epoch seconds); bar-shaped snapshots carry `time` (epoch seconds).
-_SNAPSHOT_TS_FIELDS = ("fetched_at", "time", "as_of", "timestamp")
+# Snapshot timestamp fields, in preference order. `price_as_of` is the
+# print's own epoch (market_feed); `fetched_at` is only when we fetched
+# it — Yahoo re-serves Friday's print all weekend with a fresh
+# fetched_at, so fetched_at must never outrank the print time.
+_SNAPSHOT_TS_FIELDS = ("price_as_of", "time", "as_of", "timestamp", "fetched_at")
 
 
 def snapshot_freshness(snap: Optional[Dict[str, Any]], now: Optional[datetime] = None) -> Tuple[bool, str]:
