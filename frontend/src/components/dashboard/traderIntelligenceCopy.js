@@ -526,7 +526,22 @@ function buildFallbackAnswer(mode, question, payload, lang, role) {
     return [head, refusal, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
   }
   if (!ctx && mode !== "tour") {
-    return [head, t.unavailable, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
+    // Dec 20 founder defect: typed Enforcer returned NOTHING when the
+    // gateway/auth/context path failed. The scripted answer must
+    // still answer Teach/Watch/Command in EN/ES from standing rules
+    // (no invented live numbers) and say live context is unavailable.
+    const roleLine = (mode === "teach" || role === "teach")
+      ? (lang === "es"
+        ? "TEACH: lección de hoy — evidencia → interpretación → riesgo → diario. Límite del rango 15m o centro (centro = ESPERAR); 1 MNQ, riesgo planificado máximo $369, pérdida diaria máxima $600, objetivo en el límite opuesto, stop nunca se amplía. Pregúntame por VWAP/EMA, la regla de las seis puertas o revisa tu última operación paper."
+        : "TEACH: today's lesson — evidence → interpretation → risk → journal. 15m range boundary or mid-range (mid-range = WAIT); 1 MNQ, max planned risk $369, $600 daily max loss, target the opposite boundary, stop never widened. Ask me about VWAP/EMA, the Six Gates, or review your last paper trade.")
+      : (mode === "command" || role === "command")
+      ? (lang === "es"
+        ? "COMMAND: buscar devuelve evidencia, no una orden. Comprar/vender solo prepara una tarjeta paper/entrenamiento de 1 MNQ con verificaciones visibles; nada se envía hasta que digas confirmo paper. Sin bróker, sin Apex, sin dinero real; riesgo máximo $369 y $600 diario. Ejemplo: Compra 1 MNQ paper stop 40 objetivo 120."
+        : "COMMAND: search returns evidence, not an order. Buy/sell only prepares a 1 MNQ paper/training card with visible risk checks; nothing is sent until you say confirm paper. No broker, no Apex, no live money; $369 max risk and $600 daily. Example: Buy 1 MNQ paper stop 40 target 120.")
+      : (lang === "es"
+        ? "WATCH: estoy vigilando el panel en modo paper. Sin contexto en vivo en este ciclo no invento precios ni posiciones: revisa la cinta y el diario en pantalla, y pregúntame qué significa cualquier sección. Reglas firmes: 1 MNQ, $369 máximo por operación, $600 diario, centro del rango = ESPERAR."
+        : "WATCH: I am watching the dashboard in paper mode. With no live context this cycle I invent no prices or positions: check the tape and journal on screen, and ask me what any section means. Firm rules: 1 MNQ, $369 max per trade, $600 daily, mid-range = WAIT.");
+    return [head, roleLine, "", t.unavailable, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
   }
   let body = [];
   if (mode === "teach" || role === "teach") {

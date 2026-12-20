@@ -17,7 +17,7 @@ import {
   parseConfirmation,
   evaluateCommandRisk,
 } from "./enforcerCommand";
-import { SECTION_TARGETS, parseVoiceControl } from "./enforcerVoiceControl";
+import { SECTION_TARGETS, parseVoiceControl, parseNavigationIntent, sectionAnswer } from "./enforcerVoiceControl";
 import {
   ENFORCER_ROLES,
   normalizeEnforcerRole,
@@ -25,7 +25,8 @@ import {
 } from "./enforcerRoles";
 import TeacherIntelligence from "./TeacherIntelligence";
 import { TEACHER_AVATAR_SRC, TEACHER_AVATAR_ALT } from "./teacherRoles";
-import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten } from "./characterVoice";
+import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel } from "./characterVoice";
+import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -76,10 +77,15 @@ export default function TraderIntelligence() {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [history, setHistory] = useState([]);
+  const [viseme, setViseme] = useState(REST_VISEME);
+  const [history, setHistory] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("enforcer_history") || "[]").slice(-12); }
+    catch (e) { return []; }
+  });
+  const [teacherWake, setTeacherWake] = useState(0);
   const [voiceMsg, setVoiceMsg] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(
-    () => localStorage.getItem("enforcer_auto_speak") === "1"
+    () => localStorage.getItem("enforcer_auto_speak") !== "0"
   );
   const [handsFree, setHandsFree] = useState(
     () => localStorage.getItem("enforcer_hands_free") === "1"
@@ -107,11 +113,17 @@ export default function TraderIntelligence() {
   const autoSpeakRef = useRef(autoSpeak);
   autoSpeakRef.current = autoSpeak;
   const lastAskRef = useRef(0);
+  const lastSectionRef = useRef(null);
   const t = COPY[lang];
   busyRef.current = busy || commandBusy;
   speakingRef.current = speaking;
   openRef.current = open;
   slotRef.current = slot;
+
+  useEffect(() => {
+    try { localStorage.setItem("enforcer_history", JSON.stringify(history.slice(-12))); }
+    catch (e) { /* storage full/blocked: thread still lives in memory */ }
+  }, [history]);
 
   const pickLang = useCallback((code) => {
     setLang(code);
@@ -127,7 +139,7 @@ export default function TraderIntelligence() {
 
   const fetchPayload = useCallback(async () => {
     const get = (path) =>
-      axios.get(`${API}${path}`, { withCredentials: true, timeout: 20000 })
+      axios.get(`${API}${path}`, { withCredentials: true, timeout: 7000 })
         .then((r) => r.data)
         .catch(() => null);
     const [agentContext, gamma, operator, journal] = await Promise.all([
@@ -176,43 +188,37 @@ export default function TraderIntelligence() {
 
   const exitWalkthrough = useCallback(() => {
     clearHighlight();
-    try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+    try { stopCharacterSpeech(); setViseme(REST_VISEME); } catch (e) { /* noop */ }
     setSpeaking(false);
     setWalkStep(null);
   }, [clearHighlight]);
 
   const speakText = useCallback(
     (text, opts = {}) => {
-      try {
-        if (!text || !window.speechSynthesis) return;
-        const profile = voiceProfile("enforcer"); // deeper/firmer than Teacher
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = profile.synthesisLang[lang];
-        utter.pitch = profile.pitch;
-        utter.rate = adjustedRate(profile.rate, rateFactorRef.current);
-        const voices = window.speechSynthesis.getVoices() || [];
-        const male = voices.find(
-          (v) =>
-            v.lang && v.lang.startsWith(lang) &&
-            /male|david|daniel|jorge|diego|carlos/i.test(v.name)
-        );
-        if (male) utter.voice = male;
-        if (!opts.keepLast) lastSpokenRef.current = text;
-        utter.onend = () => {
+      if (!text) return;
+      if (!opts.keepLast) lastSpokenRef.current = text;
+      setSpeaking(true);
+      speakingRef.current = true;
+      speakCharacter({
+        character: "enforcer",
+        lang,
+        text,
+        rateFactor: rateFactorRef.current,
+        onViseme: setViseme,
+        onError: (kind) => {
+          setVoiceMsg(kind === "blocked" || kind === "unsupported"
+            ? VOICE_COPY[lang].voiceBlocked
+            : VOICE_COPY[lang].voiceError);
+        },
+        onEnd: () => {
           setSpeaking(false);
           speakingRef.current = false;
-          // Conversational loop: speak -> listen for follow-up.
+          setViseme(REST_VISEME);
           if (shouldRelisten({ handsFree: handsFreeRef.current, active: openRef.current && slotRef.current === "trader", busy: busyRef.current, speaking: false, stopped: conversationStoppedRef.current })) {
             window.setTimeout(() => listenRef.current && listenRef.current(), 350);
           }
-        };
-        utter.onerror = () => { setSpeaking(false); speakingRef.current = false; };
-        setSpeaking(true);
-        window.speechSynthesis.speak(utter);
-      } catch (e) {
-        setSpeaking(false);
-      }
+        },
+      });
     },
     [lang]
   );
@@ -357,32 +363,51 @@ export default function TraderIntelligence() {
 
   const showSection = useCallback(
     (section, who) => {
-      clearHighlight();
       const targets = SECTION_TARGETS[section] || [];
-      let el = null;
-      for (const id of targets) {
-        el = document.querySelector(`[data-testid="${id}"]`);
-        if (el) break;
+      const find = () => {
+        for (const id of targets) {
+          const el = document.querySelector(`[data-testid="${id}"]`) ||
+            document.getElementById(id);
+          if (el && el.getClientRects().length) return el;
+        }
+        return null;
+      };
+      let el = find();
+      if (!el) {
+        // Section may live inside collapsed More Tools (phone +
+        // desktop): expand it once, then look again.
+        const toggle = document.querySelector('[data-testid="more-tools-toggle"]');
+        if (toggle && !document.querySelector('[data-testid="more-tools-content"]')) {
+          toggle.click();
+          el = find();
+        }
       }
-      if (!el) return false;
-      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-      el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
-      el.dataset.enforcerPrevOutline = el.style.outline || "";
-      el.dataset.enforcerPrevShadow = el.style.boxShadow || "";
-      el.style.outline = who === "teacher" ? "2px solid #d4af37" : "2px solid #34C759";
-      el.style.outlineOffset = "3px";
-      el.style.boxShadow = who === "teacher"
-        ? "0 0 0 4px rgba(30,58,95,0.65), 0 0 24px rgba(212,175,55,0.45)"
-        : "0 0 0 4px rgba(212,175,55,0.35), 0 0 24px rgba(52,199,89,0.35)";
-      highlightRef.current = el;
-      window.setTimeout(clearHighlight, 6000);
-      return true;
+      const paint = (node) => {
+        clearHighlight();
+        const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        node.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+        node.dataset.enforcerPrevOutline = node.style.outline || "";
+        node.dataset.enforcerPrevShadow = node.style.boxShadow || "";
+        node.style.outline = who === "teacher" ? "3px solid #d4af37" : "3px solid #34C759";
+        node.style.outlineOffset = "3px";
+        node.style.boxShadow = who === "teacher"
+          ? "0 0 0 5px rgba(30,58,95,0.65), 0 0 28px rgba(212,175,55,0.55)"
+          : "0 0 0 5px rgba(212,175,55,0.35), 0 0 28px rgba(52,199,89,0.45)";
+        highlightRef.current = node;
+        window.setTimeout(clearHighlight, 8000);
+      };
+      if (el) { paint(el); return true; }
+      // Late-render retry (chart mode switch / lazy panel): the
+      // spoken answer goes out now, highlight lands when it mounts.
+      window.setTimeout(() => { const late = find(); if (late) paint(late); }, 450);
+      return false;
     },
     [clearHighlight]
   );
 
   const ask = useCallback(
     async (askMode, askQuestion, askRole) => {
+      unlockSpeech(); // typed/Enter/tap is the gesture that frees TTS
       let roleForAsk = normalizeEnforcerRole(askRole || intelligenceRole);
       const spoken = String(askQuestion || "").trim();
       if (spoken) {
@@ -390,7 +415,7 @@ export default function TraderIntelligence() {
         if (meta) {
           const v = VOICE_COPY[lang];
           if (meta === "stop") {
-            try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+            try { stopCharacterSpeech(); setViseme(REST_VISEME); } catch (e) { /* noop */ }
             setSpeaking(false);
             setVoiceMsg(v.stopped);
           } else if (meta === "repeat") {
@@ -420,6 +445,26 @@ export default function TraderIntelligence() {
         }
         if (pendingCommand && confirmation === "cancel") {
           cancelCommand();
+          return;
+        }
+        const nav = parseNavigationIntent(spoken, lastSectionRef.current);
+        if (nav) {
+          // Dec 20 acceptance: show/go/open/explain + section always
+          // answers + scrolls/highlights, spoken, in thread memory.
+          setSlot("trader");
+          exitWalkthrough();
+          let text;
+          if (nav.type === "clarify") {
+            text = sectionAnswer("clarify", lang, true);
+          } else {
+            lastSectionRef.current = nav.section;
+            const shown = showSection(nav.section);
+            text = sectionAnswer(nav.section, lang, shown);
+          }
+          setAnswer(text);
+          setSource(t.sourceScripted);
+          setHistory((h) => [...h.slice(-11), { q: spoken, a: text, who: "enforcer" }]);
+          if (autoSpeakRef.current || handsFreeRef.current) speakText(cleanForSpeech(text));
           return;
         }
         const routed = classifyEnforcerRole(spoken);
@@ -454,28 +499,24 @@ export default function TraderIntelligence() {
           await prepareCommand(command);
           return;
         }
-        const control = parseVoiceControl(spoken);
+        const control = parseVoiceControl(spoken, lastSectionRef.current);
         if (control) {
           if (control.type === "stop_speaking") {
-            try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+            try { stopCharacterSpeech(); setViseme(REST_VISEME); } catch (e) { /* noop */ }
             setSpeaking(false);
             return;
           }
           if (control.type === "language") { pickLang(control.lang); return; }
           if (control.type === "slot") { setSlot(control.slot); return; }
-          if (control.type === "show") {
+          if (control.type === "show" || control.type === "clarify") {
             setSlot("trader");
-            const shown = showSection(control.section);
-            setAnswer(
-              shown
-                ? (lang === "es"
-                    ? `Te muestro: ${control.section}. Pregúntame qué significa o qué está pasando ahí.`
-                    : `Showing you: ${control.section}. Ask me what it means or what is happening there.`)
-                : (lang === "es"
-                    ? `No encontré la sección ${control.section} en esta vista — nada inventado.`
-                    : `I could not find the ${control.section} section in this view — nothing invented.`)
-            );
+            const shown = control.section ? showSection(control.section) : true;
+            if (control.section) lastSectionRef.current = control.section;
+            const text = sectionAnswer(control.section || "clarify", lang, shown);
+            setAnswer(text);
             setSource(t.sourceScripted);
+            setHistory((h) => [...h.slice(-11), { q: spoken, a: text, who: "enforcer" }]);
+            if (autoSpeakRef.current || handsFreeRef.current) speakText(cleanForSpeech(text));
             return;
           }
           if (control.type === "mode") {
@@ -492,11 +533,17 @@ export default function TraderIntelligence() {
           }
         }
       }
-      const now = Date.now();
-      if (busy || now - lastAskRef.current < 1500) return; // client rate limit
-      lastAskRef.current = now;
+      if (busy) {
+        // Never swallow a typed question silently (Dec 20 defect).
+        setVoiceMsg(t.thinking);
+        return;
+      }
+      lastAskRef.current = Date.now();
       setBusy(true);
       setSource("");
+      // Immediate visible acknowledgement — the panel must react
+      // the moment Enter/Ask is pressed, not up to a minute later.
+      setAnswer(t.thinking);
       let text = "";
       let src = "";
       try {
@@ -509,17 +556,32 @@ export default function TraderIntelligence() {
             language: lang,
             history: history.slice(-6),
           },
-          { withCredentials: true, timeout: 45000 }
+          { withCredentials: true, timeout: 18000 }
         );
-        text = res.data.answer || "";
-        src = res.data.source || "";
+        text = String((res.data && res.data.answer) || "").trim();
+        src = (res.data && res.data.source) || "";
+        if (!text) throw new Error("empty gateway answer");
       } catch (e) {
-        // Backend not deployed yet / AI unavailable / signed out:
-        // honest SCRIPTED/CONTEXT from the same real read surfaces.
-        text = await fallback(askMode, askQuestion, roleForAsk);
+        // Gateway/auth/timeout/empty: VISIBLE reason + labeled
+        // SCRIPTED/CONTEXT answer. Context fetch is time-boxed;
+        // even with no context the local role answer still replies.
+        setVoiceMsg(`${VOICE_COPY[lang].gatewayFallback} (${gatewayErrorLabel(e, lang)})`);
+        try {
+          text = await Promise.race([
+            fallback(askMode, askQuestion, roleForAsk),
+            new Promise((resolve) => window.setTimeout(
+              () => resolve(buildFallbackAnswer(askMode, askQuestion, null, lang, roleForAsk)), 7000)),
+          ]);
+        } catch (err) {
+          text = buildFallbackAnswer(askMode, askQuestion, null, lang, roleForAsk);
+        }
         src = t.sourceScripted;
       } finally {
         setBusy(false);
+      }
+      if (!String(text || "").trim()) {
+        text = buildFallbackAnswer(askMode, askQuestion, null, lang, roleForAsk);
+        src = t.sourceScripted;
       }
       setAnswer(text);
       setSource(src);
@@ -537,10 +599,11 @@ export default function TraderIntelligence() {
 
   const speak = () => {
     if (speaking) {
-      window.speechSynthesis?.cancel();
+      stopCharacterSpeech(); setViseme(REST_VISEME);
       setSpeaking(false);
       return;
     }
+    unlockSpeech();
     speakText(cleanForSpeech(answer));
   };
 
@@ -551,14 +614,14 @@ export default function TraderIntelligence() {
     localStorage.setItem("enforcer_hands_free", "0");
     try { recognitionRef.current?.abort(); } catch (e) { /* noop */ }
     recognitionRef.current = null;
-    try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+    try { stopCharacterSpeech(); setViseme(REST_VISEME); } catch (e) { /* noop */ }
     setListening(false);
     setSpeaking(false);
     speakingRef.current = false;
     if (announce) setVoiceMsg(VOICE_COPY[lang].handsFreeOff);
   };
 
-  const startConversation = () => {
+  const startConversation = (greetingText) => {
     // ONE tap (founder Dec 20): enable spoken answers + hands-free
     // listening together, then listen immediately. The browser may
     // ask microphone permission on this first tap only.
@@ -570,7 +633,24 @@ export default function TraderIntelligence() {
     handsFreeRef.current = true;
     localStorage.setItem("enforcer_hands_free", "1");
     setVoiceMsg(VOICE_COPY[lang].handsFreeOn);
-    listen();
+    // Wake greeting is spoken first (lip-sync); onEnd relistens
+    // hands-free, so the mic never hears the greeting itself.
+    if (greetingText) speakText(greetingText);
+    else listen();
+  };
+
+  const wakeEnforcer = () => {
+    unlockSpeech();
+    openRef.current = true;
+    slotRef.current = "trader";
+    setOpen(true);
+    setSlot("trader");
+    const greeting = lang === "es"
+      ? "Soy EL EJECUTOR. Te escucho — pregúntame natural, o di muéstrame los indicadores."
+      : "I am THE ENFORCER. I am listening — ask me naturally, or say show me the indicators.";
+    setAnswer(greeting);
+    setSource(t.sourceScripted);
+    startConversation(greeting);
   };
 
   const listen = () => {
@@ -583,7 +663,7 @@ export default function TraderIntelligence() {
     }
     if (recognitionRef.current) return;
     if (speakingRef.current) { // barge-in: interrupt myself, listen to you
-      try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+      try { stopCharacterSpeech(); setViseme(REST_VISEME); } catch (e) { /* noop */ }
       setSpeaking(false);
       speakingRef.current = false;
       setVoiceMsg(VOICE_COPY[lang].bargeIn);
@@ -708,16 +788,12 @@ export default function TraderIntelligence() {
                     speaking ? "animate-pulse" : ""
                   } motion-reduce:animate-none`}
                 />
-                {speaking && (
-                  <span
-                    aria-hidden="true"
-                    data-testid="enforcer-avatar-mouth"
-                    className="absolute bottom-[13px] left-1/2 h-[5px] w-[18px] -translate-x-1/2 rounded-full bg-black/70 motion-reduce:animate-none"
-                    style={{ animation: "mqEnforcerMouth .34s ease-in-out infinite" }}
-                  />
-                )}
+                <MouthOverlay
+                  testId="enforcer-avatar-mouth"
+                  state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                  viseme={viseme}
+                />
               </span>
-              <style>{"@keyframes mqEnforcerMouth{0%,100%{transform:translateX(-50%) scaleX(.5)}50%{transform:translateX(-50%) scaleX(1.2)}}"}</style>
               <div>
               <h2 className="text-sm font-black tracking-wide text-white">{t.title}</h2>
               <p className="text-[0.6rem] font-bold tracking-wider text-[#34C759]" data-testid="enforcer-avatar-role">
@@ -753,7 +829,7 @@ export default function TraderIntelligence() {
               the conversation (shared history, panels stay mounted) */}
           <div className="mt-2 flex items-center justify-center gap-3" data-testid="character-duo">
             <button
-              onClick={() => setSlot("teacher")}
+              onClick={() => { unlockSpeech(); setSlot("teacher"); setTeacherWake((n) => n + 1); }}
               data-testid="character-teacher-face"
               aria-pressed={slot === "teacher"}
               className="flex flex-col items-center gap-0.5"
@@ -764,13 +840,18 @@ export default function TraderIntelligence() {
             </button>
             <span className="text-[0.6rem] font-black text-zinc-500">⇄</span>
             <button
-              onClick={() => setSlot("trader")}
+              onClick={wakeEnforcer}
               data-testid="character-enforcer-face"
               aria-pressed={slot === "trader"}
               className="flex flex-col items-center gap-0.5"
             >
-              <img src={ENFORCER_AVATAR_SRC} alt={ENFORCER_AVATAR_ALT}
-                className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
+              <span className="relative inline-block shrink-0">
+                <img src={ENFORCER_AVATAR_SRC} alt={ENFORCER_AVATAR_ALT}
+                  className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
+                <MouthOverlay small testId="enforcer-duo-mouth"
+                  state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                  viseme={viseme} />
+              </span>
               <span className="text-[0.55rem] font-black tracking-widest text-[#34C759]">{t.traderSlot}</span>
             </button>
           </div>
@@ -814,6 +895,7 @@ export default function TraderIntelligence() {
               onHistory={(turn) => setHistory((h) => [...h.slice(-11), turn])}
               onSwitchToEnforcer={() => { setSlot("trader"); pickRole("command"); }}
               highlightSection={showSection}
+              wakeSignal={teacherWake}
             />
           </div>
           <div className={slot === "trader" ? "" : "hidden"}>
@@ -1163,16 +1245,24 @@ export default function TraderIntelligence() {
                   · {VOICE_COPY[lang].micState[listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"]}
                 </span>
               </label>
+              <button
+                onClick={() => { unlockSpeech(); speakText(VOICE_COPY[lang].voiceTestLine); }}
+                data-testid="enforcer-voice-test"
+                className="mt-1.5 rounded-sm border border-[#34C759]/60 px-2 py-1 text-[0.65rem] font-bold text-[#34C759]"
+              >
+                🔊 {VOICE_COPY[lang].voiceTest}
+              </button>
               {voiceMsg && (
-                <p className="mt-1 text-[0.65rem] text-amber-400" data-testid="enforcer-voice-msg">
+                <p className="mt-1 text-[0.65rem] text-amber-400" data-testid="enforcer-voice-msg" aria-live="polite">
                   {voiceMsg}
                 </p>
               )}
               {history.length > 0 && (
                 <div className="mt-2 space-y-1" data-testid="enforcer-history">
-                  {history.slice(0, -1).map((h, i) => (
+                  {history.slice(-4, -1).map((h, i) => (
                     <p key={i} className="text-[0.65rem] leading-relaxed text-zinc-500">
                       <span className="font-bold text-zinc-400">{t.you}:</span> {h.q}
+                      {h.a ? <> — <span className="text-zinc-400">{String(h.a).slice(0, 140)}…</span></> : null}
                     </p>
                   ))}
                 </div>
@@ -1183,7 +1273,7 @@ export default function TraderIntelligence() {
                   {t.thinking}
                 </p>
               )}
-              {answer && !busy && (
+              {answer && (
                 <div className="mt-2" data-testid="trader-intel-answer">
                   {source && (
                     <span
@@ -1231,19 +1321,27 @@ export default function TraderIntelligence() {
       )}
 
       <button
-        onClick={() => { if (open) exitWalkthrough(); setOpen((v) => !v); }}
+        onClick={() => {
+          if (open) { exitWalkthrough(); stopConversation(false); setOpen(false); }
+          else wakeEnforcer();
+        }}
         data-testid="trader-intelligence-toggle"
         aria-expanded={open}
         className="flex max-w-full items-center gap-2 overflow-hidden rounded-full border border-[#34C759]/70 bg-[#0D0D0F]/95 py-1 pl-1 pr-3 text-[0.65rem] font-black tracking-widest text-[#34C759] shadow-xl"
       >
-        <img
-          src={ENFORCER_AVATAR_SRC}
-          alt={ENFORCER_AVATAR_ALT}
-          data-testid="enforcer-avatar-toggle"
-          className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${
-            speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
-          }`}
-        />
+        <span className="relative inline-block shrink-0">
+          <img
+            src={ENFORCER_AVATAR_SRC}
+            alt={ENFORCER_AVATAR_ALT}
+            data-testid="enforcer-avatar-toggle"
+            className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${
+              speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
+            }`}
+          />
+          <MouthOverlay small testId="enforcer-toggle-mouth"
+            state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+            viseme={viseme} />
+        </span>
         {t.traderSlot}
         <img
           src={TEACHER_AVATAR_SRC}
