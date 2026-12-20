@@ -601,7 +601,7 @@ export default function TraderIntelligence() {
 
   return (
     <div
-      className="fixed right-[14px] bottom-[140px] md:bottom-[172px] z-40 flex flex-col items-end gap-2"
+      className="fixed right-[14px] bottom-[140px] md:bottom-[172px] z-[70] flex flex-col items-end gap-2"
       data-testid="trader-intelligence-dock"
     >
       {open && (
@@ -1155,7 +1155,7 @@ export default function TraderIntelligence() {
           src={ENFORCER_AVATAR_SRC}
           alt={ENFORCER_AVATAR_ALT}
           data-testid="enforcer-avatar-toggle"
-          className={`h-9 w-9 rounded-full object-cover ring-2 ${
+          className={`h-11 w-11 rounded-full object-cover ring-2 ${
             speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
           }`}
         />
@@ -1164,7 +1164,7 @@ export default function TraderIntelligence() {
           src={TEACHER_AVATAR_SRC}
           alt={TEACHER_AVATAR_ALT}
           data-testid="teacher-avatar-toggle"
-          className="h-9 w-9 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80"
+          className="h-11 w-11 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80"
         />
         {t.teacherSlot}
       </button>

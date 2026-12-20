@@ -1,0 +1,19 @@
+# Cloudflare Pages cache rules (Dec 19, 2026 evening fix).
+# Founder saw neither the blue EMA8 nor the Enforcer avatar after
+# PR #95/#96 merged: a cached index.html pins the OLD hashed bundle.
+# HTML + SPA routes must always revalidate so a new deploy shows on
+# the next refresh; hashed CRA assets stay immutable.
+/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+/dashboard
+  Cache-Control: no-cache, no-store, must-revalidate
+/auth
+  Cache-Control: no-cache, no-store, must-revalidate
+/operator
+  Cache-Control: no-cache, no-store, must-revalidate
+/admin
+  Cache-Control: no-cache, no-store, must-revalidate
+/static/*
+  Cache-Control: public, max-age=31536000, immutable
