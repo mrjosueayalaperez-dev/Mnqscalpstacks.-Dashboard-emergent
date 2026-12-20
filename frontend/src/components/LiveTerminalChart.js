@@ -170,6 +170,7 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
     })}
     <span className="text-[0.65rem] font-mono text-zinc-400 w-full sm:w-auto" data-testid="indicator-panel-note">
       VWAP · EMA21 white · EMA8 blue · orange price · EST bubbles · volume — ON by default · bubbles ESTIMATED, not BigTrades · EMA21 blanca · EMA8 azul
+      <span data-testid="dashboard-build-marker"> · build Dec19-EMA8-ENFORCER</span>
     </span>
   </div>
 );
@@ -185,11 +186,18 @@ export default function LiveTerminalChart() {
   // view that draws ALL founder indicators (red VWAP, white EMA21, blue EMA8,
   // orange price, EST bubbles, volume). The TV embed stack cannot draw
   // bubbles/price and its studies may not render on phone/weekend.
-  // Fresh v2 keys: stale saved view/toggles must not hide indicators.
-  const [interval, setInterval_] = useState(() => localStorage.getItem("terminal_tf_v2") || "signal");
+  // Fresh v3 keys (Dec 19 evening fix): a saved TradingView interval
+  // (terminal_tf_v2) hid the blue EMA8 — the anonymous TV embed has no
+  // EMA8 study — and the founder reported EMA8 + Enforcer avatar not
+  // showing on the old bundle. v3 starts on SIGNAL with EMA8 forced ON
+  // once (other v2 toggles carry over); later choices persist in v3.
+  const [interval, setInterval_] = useState(() => localStorage.getItem("terminal_tf_v3") || "signal");
   const [indicators, setIndicators] = useState(() => {
     try {
-      return normalizeIndicators(JSON.parse(localStorage.getItem("mnq_indicators_v2") || "null"));
+      const savedV3 = JSON.parse(localStorage.getItem("mnq_indicators_v3") || "null");
+      if (savedV3) return normalizeIndicators(savedV3);
+      const savedV2 = JSON.parse(localStorage.getItem("mnq_indicators_v2") || "null");
+      return normalizeIndicators({ ...(savedV2 || {}), ema8: true });
     } catch {
       return normalizeIndicators(null);
     }
@@ -197,19 +205,19 @@ export default function LiveTerminalChart() {
   const toggleIndicator = (key) =>
     setIndicators((prev) => {
       const next = normalizeIndicators({ ...prev, [key]: !prev[key] });
-      localStorage.setItem("mnq_indicators_v2", JSON.stringify(next));
+      localStorage.setItem("mnq_indicators_v3", JSON.stringify(next));
       return next;
     });
   const pickInterval = (tv) => {
     setInterval_(tv);
-    localStorage.setItem("terminal_tf_v2", tv);
+    localStorage.setItem("terminal_tf_v3", tv);
   };
 
   // Auto-flip to SIGNAL view the moment a new LIVE punch fires (event from ExecutionPanel)
   useEffect(() => {
     const flip = () => {
       setInterval_("signal");
-      localStorage.setItem("terminal_tf_v2", "signal");
+      localStorage.setItem("terminal_tf_v3", "signal");
     };
     window.addEventListener("mnq:new-live-signal", flip);
     return () => window.removeEventListener("mnq:new-live-signal", flip);

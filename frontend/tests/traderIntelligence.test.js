@@ -268,8 +268,10 @@ describe("indicator panel + THE ENFORCER rename (Dec 19 evening)", () => {
     const term = fs.readFileSync(
       path.join(__dirname, "../src/components/LiveTerminalChart.js"), "utf8");
     // default view draws every founder indicator; fresh keys beat stale state
-    assert.match(term, /terminal_tf_v2"\) \|\| "signal"/);
-    assert.match(term, /mnq_indicators_v2/);
+    assert.match(term, /terminal_tf_v3"\) \|\| "signal"/);
+    assert.match(term, /mnq_indicators_v3/);
+    assert.match(term, /ema8: true/); // v3 migration forces blue EMA8 ON once
+    assert.match(term, /dashboard-build-marker/);
     assert.doesNotMatch(term, /mnq_indicators_v1/);
     const sig = fs.readFileSync(
       path.join(__dirname, "../src/components/dashboard/SignalChart.js"), "utf8");
