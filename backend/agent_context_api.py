@@ -33,14 +33,20 @@ Supporting context ONLY, by construction:
     so — an expectation is never silently invented.
   * Records are capped in the response; counts are exact.
 """
+import asyncio
+import copy
+import hashlib
+import json
 import logging
 import os
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, Response
 
 logger = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
@@ -387,9 +393,44 @@ def build_agent_context_router() -> APIRouter:
                                    gamma=gamma,
                                    analyst_calls_today=analyst_calls)
 
+    # Polling diet (founder Dec 20, 1000 students): one shared cycle
+    # per TTL for every dashboard, single-flight, ETag/304 so repeat
+    # polls cost almost nothing. Layout/displays unchanged.
+    _cache: Dict[str, Any] = {"ctx": None, "at": 0.0, "etag": ""}
+    _lock = asyncio.Lock()
+
+    def _ttl() -> int:
+        try:
+            return max(5, min(int(os.environ.get(
+                "AGENT_CONTEXT_CACHE_TTL_SECONDS", "") or 15), 120))
+        except ValueError:
+            return 15
+
+    async def _cached_cycle() -> Dict[str, Any]:
+        if _cache["ctx"] is not None and time.time() - _cache["at"] < _ttl():
+            return copy.deepcopy(_cache["ctx"])
+        async with _lock:
+            if (_cache["ctx"] is not None
+                    and time.time() - _cache["at"] < _ttl()):
+                return copy.deepcopy(_cache["ctx"])
+            ctx = await _cycle()
+            etag = hashlib.sha256(json.dumps(
+                ctx, sort_keys=True, default=str).encode()).hexdigest()[:24]
+            ctx["cache"] = {"ttl_seconds": _ttl(), "etag": etag,
+                            "shared_snapshot": True}
+            _cache.update({"ctx": copy.deepcopy(ctx),
+                           "at": time.time(), "etag": etag})
+            return ctx
+
     @router.get("/agent-context")
-    async def agent_context_route() -> Dict[str, Any]:
-        return await _cycle()
+    async def agent_context_route(request: Request):
+        ctx = await _cached_cycle()
+        etag = (ctx.get("cache") or {}).get("etag", "")
+        headers = {"ETag": f'"{etag}"',
+                   "Cache-Control": f"private, max-age={_ttl()}"}
+        if request.headers.get("if-none-match", "").strip('"') == etag and etag:
+            return Response(status_code=304, headers=headers)
+        return JSONResponse(ctx, headers=headers)
 
     @router.get("/agent-reports")
     async def agent_reports_route() -> Dict[str, Any]:
@@ -398,7 +439,7 @@ def build_agent_context_router() -> APIRouter:
         Signed only when the founder has placed each role seed in
         this runtime; otherwise each envelope is honestly UNSIGNED.
         """
-        context = await _cycle()
+        context = await _cached_cycle()
         return context.get("signed_reports") or {
             "status": "ERROR", "signed_count": 0, "reports": [],
             "trade_permission": False}

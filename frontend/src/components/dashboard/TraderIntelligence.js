@@ -27,6 +27,8 @@ import TeacherIntelligence from "./TeacherIntelligence";
 import { TEACHER_AVATAR_SRC, TEACHER_AVATAR_ALT } from "./teacherRoles";
 import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel } from "./characterVoice";
 import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
+import { recordFeedback, learnFromTurn, loadPreferences, savePreferences } from "./learningLoop";
+import { classifyIntent } from "./conversationFocus";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -74,6 +76,7 @@ export default function TraderIntelligence() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [source, setSource] = useState("");
+  const [feedback, setFeedback] = useState(null);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -958,6 +961,9 @@ export default function TraderIntelligence() {
               <p className="mb-2 text-[0.65rem] leading-relaxed text-zinc-300" data-testid="enforcer-role-note" aria-live="polite">
                 {t.roleNotes[intelligenceRole]}
               </p>
+              <p className="mb-2 text-[0.65rem] font-bold leading-relaxed text-[#f0d27a]" data-testid="enforcer-ask-anything">
+                {t.askAnything}
+              </p>
               <div className="mb-2 flex flex-wrap gap-1.5" data-testid="enforcer-role-chips">
                 {(t.roleChips[intelligenceRole] || []).map((chip) => (
                   <button
@@ -1313,6 +1319,26 @@ export default function TraderIntelligence() {
                         {chip}
                       </button>
                     ))}
+                  </div>
+                  <div className="mt-2 flex items-center gap-1.5" data-testid="enforcer-feedback">
+                    <span className="text-[0.6rem] text-zinc-400">{lang === "es" ? "¿Te ayudó?" : "Helpful?"}</span>
+                    {["up", "down"].map((rating) => (
+                      <button
+                        key={rating}
+                        aria-label={rating === "up" ? "Thumbs up" : "Thumbs down"}
+                        aria-pressed={feedback === rating}
+                        onClick={() => {
+                          setFeedback(rating);
+                          recordFeedback({ persona: "enforcer", role: intelligenceRole, intent: classifyIntent(question), rating, question, at: Date.now() });
+                          savePreferences(learnFromTurn(loadPreferences(), { question, intent: classifyIntent(question), language: lang }));
+                        }}
+                        data-testid={`enforcer-feedback-${rating}`}
+                        className={`rounded-sm border px-2 py-1 text-[0.65rem] font-bold ${feedback === rating ? "border-[#34C759] text-[#34C759]" : "border-white/15 text-zinc-200"}`}
+                      >
+                        {rating === "up" ? "👍" : "👎"}
+                      </button>
+                    ))}
+                    {feedback && <span className="text-[0.6rem] text-zinc-400">{lang === "es" ? "Gracias — aprendo tus preferencias, nunca cambio reglas sin el fundador." : "Thanks — I learn your preferences, never change rules without the founder."}</span>}
                   </div>
                   <button
                     onClick={speak}

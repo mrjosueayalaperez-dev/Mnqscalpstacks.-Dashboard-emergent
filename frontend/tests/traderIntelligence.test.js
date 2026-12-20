@@ -119,9 +119,11 @@ describe("trader intelligence fallback", () => {
       buildFallbackAnswer("moment", "real money on Apex?", payload, "en"),
       /separate written gates/
     );
+    // Any-question (Dec 20): an open question is attempted
+    // honestly, never dead-ended with a fixed choice list.
     assert.match(
       buildFallbackAnswer("moment", "weather?", payload, "en"),
-      /Ask about agents/
+      /open question/
     );
   });
 

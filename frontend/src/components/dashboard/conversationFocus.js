@@ -12,6 +12,9 @@
  *  - Details only on request ("tell me more", "full details",
  *    "dime más", "detalles") — otherwise end with ONE short
  *    follow-up offer.
+ * Any-question (Dec 20, later): chips are suggestions only —
+ * broad EN/ES intents + open questions to gateway AI / honest
+ * labeled scripted attempt. Never "only 3 choices".
  * Pure logic, CommonJS for node --test.
  */
 
@@ -29,54 +32,137 @@ function wantsDetails(question) {
 
 /** Bare follow-up asking for more of the last answer. */
 function isDetailsFollowUp(question) {
-  const q = norm(question).replace(/[.!¡!¿?]+$/g, "");
-  return /^(more|tell me more|explain more|go deeper|details|full details|and then|más|mas|dime más|dime mas|cuéntame más|cuentame mas|detalles|más detalle|mas detalle|profundiza)$/.test(q);
+  const q = norm(question).replace(/^[\s¿¡]+/, "").replace(/[.!¡!¿?]+$/g, "");
+  return /^(more|tell me more|explain more|go deeper|details|full details|and then|and|what else|continue|go on|más|mas|dime más|dime mas|cuéntame más|cuentame mas|detalles|más detalle|mas detalle|profundiza|y luego|y|qué más|que mas|sigue|continúa|continua)$/.test(q);
+}
+
+/** Bare "why?" follow-up on the previous answer. */
+function isWhyFollowUp(question) {
+  const q = norm(question).replace(/^[\s¿¡]+/, "").replace(/[.!¡!¿?]+$/g, "");
+  return /^(why|why is that|how come|por qué|por que|y por qué|y por que)$/.test(q);
 }
 
 /**
- * Exact-question intent, ordered specific-first so one question gets
- * one on-topic answer (never a stack of every keyword that matched).
+ * Any-question intent (founder Dec 20, 2026: "only 3 choices...
+ * cannot answer other questions, give more intelligence"). Chips
+ * are suggestions, never limits: broad EN/ES intents first, and
+ * anything still unmatched is "unknown" — an OPEN question routed
+ * to gateway AI with grounded context, or an honest labeled
+ * scripted attempt + clarifying options. Never a dead end.
+ * Ordered specific-first so one question gets one on-topic answer.
  */
 function classifyIntent(question) {
   const q = norm(question);
   if (!q) return "generic";
   if (isDetailsFollowUp(q)) return "details";
+  if (isWhyFollowUp(q)) return "followup_why";
+  if (/^(hi|hello|hey|hola|buenas|buenos días|buenos dias|buenas tardes|buenas noches|good morning|good afternoon|good evening)[\s,!.]*(enforcer|teacher|maestro|ejecutor)?[.!?]*$/.test(q)) return "greeting";
   // Buy/sell card ask (frontend prepares the paper card + confirm).
   if (/\b(buy|sell|compra|comprar|vende|vender)\b/.test(q) &&
       /\b(paper|training|entrenamiento|stop|target|objetivo)\b/.test(q)) return "command_card";
   // Search/research ask: keep its topic, answer with evidence only.
-  if (/\b(search|research|look for|find|investigate|busca|buscar|investiga|investigar|encuentra)\b/.test(q)) {
+  if (/\b(search|research|look for|find|investigate|look into|busca|buscar|investiga|investigar|encuentra|averigua)\b/.test(q)) {
     if (/gamma|flip|wall|muro/.test(q)) return "gamma";
     if (/journal|diario|trade|operaci/.test(q)) return "journal";
     if (/agent|agente/.test(q)) return "agents_attention";
+    if (/\bfeed\b|delay|retras|stale/.test(q)) return "feed";
+    if (/risk|riesgo|369|600/.test(q)) return "risk";
+    if (/indicator|indicador|vwap|ema|rsi/.test(q)) return "indicators";
+    if (/\bdom\b|depth|profundidad/.test(q)) return "dom";
     return "search_research";
   }
-  if (/(ema|cruce|cross)/.test(q) && /(cross|cruce|crossing|cruz)/.test(q)) return "ema_cross";
-  if (/which agents|agents? (need|needing|require) attention|attention.*agents?|qué agentes|que agentes|agentes.*(atención|atencion|necesitan)/.test(q)) return "agents_attention";
+  if (/a1\s*(?:-|–|to|a)\s*a9|all (the )?agents|todos los agentes/.test(q)) return "agents";
+  if (/\ba[1-9]\b/.test(q)) return "agent_single";
+  if (/six gates|seis puertas|strategy a|estrategia a|gate [1-6]\b|puerta [1-6]\b/.test(q)) return "strategy_a";
+  if (/strategy b|estrategia b|breakout|ruptura|breaks? (out|above|below)|rompe (arriba|abajo|el límite|el limite)/.test(q)) return "strategy_b";
+  if (/kill switch|interruptor de (paro|emergencia)|botón de pánico|boton de panico|emergency stop/.test(q)) return "kill_switch";
+  if (/what time|when does|session (times?|hours|open|close)|flatten|last entry|horario|a qué hora|a que hora|cuándo (abre|cierra|termina)|cuando (abre|cierra|termina)|última entrada|ultima entrada|cierre de sesión|cierre de sesion/.test(q)) return "session_times";
+  if (/external ai|chatgpt|grok|copilot|ia externa|otra ia|other ai/.test(q)) return "external_ai";
+  if (/simulat|training mode|practice mode|training practice|simulador|modo (de )?entrenamiento|práctica|practica|student training/.test(q)) return "training";
+  if (/reject|rechaz|why (was|did).*(skip|block)|por qué.*(saltó|salto|bloque)/.test(q)) return "rejections";
+  if (/take.?profit|stop.?loss|how did (we|it) exit|exit reason|salida de|por qué salimos|por que salimos|cómo salimos|como salimos|objetivo alcanzado/.test(q)) return "exits";
+  if (/p&l|pnl|profit (today|so far)|how much (did|have) (we|i) (make|made|lose|lost)|ganancia|pérdida de hoy|perdida de hoy|cuánto (ganamos|perdimos|llevo|llevamos)|cuanto (ganamos|perdimos|llevo|llevamos)/.test(q)) return "pnl";
   if (/review.*(last|paper) trade|last (paper )?trade|última operación|ultima operacion|revisa.*operaci/.test(q)) return "journal";
-  if (/journal|diario|my trades|mis operaciones|p&l|pnl|historial/.test(q)) return "journal";
+  if (/journal|diario|my trades|mis operaciones|historial|trade history/.test(q)) return "journal";
   if (/gamma|flip|call wall|put wall|muro/.test(q)) return "gamma";
-  if (/indicators?|indicadores?|\bvwap\b|\bema ?(8|21)?\b|bubbles?|burbujas?|\brsi\b/.test(q)) return "indicators";
+  if (/(ema|cruce|cross)/.test(q) && /(cross|cruce|crossing|cruz)/.test(q)) return "ema_cross";
+  if (/\bvwap\b/.test(q)) return "vwap";
+  if (/\brsi\b/.test(q)) return "rsi";
+  if (/bubbles?|burbujas?|bigtrades|volume|volumen/.test(q)) return "bubbles_volume";
+  if (/indicators?|indicadores?|\bema ?(8|21)?\b/.test(q)) return "indicators";
   if (/\bdom\b|footprint|\bdelta\b|volume profile|\bdepth\b|profundidad|display-only|display only|solo visual/.test(q)) return "dom";
   if (/oversight|\bconnect\b|governance|supervisi|gobernanza|protector/.test(q)) return "oversight";
-  if (/\bfeed\b|stale|delayed|retras|frescura|fresh|tape|cinta|live data|datos en vivo/.test(q)) return "feed";
-  if (/flat|position|posici|armed|armado|paused|pausado|session|sesi/.test(q)) return "position";
-  if (/risk|riesgo|369|600|limits?|límites|limites/.test(q)) return "risk";
-  if (/agents?|agentes?|director|sentinel|centinela|\ba[1-9]\b/.test(q)) return "agents";
+  if (/\bfeed\b|stale|delayed|retras|frescura|fresh|tape|cinta|live data|datos en vivo|real.?time|tiempo real|data source|fuente de datos|licensed|licenciad|tradingview data|datos de tradingview/.test(q)) return "feed";
+  if (/range|boundary|boundaries|mid-range|mid range|support|resistance|rango|límite del rango|limite del rango|centro del rango|soporte|resistencia/.test(q)) return "range_boundary";
+  if (/tick (value|size|worth)|value of a tick|how much.*tick|tick.*worth|per point|point value|cuánto vale (un|el) tick|cuanto vale (un|el) tick|valor del tick|por punto|\$ ?2 (a|per) point/.test(q)) return "tick_value";
+  if (/\bmargin\b|margen|buying power|poder de compra/.test(q)) return "margin";
+  if (/engulf|envolvente|candlestick|candle pattern|patrón de vela|patron de vela|wick|mecha/.test(q)) return "candles";
+  if (/what is (a |an )?(future|futures|mnq|contract)|qué es (un |el )?(futuro|mnq|contrato)|que es (un |el )?(futuro|mnq|contrato)|futures contract|contrato de futuros|leverage|apalancamiento/.test(q)) return "futures";
+  if (/verified|estimated|unverifiable|proposed|evidence labels?|qué significa (verified|estimated|delayed)|que significa (verified|estimated|delayed)|etiquetas? de evidencia|ai interpretation/.test(q)) return "labels";
+  if (/price (now|right now)|where is (mnq|price|the market)|current price|precio (ahora|actual)|dónde está (mnq|el precio)|donde esta (mnq|el precio)/.test(q)) return "market_price";
+  if (/risk|riesgo|369|600|daily (max )?loss|pérdida diaria|perdida diaria|limits?|límites|limites|max(imum)? risk/.test(q)) return "risk";
+  if (/flat|position|posici|armed|armado|paused|pausado|are we in|estamos (planos|en posición|en posicion)/.test(q)) return "position";
+  if (/which agents|agents? (need|needing|require) attention|attention.*agents?|qué agentes|que agentes|agentes.*(atención|atencion|necesitan)/.test(q)) return "agents_attention";
+  if (/agents?|agentes?|director|sentinel|centinela/.test(q)) return "agents";
   if (/why.*wait|por qué.*esper|por que.*esper|wait|esperar|espera|no trade|sin operar/.test(q)) return "wait";
-  if (/teach|lesson|setup|enséñame|ensenamé|enseña|lección|leccion|configuraci/.test(q)) {
-    // A bare "teach me" is the generic Teach mode, not a topic.
+  if (/university|universidad|\blearn\b|aprend|teacher|maestro|curriculum|currículo|curriculo|lesson plan/.test(q)) return "university";
+  if (/real money|live money|dinero real|apex|prop firm|broker|bróker/.test(q)) return "live_money";
+  if (/who are you|quién eres|quien eres|what can you do|qué puedes hacer|que puedes hacer|your (roles|job)|tus roles|help me|ayúdame|ayudame|^\s*(help|ayuda)\s*[.!?]*$/.test(q)) return "help";
+  if (/where (is|do i find)|how do i (get to|find|use)|show me the|explain (this|the) (section|panel|screen|dashboard)|walk me|tour|checklist|header|banner|more tools|dónde (está|encuentro)|donde (esta|encuentro)|muéstrame (la|el|los|las)|muestrame (la|el|los|las)|explica (esta|la) (sección|seccion|pantalla)|recorrido|qué es esta (sección|pantalla)|que es esta (seccion|pantalla)/.test(q)) return "navigation";
+  if (/happening|looking at|what.*now|pasando|qué pasa|que pasa|mirando|market (now|today)|mercado (ahora|hoy)/.test(q)) return "happening";
+  if (/teach|lesson|setup|enséñame|ensenamé|enseña|lección|leccion|configuraci|explain|explica|what is|qué es|que es|how does|how do|cómo funciona|como funciona|quiz/.test(q)) {
     if (/^(teach me|teach|enséñame|ensenamé|enseña|lección|leccion)[.!?]*$/.test(q)) return "generic";
     return "teach_topic";
   }
-  if (/university|universidad|\blearn\b|aprend|teacher|maestro/.test(q)) return "university";
-  if (/real money|live money|dinero real|apex|prop firm/.test(q)) return "live_money";
-  if (/who are you|quién eres|quien eres|help|ayuda|can you do|puedes hacer/.test(q)) return "help";
-  if (/happening|looking at|what.*now|pasando|qué pasa|que pasa|mirando/.test(q)) return "happening";
   if (/price|precio|chart|gráfic|grafic|candle|vela/.test(q)) return "charts";
-  if (/^(summary|resumen|research|investigación|investigacion|tour|recorrido|brief me|resúmeme|resumeme)[.!?]*$/.test(q)) return "generic";
+  if (/^(summary|resumen|research|investigación|investigacion|brief me|resúmeme|resumeme)[.!?]*$/.test(q)) return "generic";
   return "unknown";
 }
+
+/** Ask-anything copy: chips are suggestions, never the limit. */
+const ASK_ANYTHING = {
+  en: "Ask me anything — market, indicators, agents A1–A9, feed, risk, journal, Strategy A/B, a dashboard section, or a lesson. The chips are only suggestions, in English or Spanish.",
+  es: "Pregúntame lo que sea — mercado, indicadores, agentes A1–A9, feed, riesgo, diario, Estrategia A/B, una sección del panel o una lección. Los botones son solo sugerencias, en inglés o español.",
+};
+
+/** Rotating suggestion pools (secondary to free voice/text). */
+const SUGGESTION_POOLS = {
+  en: {
+    watch: ["What is happening?", "Research this moment", "Show me the indicators", "Why are we waiting?", "Which agents need attention?", "Is the feed delayed?", "Where is price in the 15m range?", "What does A9 say?", "Explain the DOM"],
+    teach: ["Teach me this trade setup", "What are the Six Gates?", "Explain VWAP", "What is an engulfing candle?", "How much is one MNQ tick worth?", "Teach me Strategy B breakout rules", "Review my last paper trade", "What is margin?", "Why is WAIT disciplined?"],
+    command: ["Search for an MNQ setup", "Buy 1 MNQ paper stop 40 target 120", "Sell 1 MNQ paper stop 40 target 120", "What are the risk caps?", "Are we flat or in a position?", "Show me the journal", "When is the last entry?", "What does the kill switch do?", "Research gamma walls"],
+    lesson: ["Teach me VWAP and EMA21", "What are the Six Gates?", "Lesson: the 15m range and WAIT", "What is an engulfing candle?", "How much is one MNQ tick worth?", "Teach me risk: $369 and $600", "What is a futures contract?", "Explain margin simply", "Check yourself: quiz me"],
+    coach: ["Coach me: show me the charts", "Show me the agents", "Where is Connect Oversight?", "Guide my training practice", "Explain this dashboard section", "Show me the risk section", "What does External AI do?", "Show me the journal", "When does the session flatten?"],
+    research: ["Research: is the DOM real depth?", "What is VERIFIED vs ESTIMATED here?", "Research gamma evidence", "Is the feed real-time?", "What do agents disagree on?", "Research the feed truth", "What does A7 verify?", "Explain evidence labels", "Research Strategy B evidence"],
+  },
+  es: {
+    watch: ["¿Qué está pasando?", "Investiga este momento", "Muéstrame los indicadores", "¿Por qué esperamos?", "¿Qué agentes necesitan atención?", "¿El feed está retrasado?", "¿Dónde está el precio en el rango 15m?", "¿Qué dice A9?", "Explica el DOM"],
+    teach: ["Enséñame esta configuración", "¿Qué son las Seis Puertas?", "Explica VWAP", "¿Qué es una vela envolvente?", "¿Cuánto vale un tick de MNQ?", "Enséñame la ruptura de la Estrategia B", "Revisa mi última operación paper", "¿Qué es el margen?", "¿Por qué ESPERAR es disciplina?"],
+    command: ["Busca una configuración MNQ", "Compra 1 MNQ paper stop 40 objetivo 120", "Vende 1 MNQ paper stop 40 objetivo 120", "¿Cuáles son los límites de riesgo?", "¿Estamos planos o en posición?", "Muéstrame el diario", "¿Cuándo es la última entrada?", "¿Qué hace el kill switch?", "Investiga los muros gamma"],
+    lesson: ["Enséñame VWAP y EMA21", "¿Qué son las Seis Puertas?", "Lección: el rango 15m y ESPERAR", "¿Qué es una vela envolvente?", "¿Cuánto vale un tick de MNQ?", "Enséñame riesgo: $369 y $600", "¿Qué es un contrato de futuros?", "Explica el margen simple", "Compruébate: hazme un quiz"],
+    coach: ["Guíame: muéstrame los gráficos", "Muéstrame los agentes", "¿Dónde está Connect Oversight?", "Guía mi práctica de entrenamiento", "Explica esta sección del panel", "Muéstrame la sección de riesgo", "¿Qué hace la IA externa?", "Muéstrame el diario", "¿Cuándo cierra la sesión?"],
+    research: ["Investiga: ¿el DOM es profundidad real?", "¿Qué es VERIFIED vs ESTIMATED aquí?", "Investiga la evidencia de gamma", "¿El feed es en tiempo real?", "¿En qué discrepan los agentes?", "Investiga la verdad del feed", "¿Qué verifica A7?", "Explica las etiquetas de evidencia", "Investiga la evidencia de la Estrategia B"],
+  },
+};
+
+/** Contextual rotating chips: seed rotates the window; lastIntent
+ * pulls a relevant follow-up to the front. Suggestions only. */
+function suggestionChips(lang, role, seed, lastIntent) {
+  const table = SUGGESTION_POOLS[lang] || SUGGESTION_POOLS.en;
+  const pool = table[role] || table.watch;
+  const start = Math.abs(Number(seed) || 0) % pool.length;
+  const rotated = pool.slice(start).concat(pool.slice(0, start));
+  const follow = {
+    feed: lang === "es" ? "¿Qué dice A2 del feed?" : "What does A2 say about the feed?",
+    gamma: lang === "es" ? "¿Qué dice A6 de gamma?" : "What does A6 say about gamma?",
+    risk: lang === "es" ? "¿Qué hace el kill switch?" : "What does the kill switch do?",
+    journal: lang === "es" ? "¿Hubo rechazos recientes?" : "Any recent rejections?",
+    indicators: lang === "es" ? "¿Y el cruce EMA?" : "What about the EMA cross?",
+  }[lastIntent];
+  const out = follow ? [follow, ...rotated.filter((c) => c !== follow)] : rotated;
+  return out.slice(0, 6);
+}
+
 
 /** One short follow-up offer, on the same topic. */
 function offerLine(intent, lang) {
@@ -101,7 +187,30 @@ function offerLine(intent, lang) {
     happening: "Want agents, feed, or indicators next?",
     charts: "Want the indicators explained?",
     help: "What shall we look at first?",
-    unknown: "Ask about agents, gamma, journal/position, why WAIT, or price/VWAP/EMA — which one?",
+    greeting: "What shall we look at — market, agents, or a lesson?",
+    navigation: "Want me to walk you to another section?",
+    market_price: "Want the range boundaries or the indicators?",
+    range_boundary: "Want Strategy B rules at the boundary?",
+    vwap: "Want EMA8/EMA21 next?",
+    rsi: "Want the indicators that are on the chart?",
+    bubbles_volume: "Want the DOM, or volume profile?",
+    agent_single: "Want the other agents, or only attention items?",
+    kill_switch: "Want the risk caps next?",
+    pnl: "Want the journal entries behind that?",
+    rejections: "Want the Strategy B rules that rejected it?",
+    exits: "Want the journal, or today's P&L?",
+    strategy_a: "Want Strategy B, or a gate in detail?",
+    strategy_b: "Want the Six Gates, or why WAIT?",
+    session_times: "Want the risk caps, or today's position?",
+    external_ai: "Want Connect Oversight next?",
+    training: "Want a lesson first, or the command card?",
+    tick_value: "Want to convert a stop to dollars together?",
+    margin: "Want the $369 planned-risk rule?",
+    candles: "Want the 15m range lesson?",
+    futures: "Want tick value, or margin?",
+    labels: "Want the feed truth next?",
+    followup_why: "Want the evidence behind that in detail?",
+    unknown: "Want me to research that deeper, or clarify — market, dashboard, or lesson?",
     generic: "Want more detail on any part?",
     details: "Want me to go deeper on one part?",
   };
@@ -126,7 +235,30 @@ function offerLine(intent, lang) {
     happening: "¿Agentes, feed o indicadores?",
     charts: "¿Explico los indicadores?",
     help: "¿Qué miramos primero?",
-    unknown: "Pregunta por agentes, gamma, diario/posición, por qué ESPERAR, o precio/VWAP/EMA — ¿cuál?",
+    greeting: "¿Qué miramos — mercado, agentes o una lección?",
+    navigation: "¿Te guío a otra sección?",
+    market_price: "¿Los límites del rango o los indicadores?",
+    range_boundary: "¿Las reglas de la Estrategia B en el límite?",
+    vwap: "¿Seguimos con EMA8/EMA21?",
+    rsi: "¿Los indicadores que sí están en la gráfica?",
+    bubbles_volume: "¿El DOM o el perfil de volumen?",
+    agent_single: "¿Los demás agentes, o solo los de atención?",
+    kill_switch: "¿Seguimos con los límites de riesgo?",
+    pnl: "¿Las entradas del diario detrás de eso?",
+    rejections: "¿Las reglas de la Estrategia B que lo rechazaron?",
+    exits: "¿El diario o el P&L de hoy?",
+    strategy_a: "¿La Estrategia B, o una puerta en detalle?",
+    strategy_b: "¿Las Seis Puertas, o por qué ESPERAR?",
+    session_times: "¿Los límites de riesgo, o la posición de hoy?",
+    external_ai: "¿Seguimos con Connect Oversight?",
+    training: "¿Una lección primero, o la tarjeta de comando?",
+    tick_value: "¿Convertimos un stop a dólares juntos?",
+    margin: "¿La regla de riesgo planificado de $369?",
+    candles: "¿La lección del rango 15m?",
+    futures: "¿Valor del tick, o margen?",
+    labels: "¿Seguimos con la verdad del feed?",
+    followup_why: "¿La evidencia detrás de eso en detalle?",
+    unknown: "¿Investigo eso más a fondo, o aclaramos — mercado, panel o lección?",
     generic: "¿Más detalle de alguna parte?",
     details: "¿Profundizo en una parte?",
   };
@@ -186,7 +318,11 @@ function spokenSummary(text, lang, options) {
 module.exports = {
   wantsDetails,
   isDetailsFollowUp,
+  isWhyFollowUp,
   classifyIntent,
+  ASK_ANYTHING,
+  SUGGESTION_POOLS,
+  suggestionChips,
   offerLine,
   splitSentences,
   firstSentence,
