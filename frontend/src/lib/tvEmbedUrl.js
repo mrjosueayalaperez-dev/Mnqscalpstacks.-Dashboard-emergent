@@ -15,6 +15,16 @@ export const TV_SYMBOL = process.env.REACT_APP_TV_SYMBOL || "CAPITALCOM:US100";
 export const IS_PROXY = TV_SYMBOL !== "CME_MINI:MNQ1!";
 export const PROXY_LABEL = IS_PROXY ? "Proxy: US100 CFD (not MNQ futures)" : "CME_MINI:MNQ1!";
 
+// Lawful live reference (Dec 20, 2026): TradingView data is display-only
+// (Terms §3) and paid plans do not change widget data — widgets stream
+// delayed data only, CME futures are not available in anonymous embeds.
+// The founder's CME subscription is real-time inside TradingView itself,
+// so the dashboard links OUT to his layout / the CME symbol for his eyes.
+// Nothing here feeds the dashboard tape, strategy, or paper execution.
+export const TV_LAYOUT_URL = "https://www.tradingview.com/chart/TZAT3lzi/";
+export const TV_CME_SYMBOL = "CME_MINI:MNQ1!";
+export const TV_CME_URL = "https://www.tradingview.com/chart/?symbol=CME_MINI%3AMNQ1!";
+
 export function buildTvEmbedUrl({ interval = "1", hideSideToolbar = true, withDateRanges = false, indicators } = {}) {
   const params = new URLSearchParams({
     symbol: TV_SYMBOL,

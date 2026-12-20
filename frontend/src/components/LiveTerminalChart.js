@@ -2,7 +2,7 @@ import { feedLabel } from "@/lib/fmt";
 import React, { useEffect, useRef, useState } from "react";
 import { Activity, Wifi, WifiOff, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import useMnqLive from "@/components/operator/useMnqLive";
-import { buildTvEmbedUrl, PROXY_LABEL, IS_PROXY } from "@/lib/tvEmbedUrl";
+import { buildTvEmbedUrl, PROXY_LABEL, IS_PROXY, TV_LAYOUT_URL, TV_CME_URL, TV_CME_SYMBOL } from "@/lib/tvEmbedUrl";
 import SignalChart from "@/components/dashboard/SignalChart";
 import { INDICATOR_DEFS, normalizeIndicators } from "@/components/dashboard/chartMatch";
 
@@ -176,6 +176,42 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
 );
 
 /**
+ * TradingViewLivePanel — lawful live reference (Dec 20, 2026).
+ * Founder has a TradingView CME subscription: real-time inside
+ * TradingView for his eyes. TradingView Terms §3 = display-only, and
+ * paid plans do not change widget data (delayed only; CME futures not
+ * in anonymous embeds), so NO webhook/price ingestion into the tape.
+ * Dashboard tape stays Yahoo DELAYED/STALE-labeled; embed is CFD proxy.
+ * Buttons open his MNQ.SCALP.STACKS layout / CME_MINI:MNQ1! in TV.
+ */
+const TradingViewLivePanel = ({ tick }) => (
+  <div className="px-3 py-3 border-b border-[#34C759]/40 bg-[#34C759]/[0.07]" data-testid="tv-live-panel">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="flex items-center gap-1.5 text-xs md:text-sm font-black tracking-wider text-[#34C759]">
+        <span className="w-2 h-2 rounded-full bg-[#34C759] animate-pulse" />
+        TRADINGVIEW CME — LIVE FOR YOUR EYES
+      </span>
+      <span className="text-[0.65rem] font-mono text-zinc-300">
+        Your CME subscription is real-time in TradingView (no “D” badge = live). · Tu suscripción CME es en tiempo real en TradingView (sin “D” = en vivo).
+      </span>
+    </div>
+    <div className="mt-2 flex flex-wrap gap-2">
+      <a href={TV_LAYOUT_URL} target="_blank" rel="noopener noreferrer" data-testid="tv-open-layout"
+        className="px-3 py-2 rounded-sm bg-[#34C759] text-black text-xs font-black tracking-wider hover:bg-[#2fb350]">
+        ▶ OPEN MY MNQ LAYOUT — LIVE CME
+      </a>
+      <a href={TV_CME_URL} target="_blank" rel="noopener noreferrer" data-testid="tv-open-cme-symbol"
+        className="px-3 py-2 rounded-sm border border-[#34C759]/60 text-[#34C759] text-xs font-black tracking-wider hover:bg-[#34C759]/10">
+        {TV_CME_SYMBOL} 1m
+      </a>
+    </div>
+    <p className="mt-2 text-[0.65rem] font-mono leading-relaxed text-[#FFCC00]" data-testid="tv-live-honest-label">
+      Dashboard tape: {feedLabel(tick)} (Yahoo NQ=F, ~10m delayed when market open, STALE when closed) — paper reference only, NOT real-time. Chart embed below is US100 CFD proxy, not CME futures. TradingView prices never feed this dashboard (display-only terms). · Cinta del dashboard: retrasada — solo referencia paper, NO tiempo real.
+    </p>
+  </div>
+);
+
+/**
  * LiveTerminalChart — full-width dashboard terminal: official TradingView
  * Advanced Chart (CAPITALCOM:US100 — MNQ 1:1 proxy) framed by a live WebSocket tape
  * (price / session levels / indicators) and a real-time confluence signal bar.
@@ -269,6 +305,8 @@ export default function LiveTerminalChart() {
           ))}
         </div>
       </div>
+
+      <TradingViewLivePanel tick={tick} />
 
       {/* Live tape: price + session levels + indicators */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 border-b border-white/10">
