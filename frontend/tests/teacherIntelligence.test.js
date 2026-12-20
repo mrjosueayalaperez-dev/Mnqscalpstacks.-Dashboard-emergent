@@ -46,7 +46,12 @@ test("teacher never buys/sells: execution cross-links to Enforcer", () => {
 test("lesson fallback is expanded curriculum, labeled scripted", () => {
   const a = teacher.buildTeacherFallbackAnswer("lesson", "Teach me VWAP and EMA21", null, "en");
   assert.match(a, /SCRIPTED\/CONTEXT · TEACHER lesson/);
-  assert.match(a, /Check yourself/);
+  // Dec 20 conversation focus: concise direct lesson first; the
+  // example + check-yourself walk comes on a detail request.
+  assert.doesNotMatch(a, /Check yourself/);
+  const detailed = teacher.buildTeacherFallbackAnswer(
+    "lesson", "Teach me VWAP and EMA21 in detail", null, "en");
+  assert.match(detailed, /Check yourself/);
   const es = teacher.buildTeacherFallbackAnswer("lesson", "Enséñame riesgo", null, "es");
   assert.match(es, /\$369/);
   assert.match(es, /\$600/);
