@@ -198,3 +198,43 @@ describe("navigation intents always answer + highlight (EN/ES)", () => {
     assert.ok(teacher.includes("wakeSignal"), "teacher wake");
   });
 });
+
+describe("press the avatar itself — no hands-free bar (founder Dec 20)", () => {
+  it("bar and mic-off copy are gone EN/ES; press-face copy present", () => {
+    for (const lang of ["en", "es"]) {
+      assert.ok(VOICE_COPY[lang].pressAvatar.length > 5, lang);
+      assert.ok(VOICE_COPY[lang].pressAvatarStop.length > 5, lang);
+      assert.doesNotMatch(VOICE_COPY[lang].micState.idle, /mic off|apagado/i);
+    }
+    assert.match(VOICE_COPY.en.pressAvatar, /Press my face/);
+    assert.match(VOICE_COPY.es.pressAvatar, /Presiona mi cara/);
+    for (const f of ["TraderIntelligence.js", "TeacherIntelligence.js"]) {
+      const src = read(f);
+      assert.doesNotMatch(src, /talk-hands-free/, f);
+      assert.doesNotMatch(src, /Talk hands-free|Hablar manos libres/, f);
+    }
+  });
+  it("both faces are pressable toggles: wake alive, press again stops", () => {
+    const teacher = read("TeacherIntelligence.js");
+    for (const pin of ['data-testid="teacher-avatar-press"', "onClick={toggleAvatar}",
+      "aria-pressed={handsFree}", "wakeConversation", "stopSignal",
+      'data-testid="teacher-avatar-status"', "aria-live"]) {
+      assert.ok(teacher.includes(pin), pin);
+    }
+    const enforcer = read("TraderIntelligence.js");
+    for (const pin of ['data-testid="enforcer-avatar-press"', "toggleEnforcerAvatar",
+      "toggleTeacherFace", "teacherStop", "onConversationChange={setTeacherHandsFree}",
+      'data-testid="enforcer-avatar-status"', 'data-testid="enforcer-mic-state"']) {
+      assert.ok(enforcer.includes(pin), pin);
+    }
+  });
+  it("conversation tuning, navigation and confirm-paper preserved", () => {
+    const enforcer = read("TraderIntelligence.js");
+    for (const pin of ["parseNavigationIntent", "enforcer-command-confirm",
+      "confirmCommand", "wakeEnforcer"]) {
+      assert.ok(enforcer.includes(pin), pin);
+    }
+    const teacher = read("TeacherIntelligence.js");
+    assert.ok(teacher.includes("cleanForSpeech(t.greeting)"), "greeting lip-sync path");
+  });
+});

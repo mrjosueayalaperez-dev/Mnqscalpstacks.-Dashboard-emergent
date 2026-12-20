@@ -42,6 +42,8 @@ export default function TeacherIntelligence({
   onSwitchToEnforcer,
   highlightSection,
   wakeSignal,
+  stopSignal,
+  onConversationChange,
 }) {
   const t = TEACHER_COPY[lang];
   const v = VOICE_COPY[lang];
@@ -334,7 +336,7 @@ export default function TeacherIntelligence({
     }
   }, [ask, lang, role, stopSpeaking, v]);
 
-  const startConversation = useCallback(() => {
+  const startConversation = useCallback((greetingText) => {
     conversationStoppedRef.current = false;
     setAutoSpeak(true);
     autoSpeakRef.current = true;
@@ -343,27 +345,42 @@ export default function TeacherIntelligence({
     handsFreeRef.current = true;
     localStorage.setItem("teacher_hands_free", "1");
     setVoiceMsg(v.handsFreeOn);
-    listen();
-  }, [listen, v]);
+    // Greeting is spoken first (lip-sync); onEnd relistens, so the
+    // mic never hears the greeting itself.
+    if (greetingText) speakText(greetingText);
+    else listen();
+  }, [listen, speakText, v]);
 
-  // One-tap avatar wake (founder Dec 20): tap Teacher face ->
-  // spoken greeting with lip-sync, then hands-free listening.
+  // Press-the-avatar wake (founder Dec 20): press Teacher face ->
+  // he comes alive: spoken greeting with lip-sync, then hands-free
+  // listening. Press the face again -> conversation stops. No bar.
+  const wakeConversation = useCallback(() => {
+    unlockSpeech();
+    setAnswer(t.greeting);
+    setSource(t.sourceScripted);
+    startConversation(cleanForSpeech(t.greeting));
+  }, [startConversation, t]);
+  const toggleAvatar = useCallback(() => {
+    if (handsFreeRef.current) stopConversation();
+    else wakeConversation();
+  }, [stopConversation, wakeConversation]);
+  useEffect(() => {
+    if (onConversationChange) onConversationChange(handsFree);
+  }, [handsFree, onConversationChange]);
   const wakeRef = useRef(0);
   useEffect(() => {
     if (!wakeSignal || wakeRef.current === wakeSignal) return;
     wakeRef.current = wakeSignal;
-    conversationStoppedRef.current = false;
-    setAutoSpeak(true);
-    autoSpeakRef.current = true;
-    localStorage.setItem("teacher_auto_speak", "1");
-    setHandsFree(true);
-    handsFreeRef.current = true;
-    localStorage.setItem("teacher_hands_free", "1");
-    setAnswer(t.greeting);
-    setSource(t.sourceScripted);
-    speakText(cleanForSpeech(t.greeting));
+    wakeConversation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wakeSignal]);
+  const stopRef = useRef(0);
+  useEffect(() => {
+    if (!stopSignal || stopRef.current === stopSignal) return;
+    stopRef.current = stopSignal;
+    stopConversation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stopSignal]);
 
   // Only the visible character holds the mic. Switching slots stops
   // this mic/speech; returning with hands-free persisted resumes it.
@@ -393,12 +410,17 @@ export default function TeacherIntelligence({
     <div className="mt-3" data-testid="teacher-slot-body">
       <style>{"@keyframes mqTeacherGlow{0%,100%{box-shadow:0 0 10px rgba(212,175,55,.55)}50%{box-shadow:0 0 26px rgba(212,175,55,.95)}}"}</style>
       <div className="flex items-center gap-2.5 rounded-md border border-[#1e3a5f] bg-[#0a1628] p-2.5" data-testid="teacher-character">
-        <span
-          className={`relative shrink-0 rounded-full p-[2px] ${
+        <button
+          type="button"
+          onClick={toggleAvatar}
+          aria-pressed={handsFree}
+          aria-label={`${handsFree ? v.pressAvatarStop : v.pressAvatar} — ${t.name}`}
+          title={handsFree ? v.pressAvatarStop : v.pressAvatar}
+          className={`relative shrink-0 cursor-pointer rounded-full p-[2px] transition-all duration-300 hover:scale-[1.04] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37] ${listening ? "shadow-[0_0_22px_rgba(251,191,36,0.55)]" : handsFree ? "shadow-[0_0_16px_rgba(212,175,55,0.35)]" : "shadow-[0_4px_14px_rgba(0,0,0,0.45)]"} ${
             listening ? "bg-amber-400" : speaking ? "bg-[#d4af37]" : "bg-gradient-to-br from-[#1e3a5f] to-[#d4af37]"
           }`}
           style={speaking ? { animation: "mqTeacherGlow 1.1s ease-in-out infinite" } : undefined}
-          data-testid="teacher-avatar-ring"
+          data-testid="teacher-avatar-press"
           data-avatar-state={faceState}
         >
           <img
@@ -408,11 +430,13 @@ export default function TeacherIntelligence({
             className={`h-14 w-14 rounded-full object-cover object-top ${speaking ? "animate-pulse" : ""} motion-reduce:animate-none`}
           />
           <MouthOverlay testId="teacher-avatar-mouth" state={faceState} viseme={viseme} />
-        </span>
+          <span aria-hidden="true" data-testid="teacher-avatar-dot"
+            className={`absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-[#0a1628] ${listening ? "bg-amber-400" : speaking ? "bg-[#d4af37]" : handsFree ? "bg-emerald-400" : "bg-zinc-500"}`} />
+        </button>
         <div className="min-w-0">
           <p className="text-sm font-black tracking-wide text-white">{t.name}</p>
           <p className="text-[0.6rem] font-bold tracking-wider text-[#f0d27a]" data-testid="teacher-avatar-role">{t.roleLine}</p>
-          <p className="text-[0.6rem] text-zinc-400" data-testid="teacher-avatar-status" aria-live="polite">{status} · {micState}</p>
+          <p className="text-[0.6rem] text-zinc-400" data-testid="teacher-avatar-status" aria-live="polite">{status} · {micState} · {handsFree ? v.pressAvatarStop : v.pressAvatar}</p>
           <p className="text-[0.65rem] leading-relaxed text-zinc-400">{t.subtitle}</p>
           <p className="mt-0.5 text-[0.6rem] font-bold tracking-wider text-[#f0d27a]" data-testid="teacher-trade-permission">{t.paperOnly}</p>
         </div>
@@ -465,7 +489,7 @@ export default function TeacherIntelligence({
           className="min-w-0 flex-1 rounded-sm border border-white/15 bg-black/60 px-2 py-1.5 text-xs text-white placeholder:text-zinc-500"
         />
         <button
-          onClick={handsFree ? stopConversation : startConversation}
+          onClick={toggleAvatar}
           disabled={busy}
           data-testid="teacher-voice"
           aria-label={t.voice}
@@ -487,16 +511,6 @@ export default function TeacherIntelligence({
       </div>
       {listening && <p className="mt-1 text-[0.65rem] text-amber-400">{t.listening}</p>}
 
-      <button
-        onClick={handsFree ? stopConversation : startConversation}
-        data-testid="teacher-talk-hands-free"
-        aria-pressed={handsFree}
-        className={`mt-2 w-full rounded-sm px-3 py-2 text-xs font-black tracking-wide ${handsFree ? "bg-red-500/90 text-white" : "bg-[#d4af37] text-black"}`}
-      >
-        🎙 {handsFree ? v.stopTalk : v.talk}
-        {" · "}{v.micState[listening ? "listening" : busy ? "thinking" : speaking ? "speaking" : "idle"]}
-      </button>
-      <p className="mt-1 text-[0.62rem] leading-relaxed text-zinc-500">{v.talkHint}</p>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
         <label className="flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
           <input
@@ -509,18 +523,6 @@ export default function TeacherIntelligence({
             data-testid="teacher-auto-speak"
           />
           {t.autoSpeak}
-        </label>
-        <label className="flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
-          <input
-            type="checkbox"
-            checked={handsFree}
-              onChange={(e) => {
-              if (e.target.checked) startConversation();
-              else stopConversation();
-            }}
-            data-testid="teacher-hands-free"
-          />
-          {v.handsFree}
         </label>
       </div>
       <button
