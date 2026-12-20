@@ -138,9 +138,9 @@ async def _fetch_yahoo() -> Optional[Dict[str, Any]]:
 
 
 def _compute_indicators(bars: List[Dict[str, Any]]) -> Dict[str, float]:
-    """EMA9, EMA21, session VWAP, RSI14 from server-side bars (fallback when frontend chart hides them)."""
+    """EMA8, EMA9, EMA21, session VWAP, RSI14 from server-side bars (fallback when frontend chart hides them)."""
     if not bars:
-        return {"ema9": 0.0, "ema21": 0.0, "vwap": 0.0, "rsi": 50.0}
+        return {"ema8": 0.0, "ema9": 0.0, "ema21": 0.0, "vwap": 0.0, "rsi": 50.0}
 
     closes = [b["close"] for b in bars]
 
@@ -175,6 +175,7 @@ def _compute_indicators(bars: List[Dict[str, Any]]) -> Dict[str, float]:
     rsi = 100 - (100 / (1 + rs)) if avg_l else 70
 
     return {
+        "ema8": round(_ema(8), 2),
         "ema9": round(_ema(9), 2),
         "ema21": round(_ema(21), 2),
         "vwap": round(vwap, 2),

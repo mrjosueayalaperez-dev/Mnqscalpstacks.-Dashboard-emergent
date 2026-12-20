@@ -278,7 +278,7 @@ const TOUR = {
   en: [
     "Dashboard tour (paper Command Center):",
     "• Execution strip + chart switcher (Standard / Footprint / Delta / Volume Profile / DOM). DOM is an ESTIMATED tape ladder, not true depth.",
-    "• MNQ Terminal 1m → 5m → 15m (founder TradingView layout): indicator panel toggles red VWAP, white EMA21, orange last price, ESTIMATED volume bubbles (not BigTrades, SIGNAL view), volume; RSI OFF. Honest DELAYED/STALE feed label.",
+    "• MNQ Terminal 1m → 5m → 15m (founder TradingView layout): indicator panel toggles red VWAP, white EMA21, blue EMA8, orange last price, ESTIMATED volume bubbles (not BigTrades, SIGNAL view), volume; RSI OFF. Honest DELAYED/STALE feed label.",
     "• Agent Context: A1 Director over A2–A9 evidence. Supporting only — no agent grants trade permission.",
     "• THE ENFORCER (this panel, read-only — name only, no execution authority): summary/research/tour/moment from agent, gamma, journal and operator context. Teacher slot: University lessons; the avatar below keeps its sway.",
     "• Checklist/journal/More Tools: discipline and review. Paper now; real money only behind separate written gates; Apex manual-only.",
@@ -286,7 +286,7 @@ const TOUR = {
   es: [
     "Recorrido del panel (Command Center paper):",
     "• Franja de ejecución + selector de gráfico (Standard / Footprint / Delta / Volume Profile / DOM). El DOM es cinta ESTIMADA, no profundidad real.",
-    "• Terminal MNQ 1m → 5m → 15m (layout TradingView del fundador): panel de indicadores con VWAP rojo, EMA21 blanca, último precio naranja, burbujas de volumen ESTIMADAS (no BigTrades, vista SIGNAL), volumen; RSI OFF. Etiqueta honesta DELAYED/STALE.",
+    "• Terminal MNQ 1m → 5m → 15m (layout TradingView del fundador): panel de indicadores con VWAP rojo, EMA21 blanca, EMA8 azul, último precio naranja, burbujas de volumen ESTIMADAS (no BigTrades, vista SIGNAL), volumen; RSI OFF. Etiqueta honesta DELAYED/STALE.",
     "• Contexto de Agentes: Director A1 sobre la evidencia A2–A9. Solo apoyo — ningún agente otorga permiso para operar.",
     "• EL EJECUTOR (este panel, solo lectura — solo el nombre, sin autoridad de ejecución): resumen/investigación/recorrido/momento desde agentes, gamma, diario y operador. Espacio Teacher: lecciones de University; el avatar abajo conserva su balanceo.",
     "• Checklist/diario/Más Herramientas: disciplina y revisión. Paper ahora; dinero real solo detrás de puertas escritas separadas; Apex solo manual.",
@@ -309,7 +309,7 @@ const WALKTHROUGH = {
     },
     {
       title: "The three charts + indicators",
-      body: "MNQ Terminal stacks 1m ENTRY on top, 5m in the middle, 15m RANGE at the bottom — the founder TradingView layout. Red line is VWAP (location), white is EMA21 (the spine), orange is last price. The indicator panel toggles VWAP, EMA21, PRICE, EST BUBBLES and VOLUME; RSI stays OFF. Bubbles are ESTIMATED from bar volume, not BigTrades tick prints, and the feed label honestly says DELAYED or STALE — never live unless a licensed tape is connected.",
+      body: "MNQ Terminal stacks 1m ENTRY on top, 5m in the middle, 15m RANGE at the bottom — the founder TradingView layout. Red line is VWAP (location), white is EMA21 (the spine), blue is EMA8 (fast EMA), orange is last price. The indicator panel toggles VWAP, EMA21, EMA8, PRICE, EST BUBBLES and VOLUME; RSI stays OFF. Bubbles are ESTIMATED from bar volume, not BigTrades tick prints, and the feed label honestly says DELAYED or STALE — never live unless a licensed tape is connected.",
     },
     {
       title: "Footprint, Delta, Volume Profile, DOM",
@@ -339,7 +339,7 @@ const WALKTHROUGH = {
     },
     {
       title: "Los tres gráficos + indicadores",
-      body: "La Terminal MNQ apila 1m ENTRADA arriba, 5m en el medio, 15m RANGO abajo — el layout TradingView del fundador. La línea roja es VWAP (ubicación), la blanca EMA21 (la columna), la naranja el último precio. El panel de indicadores activa VWAP, EMA21, PRECIO, BURBUJAS EST y VOLUMEN; el RSI queda OFF. Las burbujas son ESTIMADAS desde el volumen de la vela, no impresiones BigTrades, y la etiqueta del feed dice honestamente DELAYED o STALE — nunca en vivo salvo cinta licenciada conectada.",
+      body: "La Terminal MNQ apila 1m ENTRADA arriba, 5m en el medio, 15m RANGO abajo — el layout TradingView del fundador. La línea roja es VWAP (ubicación), la blanca EMA21 (la columna), la azul EMA8 (EMA rápida), la naranja el último precio. El panel de indicadores activa VWAP, EMA21, EMA8, PRECIO, BURBUJAS EST y VOLUMEN; el RSI queda OFF. Las burbujas son ESTIMADAS desde el volumen de la vela, no impresiones BigTrades, y la etiqueta del feed dice honestamente DELAYED o STALE — nunca en vivo salvo cinta licenciada conectada.",
     },
     {
       title: "Footprint, Delta, Volume Profile, DOM",
@@ -401,7 +401,7 @@ const WALK_TARGETS = [
 const WALK_CHIPS = {
   en: [
     ["What is happening?", "Why are we waiting?"],
-    ["Explain VWAP and EMA21", "Are the bubbles real?"],
+    ["Explain VWAP, EMA21 and EMA8", "Are the bubbles real?"],
     ["Explain the DOM", "What is DISPLAY-ONLY?"],
     ["Which agents need attention?", "What does gamma say?"],
     ["What does Connect Oversight do?", "Can Connect trade?"],
@@ -410,7 +410,7 @@ const WALK_CHIPS = {
   ],
   es: [
     ["¿Qué está pasando?", "¿Por qué esperamos?"],
-    ["Explica VWAP y EMA21", "¿Las burbujas son reales?"],
+    ["Explica VWAP, EMA21 y EMA8", "¿Las burbujas son reales?"],
     ["Explica el DOM", "¿Qué es DISPLAY-ONLY?"],
     ["¿Qué agentes necesitan atención?", "¿Qué dice gamma?"],
     ["¿Qué hace Connect Oversight?", "¿Connect puede operar?"],
@@ -662,8 +662,8 @@ function buildFallbackAnswer(mode, question, payload, lang, role) {
       body.push(operatorLine(payload.operator, lang));
       body.push(
         lang === "es"
-          ? "Gráfico: rojo VWAP, blanco EMA21, naranja último precio; burbujas ESTIMADAS, no BigTrades. Solo cito valores presentes en el contexto — nada inventado."
-          : "Chart: red VWAP, white EMA21, orange last price; ESTIMATED bubbles, not BigTrades. I only quote values present in context — nothing invented."
+          ? "Gráfico: rojo VWAP, blanco EMA21, azul EMA8, naranja último precio; burbujas ESTIMADAS, no BigTrades. Solo cito valores presentes en el contexto — nada inventado."
+          : "Chart: red VWAP, white EMA21, blue EMA8, orange last price; ESTIMATED bubbles, not BigTrades. I only quote values present in context — nothing invented."
       );
     }
     if (/teach|lesson.*trade|setup|review.*trade|last trade|mistake|entry|exit|stop|target|ens[eé]ñame|configuraci[oó]n|revisa.*operaci|última operaci|error|entrada|salida|objetivo/.test(q)) {

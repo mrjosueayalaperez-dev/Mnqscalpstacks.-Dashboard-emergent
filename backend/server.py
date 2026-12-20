@@ -645,6 +645,7 @@ async def get_mnq_data() -> Dict[str, Any]:
         "high": snap.get("day_high", 0),
         "low": snap.get("day_low", 0),
         "vwap": snap.get("vwap", 0),
+        "ema8": snap.get("ema8", 0),
         "ema9": snap.get("ema9", 0),
         "ema21": snap.get("ema21", 0),
         "rsi": snap.get("rsi", 50),
@@ -3000,7 +3001,7 @@ async def operator_state() -> Dict[str, Any]:
 
 
 _EMPTY_CANDLE_RESPONSE: Dict[str, Any] = {
-    "symbol": "MNQ", "candles": [], "ema9": [], "ema21": [], "vwap": [],
+    "symbol": "MNQ", "candles": [], "ema8": [], "ema9": [], "ema21": [], "vwap": [],
     "last_close": None, "source": "empty",
 }
 
@@ -3072,6 +3073,7 @@ async def operator_candles(timeframe: str = "1m", count: int = 120) -> Dict[str,
         "symbol": "MNQ",
         "timeframe": timeframe,
         "candles": agg,
+        "ema8": _line_points(agg, _series_ema(closes, 8)),
         "ema9": _line_points(agg, _series_ema(closes, 9)),
         "ema21": _line_points(agg, _series_ema(closes, 21)),
         "vwap": _line_points(agg, _series_vwap(agg)),
