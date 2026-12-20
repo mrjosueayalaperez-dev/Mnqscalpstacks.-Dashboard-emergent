@@ -619,18 +619,26 @@ async def scan_stocks(min_change: float = 3.0):
                 results.append({**quote, "alert_type": "breakout" if change_pct > 0 else "breakdown"})
     return {"scanners": results, "status": "ok" if results else "data_unavailable"}
 
-# MNQ Futures Routes — LIVE feed (CME via Yahoo NQ=F; NQ and MNQ trade at same price)
+# MNQ Futures Routes — paper tape (CME via Yahoo NQ=F delayed ~10m, or the
+# founder's own TradingView PRICE webhook when it is fresher; NQ/MNQ same price)
 @api_router.get("/market/data-mode", tags=["market"])
 async def market_data_mode() -> Dict[str, Any]:
     """Drives UI feed labels. Env TV_DATA_MODE=delayed|realtime (default delayed)."""
     mode = tv_data_mode()
+    snap = get_last_mnq()
     return {"tv_data_mode": mode, "tv_label": "REAL-TIME" if mode == "realtime" else "DELAYED 10m",
-            "yahoo_label": "DELAYED 10m", "ingest": "/api/signals/tradingview (X-Webhook-Secret header)"}
+            "yahoo_label": "DELAYED 10m", "ingest": "/api/signals/tradingview (X-Webhook-Secret header)",
+            # Measured, not assumed: seconds between the print's own
+            # timestamp and now (None until the first print lands).
+            "measured_delay_seconds": snap.get("delay_seconds"),
+            "price_as_of": snap.get("price_as_of") or None,
+            "data_source": snap.get("source"), "data_label": snap.get("data_label"),
+            "stale": snap.get("stale", True)}
 
 
 @api_router.get("/futures/mnq", tags=["market"])
 async def get_mnq_data() -> Dict[str, Any]:
-    """Real-time MNQ futures snapshot. Falls back to cached tick on transient errors."""
+    """MNQ paper-tape snapshot with measured delay. Cached tick on errors."""
     snap = await refresh_mnq()
     if not snap.get("price"):
         # Empty cache + fetch failed — return last known good or hard fallback
@@ -656,6 +664,8 @@ async def get_mnq_data() -> Dict[str, Any]:
         "exchange": snap.get("exchange", "CME"),
         "stale": snap.get("stale", False),
         "fetched_at": snap.get("fetched_at", 0),
+        "price_as_of": snap.get("price_as_of") or None,
+        "delay_seconds": snap.get("delay_seconds"),
         "is_mock": False,
         "wave_valid": True,
     }
@@ -1498,7 +1508,21 @@ async def signals_tradingview(request: Request):
             # NaN needs the explicit isfinite check: every comparison
             # against NaN is False, so a bare ``<= 0`` guard waves it through.
             raise HTTPException(status_code=422, detail="PRICE action requires a finite positive price")
-        market_feed_set_live_price(fp)
+        # Tape alert may carry its 1m bar (open/high/low/close/volume +
+        # bar-open epoch in `time`/`bar_time`): upsert it so bars and
+        # indicators move with the price instead of lagging ~10m behind.
+        _bar = None
+        try:
+            _payload = json.loads(raw)
+        except ValueError:
+            _payload = {}
+        if isinstance(_payload, dict) and any(
+                k in _payload for k in ("open", "high", "low", "bar_time")):
+            _bar = {"time": _payload.get("bar_time") or _payload.get("time"),
+                    "open": _payload.get("open"), "high": _payload.get("high"),
+                    "low": _payload.get("low"), "close": _payload.get("close", fp),
+                    "volume": _payload.get("volume")}
+        market_feed_set_live_price(fp, bar=_bar)
         # Stage 2: the tape drives the bracket exit engine. When the
         # paper bridge exists in this process (the local integrated
         # system served by paper_bridge_api), it is the single
@@ -3080,7 +3104,13 @@ async def operator_candles(timeframe: str = "1m", count: int = 120) -> Dict[str,
         "last_close": agg[-1]["close"] if agg else None,
         "last_bar_time": agg[-1]["time"] if agg else None,
         "stale": bars_display_stale(),
-        "source": "yahoo:NQ=F",
+        # Bars may include fresher TradingView-webhook bars merged over
+        # the delayed Yahoo window; say so instead of always Yahoo.
+        "source": (get_last_mnq().get("source")
+                   if get_last_mnq().get("source") == "tradingview:live"
+                   else "yahoo:NQ=F"),
+        "delay_seconds": get_last_mnq().get("delay_seconds"),
+        "data_label": get_last_mnq().get("data_label"),
     }
 
 

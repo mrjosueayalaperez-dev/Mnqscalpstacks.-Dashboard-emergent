@@ -34,6 +34,7 @@ _last_tick: Dict[str, Any] = {
     "day_high": 0.0,
     "day_low": 0.0,
     "fetched_at": 0.0,
+    "price_as_of": 0.0,
     "stale": True,
 }
 
@@ -112,6 +113,10 @@ def _parse_yahoo_response(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "currency": meta.get("currency", "USD"),
         "exchange": meta.get("exchangeName", "CME"),
         "market_state": meta.get("marketState", "UNKNOWN"),
+        # Epoch of the print itself (regularMarketTime), NOT fetch time.
+        # Yahoo CME is ~10m delayed, so this lags wall clock by ~600s in
+        # session and by days over a weekend — the measured delay.
+        "price_as_of": _safe_float(meta.get("regularMarketTime")),
         "bars": _build_bars(timestamps, quote),
     }
 
@@ -183,6 +188,22 @@ def _compute_indicators(bars: List[Dict[str, Any]]) -> Dict[str, float]:
     }
 
 
+def _merge_bars(incoming: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Merge bars by time; newer-source bars win per timestamp.
+
+    A TradingView PRICE webhook (founder's own alert) can carry bars
+    minutes fresher than the delayed Yahoo window. A Yahoo refresh must
+    never roll the tape backwards and erase those bars, so cached bars
+    newer than Yahoo's last bar survive the refresh."""
+    by_time = {int(b["time"]): dict(b) for b in incoming}
+    last_incoming = max(by_time) if by_time else 0
+    for b in _minute_bars:
+        t = int(b["time"])
+        if t > last_incoming:
+            by_time[t] = dict(b)
+    return [by_time[t] for t in sorted(by_time)][-1500:]
+
+
 async def refresh_once() -> Dict[str, Any]:
     """Pull fresh tick from Yahoo, update cache, return the snapshot."""
     global _bars_fetched_at
@@ -191,8 +212,8 @@ async def refresh_once() -> Dict[str, Any]:
         _last_tick["stale"] = True
         return get_last()
 
-    bars = data["bars"]
-    _minute_bars[:] = bars[-1500:]  # bounded cache, OOM guard
+    bars = _merge_bars(data["bars"])
+    _minute_bars[:] = bars  # bounded cache, OOM guard
     _bars_fetched_at = time.time()
 
     indicators = _compute_indicators(bars)
@@ -213,13 +234,23 @@ async def refresh_once() -> Dict[str, Any]:
         "market_state": data["market_state"],
         "source": "yahoo:NQ=F",
         "fetched_at": time.time(),
+        "price_as_of": data.get("price_as_of") or (bars[-1]["time"] if bars else 0.0),
         "stale": False,
         **indicators,
     })
     return get_last()
 
 
-_live_override: Dict[str, Any] = {"price": None, "ts": 0.0}
+_live_override: Dict[str, Any] = {"price": None, "ts": 0.0, "as_of": 0.0}
+
+# A TradingView PRICE print is trusted as the current tape for this long
+# after ARRIVAL. The Pine tape alert is throttled to one send per 15s
+# (TradingView stops an alert firing >15x in 3 minutes), so 120s covers
+# several missed sends without ever presenting an old print as current.
+LIVE_OVERRIDE_TTL_SECONDS: float = 120.0
+# Measured delay beyond this is STALE, not "delayed": Yahoo's expected
+# ~600s CME delay plus 300s grace (same bound as notifications.py).
+STALE_DELAY_SECONDS: float = 900.0
 
 
 def tv_data_mode() -> str:
@@ -229,30 +260,106 @@ def tv_data_mode() -> str:
     return "realtime" if mode == "realtime" else "delayed"
 
 
-def _label(snap: Dict[str, Any]) -> Dict[str, Any]:
-    mode = tv_data_mode() if snap.get("source") == "tradingview:live" else "delayed"
-    snap["data_mode"] = mode
-    snap["data_label"] = "REAL-TIME" if mode == "realtime" else "DELAYED 10m"
+def _human_age(seconds: float) -> str:
+    if seconds < 3600:
+        return f"{max(1, round(seconds / 60))}m"
+    if seconds < 86400:
+        return f"{seconds / 3600:.1f}h"
+    return f"{seconds / 86400:.1f}d"
+
+
+def _label(snap: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+    """Measured-delay label. Never hard-code "10m": a Friday print served
+    on Saturday is STALE with its real age, and a real-time TradingView
+    print whose bar is minutes old is DELAYED, whatever the env flag says."""
+    now = time.time() if now is None else now
+    as_of = _safe_float(snap.get("price_as_of"))
+    delay = (now - as_of) if as_of > 0 else None
+    snap["delay_seconds"] = round(delay, 1) if delay is not None else None
+    is_tv = snap.get("source") == "tradingview:live"
+    if is_tv and tv_data_mode() == "realtime" and delay is not None and delay <= 180:
+        snap["data_mode"] = "realtime"
+        snap["data_label"] = "REAL-TIME"
+        snap["stale"] = False
+    elif delay is None:
+        snap["data_mode"] = "delayed"
+        snap["data_label"] = "DELAYED 10m"
+    elif delay > STALE_DELAY_SECONDS:
+        snap["data_mode"] = "delayed"
+        snap["data_label"] = f"STALE · {_human_age(delay)} old"
+        snap["stale"] = True
+    else:
+        snap["data_mode"] = "delayed"
+        snap["data_label"] = f"DELAYED ~{_human_age(max(delay, 0.0))}"
+        if snap.get("price"):
+            snap["stale"] = False
     return snap
 
 
-def set_live_price(price: float) -> None:
-    """Real-time price pushed from a TradingView alert webhook — overrides the delayed Yahoo tape."""
-    _live_override["price"] = round(float(price), 2)
-    _live_override["ts"] = time.time()
+def set_live_price(price: float, bar: Optional[Dict[str, Any]] = None,
+                   as_of: Optional[float] = None) -> None:
+    """Price pushed from the founder's own TradingView alert webhook.
+
+    Overrides the delayed Yahoo tape and, when the alert carries its
+    1-minute bar (open/high/low/close/volume + bar-open epoch), upserts
+    that bar so chart/indicators/Strategy B see the same tape as the
+    price — previously only the scalar price moved and every bar stayed
+    ~10 minutes behind. `as_of` is the bar-open epoch from the alert
+    ({{time}}), so measured delay stays honest when the TradingView
+    account itself is on delayed CME data."""
+    fp = round(float(price), 2)
+    now = time.time()
+    bar_time = 0
+    if bar:
+        try:
+            bar_time = int(float(bar.get("time") or 0))
+        except (TypeError, ValueError):
+            bar_time = 0
+        if bar_time > 10_000_000_000:  # epoch milliseconds from Pine
+            bar_time //= 1000
+    if bar_time > 0:
+        close = _safe_float(bar.get("close"), fp) or fp
+        new_bar = {
+            "time": bar_time,
+            "open": _safe_float(bar.get("open"), close) or close,
+            "high": max(_safe_float(bar.get("high"), close) or close, close),
+            "low": min(_safe_float(bar.get("low"), close) or close, close),
+            "close": close,
+            "volume": int(_safe_float(bar.get("volume"))),
+        }
+        for i, b in enumerate(_minute_bars):
+            if int(b["time"]) == bar_time:
+                # Same forming bar: widen range, keep earliest open.
+                new_bar["open"] = b["open"]
+                new_bar["high"] = max(b["high"], new_bar["high"])
+                new_bar["low"] = min(b["low"], new_bar["low"])
+                new_bar["volume"] = max(int(b.get("volume") or 0), new_bar["volume"])
+                _minute_bars[i] = new_bar
+                break
+        else:
+            _minute_bars.append(new_bar)
+            _minute_bars.sort(key=lambda b: int(b["time"]))
+            del _minute_bars[:-1500]
+    _live_override["price"] = fp
+    _live_override["ts"] = now
+    # Bar-open epoch is the print's own time; without a bar, arrival time
+    # is all we know (delay then measures webhook age, labeled by mode).
+    _live_override["as_of"] = float(as_of or bar_time or now)
 
 
 def get_last() -> Dict[str, Any]:
-    """Return cached snapshot (does not network). Prefers a fresh TradingView live price."""
+    """Return cached snapshot (does not network). Prefers a fresh TradingView price."""
     snap = dict(_last_tick)
     lp, ts = _live_override["price"], _live_override["ts"]
-    if lp and time.time() - ts < 120:
+    if lp and time.time() - ts < LIVE_OVERRIDE_TTL_SECONDS:
         prev = snap.get("previous_close") or 0
         snap.update({
             "price": lp, "close": lp,
             "change": round(lp - prev, 2) if prev else snap.get("change"),
             "change_percent": round((lp - prev) / prev * 100, 2) if prev else snap.get("change_percent"),
             "source": "tradingview:live",
+            "price_as_of": _live_override.get("as_of") or ts,
+            "fetched_at": ts,
             "stale": False,
         })
     return _label(snap)
@@ -266,16 +373,21 @@ def exit_monitor_price(snap: Dict[str, Any],
     still proves the stop was crossed, and booking the bracket exit
     late beats never booking it (Dec 15, 2026 stop failure). But a
     failed fetch must not re-drive exits on an ancient cached price:
-    require a finite positive price fetched within 180s and not
-    flagged stale."""
+    require a finite positive price whose PRINT (price_as_of, falling
+    back to fetched_at for legacy snapshots) is within the stale bound
+    (expected delay + grace) and not flagged stale. Fetch time alone
+    proves nothing — Yahoo happily re-serves Friday's print all weekend
+    with a fresh fetched_at."""
     try:
         price = float(snap.get("price") or 0)
     except (TypeError, ValueError):
         return None
     if price <= 0 or snap.get("stale"):
         return None
-    fetched = snap.get("fetched_at") or 0
-    if (now if now is not None else time.time()) - fetched > 180:
+    as_of = snap.get("price_as_of") or snap.get("fetched_at") or 0
+    if not as_of:
+        return None
+    if (now if now is not None else time.time()) - float(as_of) > STALE_DELAY_SECONDS:
         return None
     return price
 

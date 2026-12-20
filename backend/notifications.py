@@ -322,7 +322,10 @@ def data_label_for_source(source: str, tv_data_mode: str = "") -> str:
 def normalize_feed_label(label: Optional[str]) -> str:
     """Map any legacy label value onto a feed kind. Unknown values are 'unverified'."""
     raw = (label or "").strip().lower()
-    if raw in {"delayed", "delayed 10m", "yahoo"}:
+    if raw in {"delayed", "delayed 10m", "yahoo"} or raw.startswith(
+            ("delayed ~", "delayed ", "stale")):
+        # Measured labels from market_feed ("DELAYED ~10m",
+        # "STALE · 1.2d old") are still the delayed feed kind.
         return FEED_DELAYED
     if raw in {"tradingview", "realtime", "real-time", "live"}:
         return FEED_TRADINGVIEW

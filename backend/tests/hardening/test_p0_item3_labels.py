@@ -32,7 +32,10 @@ def test_execution_toasts_tagged_sim():
 
 def test_feed_label_helper():
     s = (SRC / "lib" / "fmt.js").read_text()
-    assert 'tick?.source === "tradingview:live" && tick?.data_mode === "realtime" ? "REAL-TIME" : "DELAYED 10m"' in s
+    # Measured label (Dec 19): REAL-TIME only for licensed TV tape, else
+    # the backend's measured data_label, never a hard-coded claim.
+    assert 'src === "tradingview:live" && tick?.data_mode === "realtime"' in s
+    assert "tick?.data_label" in s
 
 
 def test_signals_api_tags_paper(client, srv):
