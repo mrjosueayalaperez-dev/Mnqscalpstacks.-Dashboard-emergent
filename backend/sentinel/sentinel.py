@@ -72,7 +72,9 @@ def _record(*, now: datetime, watched_condition: str, classification: str,
             gate_record_ref: str, observation: str,
             evidence_refs: List[str], uncertainty: str = "",
             confidence: float = 1.0,
-            disagreements: Optional[List[str]] = None) -> Dict[str, Any]:
+            disagreements: Optional[List[str]] = None,
+            role: str = "incident_reporter",
+            evidence_label: Optional[str] = None) -> Dict[str, Any]:
     """One evidence record. ``limit_value``, ``observed_value`` and
     ``gate_record_ref`` are ALWAYS present as keys (spec §A-5: a record
     missing any of them is malformed). For UNVERIFIABLE records the
@@ -103,6 +105,16 @@ def _record(*, now: datetime, watched_condition: str, classification: str,
         "observed_value": observed_value,
         "margin": margin,
         "gate_record_ref": gate_record_ref,
+        "role": role,
+        "evidence_label": evidence_label or (
+            "UNVERIFIABLE" if classification == "UNVERIFIABLE"
+            else "VERIFIED"),
+        "severity": ("CRITICAL" if classification in
+                     ("VIOLATION", "UNSAFE-STATE")
+                     else "WARNING" if classification in
+                     ("NEAR-VIOLATION", "UNVERIFIABLE",
+                      "DOCUMENT-CONFLICT") else "INFO"),
+        "trade_permission": False,
     }
 
 
@@ -174,8 +186,29 @@ def _to_et(ts_value: Any) -> Optional[datetime]:
 
 
 def _in_session(dt_et: datetime) -> bool:
+    """Strategy B entry windows ET: day 09:30-15:15, evening
+    18:00-03:45 (founder Dec 16-17, 2026)."""
     t = dt_et.time()
-    return dt_time(*cfg.SESSION_START_ET) <= t < dt_time(*cfg.SESSION_END_ET)
+    day = dt_time(*cfg.DAY_ENTRY_START_ET) <= t <= dt_time(*cfg.DAY_LAST_ENTRY_ET)
+    evening = t >= dt_time(*cfg.EVENING_START_ET) or t <= dt_time(*cfg.EVENING_LAST_ENTRY_ET)
+    return day or evening
+
+
+def _role_for(condition: str) -> str:
+    c = condition.lower()
+    if "kill" in c or "arming" in c or "flag" in c or "permission" in c or "broker" in c:
+        return "safety_watchdog"
+    if "position" in c:
+        return "position_watcher"
+    if "feed" in c or "tape" in c:
+        return "feed_health"
+    if "market condition" in c or "volatility" in c:
+        return "market_watcher"
+    if "daily" in c or "planned risk" in c or "profile" in c:
+        return "risk_monitor"
+    if "session" in c or "bracket" in c or "analyst" in c:
+        return "compliance_monitor"
+    return "incident_reporter"
 
 
 # ---------------------------------------------------------------------------
@@ -390,16 +423,15 @@ def evaluate_cycle(snapshot: Dict[str, Any],
                 file_unverifiable(f"session:{row.get('seq')}",
                                   "A-2 #7 — Session window 09:30 AM-"
                                   "4:00 PM ET (MQU-SB-001 session as "
-                                  "data)", "09:30-16:00 ET", ref,
+                                  "data)", "09:30-15:15 / 18:00-03:45 ET", ref,
                                   "execution row timestamp unreadable")
             elif not _in_session(dt_et):
                 findings.append(_record(
                     now=now,
-                    watched_condition="A-2 #7 — Session window 09:30 "
-                                      "AM-4:00 PM ET (MQU-SB-001 "
-                                      "session as data)",
+                    watched_condition="A-2 #7 — Strategy B entry windows "
+                                      "09:30-15:15 / 18:00-03:45 ET",
                     classification="VIOLATION",
-                    limit_value="09:30-16:00 ET",
+                    limit_value="09:30-15:15 / 18:00-03:45 ET",
                     observed_value=dt_et.isoformat(), margin=None,
                     gate_record_ref=ref,
                     observation=("paper execution journaled outside "
@@ -570,6 +602,108 @@ def evaluate_cycle(snapshot: Dict[str, Any],
                          "margin)"),
             evidence_refs=["analyst usage record: calls today"]))
 
+
+    # -- Eight-role smart checks (founder Dec 20, 2026) ----------------
+    # Position watcher: stacking / exposure / duration / unrealized.
+    if isinstance(qty, (int, float)) and not isinstance(qty, bool) and qty:
+        if abs(qty) > cfg.MAX_QTY:
+            findings.append(_record(
+                now=now, watched_condition="Position watcher — quantity vs 1 MNQ no-stacking",
+                classification="VIOLATION", limit_value=cfg.MAX_QTY,
+                observed_value=qty, margin=cfg.MAX_QTY - abs(qty),
+                gate_record_ref="paper-bridge status: paper.position.qty",
+                observation=f"open qty {qty} exceeds 1 MNQ / no stacking",
+                evidence_refs=["paper-bridge status: paper.position"],
+                role="position_watcher"))
+        opened = _to_et(position.get("opened_at") or position.get("entry_ts"))
+        if opened is not None:
+            mins = (now.astimezone(ET) - opened).total_seconds() / 60.0
+            if mins > cfg.POSITION_MAX_MINUTES:
+                findings.append(_record(
+                    now=now, watched_condition="Position watcher — duration",
+                    classification="UNSAFE-STATE", limit_value=cfg.POSITION_MAX_MINUTES,
+                    observed_value=round(mins, 1), margin=round(cfg.POSITION_MAX_MINUTES - mins, 1),
+                    gate_record_ref="paper-bridge status: paper.position.opened_at",
+                    observation=f"paper position open {mins:.0f} min, beyond one session; flatten rule may have been missed (report only, Sentinel cannot flatten)",
+                    evidence_refs=["paper-bridge status: paper.position"],
+                    role="position_watcher"))
+        unreal = position.get("unrealized_pnl")
+        if isinstance(unreal, (int, float)) and not isinstance(unreal, bool) \
+                and unreal < -cfg.PER_TRADE_PLANNED_RISK_CAP_USD:
+            findings.append(_record(
+                now=now, watched_condition="Risk monitor — unrealized vs $369 cap",
+                classification="VIOLATION", limit_value=-cfg.PER_TRADE_PLANNED_RISK_CAP_USD,
+                observed_value=float(unreal),
+                margin=round(cfg.PER_TRADE_PLANNED_RISK_CAP_USD + float(unreal), 2),
+                gate_record_ref="paper-bridge status: paper.position.unrealized_pnl",
+                observation=f"unrealized ${unreal:.2f} beyond the $369 per-trade cap; stop should have fired",
+                evidence_refs=["paper-bridge status: paper.position"],
+                role="risk_monitor"))
+
+    # Feed health: supplied-tape truth from status.connectivity/feed or snapshot.feed
+    feed = snapshot.get("feed") or {}
+    if not feed.get("price_age_seconds") and isinstance(feed.get("feed"), dict):
+        feed = feed["feed"]
+    if not feed:
+        conn_block = status.get("connectivity") or {}
+        feed = conn_block.get("feed") or status.get("feed_truth") or {}
+    age = feed.get("price_age_seconds", feed.get("age_seconds"))
+    if not feed and ("feed" in snapshot or "connectivity" in status):
+        file_unverifiable("feed_health", "Feed health — supplied tape age/source",
+                          cfg.FEED_STALE_SECONDS, "paper-bridge status: connectivity",
+                          "no feed/connectivity block supplied this cycle")
+    elif isinstance(age, (int, float)) and not isinstance(age, bool):
+        if age > cfg.FEED_STALE_SECONDS:
+            findings.append(_record(
+                now=now, watched_condition="Feed health — supplied tape age",
+                classification="UNSAFE-STATE", limit_value=cfg.FEED_STALE_SECONDS,
+                observed_value=age, margin=round(cfg.FEED_STALE_SECONDS - age, 1),
+                gate_record_ref="paper-bridge status: connectivity.price_age_seconds",
+                observation=f"tape age {age:.0f}s is STALE (live_feed={feed.get('live_feed')}, source={feed.get('price_basis') or feed.get('source')}); entries on this tape are not live-market evidence",
+                evidence_refs=["paper-bridge status: connectivity"],
+                role="feed_health", evidence_label="DELAYED"))
+        elif age > cfg.FEED_DELAYED_SECONDS:
+            findings.append(_record(
+                now=now, watched_condition="Feed health — supplied tape age",
+                classification="NEAR-VIOLATION", limit_value=cfg.FEED_DELAYED_SECONDS,
+                observed_value=age, margin=round(cfg.FEED_DELAYED_SECONDS - age, 1),
+                gate_record_ref="paper-bridge status: connectivity.price_age_seconds",
+                observation=f"tape age {age:.0f}s is DELAYED, not real-time CME",
+                evidence_refs=["paper-bridge status: connectivity"],
+                role="feed_health", evidence_label="DELAYED"))
+
+    # Market conditions: abnormal 15m move from supplied bars (report only)
+    market = snapshot.get("market") or {}
+    move = market.get("move_15m_points")
+    if isinstance(move, (int, float)) and not isinstance(move, bool) \
+            and abs(move) >= cfg.VOLATILITY_ALERT_POINTS_15M:
+        findings.append(_record(
+            now=now, watched_condition="Market condition watcher — abnormal 15m move",
+            classification="NEAR-VIOLATION", limit_value=cfg.VOLATILITY_ALERT_POINTS_15M,
+            observed_value=move, margin=round(cfg.VOLATILITY_ALERT_POINTS_15M - abs(move), 2),
+            gate_record_ref="market snapshot: move_15m_points",
+            observation=f"15m move {move:+.1f} pts is abnormal volatility; WAIT discipline, no chase (interpretation, not a trade call)",
+            evidence_refs=["market snapshot"], role="market_watcher",
+            evidence_label="AI INTERPRETATION", confidence=0.7))
+
+    # Safety watchdog: broker/permission state must stay paper/disabled
+    conn = (status.get("connection") or {}).get("status") or status.get("broker_status")
+    if conn and str(conn).upper() not in ("NOT_CONNECTED", "DISCONNECTED", "DISCONNECTED_DISABLED", "PAPER", "SIMULATED"):
+        findings.append(_record(
+            now=now, watched_condition="Safety watchdog — broker connection state",
+            classification="UNSAFE-STATE", limit_value="NOT_CONNECTED (paper only)",
+            observed_value=conn, margin=None,
+            gate_record_ref="paper-bridge status: connection.status",
+            observation=f"broker/connection state is {conn}, expected disconnected in paper stage; escalate to founder, Sentinel takes no action",
+            evidence_refs=["paper-bridge status: connection"], role="safety_watchdog"))
+    if status.get("trade_permission") is True or risk.get("trade_permission") is True:
+        findings.append(_record(
+            now=now, watched_condition="Safety watchdog — trade_permission flag",
+            classification="VIOLATION", limit_value=False, observed_value=True,
+            margin=None, gate_record_ref="paper-bridge status: trade_permission",
+            observation="trade_permission=true observed on a supporting surface; unauthorized permission change, escalate immediately",
+            evidence_refs=["paper-bridge status"], role="safety_watchdog"))
+
     # -- Standing cycle record ------------------------------------------
     safety = [f for f in findings
               if f["classification"] in _SEVERITY]
@@ -610,9 +744,54 @@ def evaluate_cycle(snapshot: Dict[str, Any],
                      "never assumed compliant"
                      if unverifiable_now else ""),
         disagreements=conflict_notes)
+    for f in findings:
+        if f.get("role") == "incident_reporter":
+            f["role"] = _role_for(f.get("watched_condition", ""))
+    incidents = [f for f in findings
+                 if f["classification"] != "COMPLIANT"]
+    roles = {}
+    for rid, en, es in cfg.ROLES:
+        mine = [f for f in findings if f.get("role") == rid]
+        worst = "COMPLIANT"
+        for f in mine:
+            if _SEVERITY.get(f["classification"], 0) > _SEVERITY[worst]:
+                worst = f["classification"]
+        roles[rid] = {"label_en": en, "label_es": es, "status": worst,
+                      "findings": len(mine)}
+    roles["incident_reporter"]["status"] = cycle_status
+    roles["incident_reporter"]["findings"] = len(incidents)
+    critical = [f for f in incidents if f["severity"] == "CRITICAL"]
+    escalation = {
+        "level": "CRITICAL" if critical else
+                 "WARNING" if incidents else "NONE",
+        "to": "founder" if incidents else None,
+        "reasons": [f["watched_condition"] for f in incidents[:8]],
+        "action": ("Founder decision required; Sentinel overrides "
+                   "nobody and places no orders."
+                   if incidents else "No escalation this cycle."),
+        "action_es": ("Se requiere decisión del fundador; el "
+                      "Centinela no anula a nadie ni coloca órdenes."
+                      if incidents else "Sin escalación en este ciclo."),
+    }
+    roles["escalation_monitor"]["status"] = (
+        "UNSAFE-STATE" if critical else
+        "NEAR-VIOLATION" if incidents else "COMPLIANT")
+    roles["escalation_monitor"]["findings"] = len(incidents)
     return {"cycle_status": cycle_status,
             "records": findings + [cycle_record],
-            "unverifiable_counts": unverifiable_now}
+            "unverifiable_counts": unverifiable_now,
+            "sentinel": {
+                "agent_id": "A9", "mode": "WATCH_ONLY",
+                "trade_permission": False,
+                "authority": {"can_place_orders": False,
+                              "can_modify_orders": False,
+                              "broker_access": False,
+                              "can_deploy_or_configure": False,
+                              "can_self_approve": False},
+                "roles": roles, "incidents": incidents,
+                "escalation": escalation,
+                "generated_at_et": now.astimezone(ET).isoformat(),
+            }}
 
 
 def evaluate_snapshot_copy(snapshot: Dict[str, Any],

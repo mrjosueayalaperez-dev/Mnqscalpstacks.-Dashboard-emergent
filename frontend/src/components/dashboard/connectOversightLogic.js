@@ -47,9 +47,9 @@ const AGENT_REGISTRY = [
   { id: "A8", role: { en: "Independent validation", es: "Validación independiente" },
     assignment: { en: "Validate records; surface discrepancies",
                   es: "Validar registros; mostrar discrepancias" } },
-  { id: "A9", role: { en: "Risk & execution sentinel", es: "Centinela de riesgo y ejecución" },
-    assignment: { en: "Watch risk limits/journal compliance (read-only)",
-                  es: "Vigilar límites/diario (solo lectura)" } },
+  { id: "A9", role: { en: "Sentinel — 8 watch/report roles", es: "Centinela — 8 roles de vigilancia/reporte" },
+    assignment: { en: "Risk · position · compliance · market · feed · safety · incidents · escalation (watch/report only)",
+                  es: "Riesgo · posición · cumplimiento · mercado · feed · seguridad · incidentes · escalación (solo vigilancia/reporte)" } },
 ];
 
 const PERMISSIONS = {
@@ -86,6 +86,7 @@ function agentRows(agentContext, lang) {
       records: a ? a.record_count : null,
       label: a ? evidenceLabel(a.status) : "UNVERIFIABLE",
       permissions: "READ_ONLY · trade_permission=false",
+      sentinel: reg.id === "A9" && a ? (a.sentinel || null) : null,
     };
   });
 }
@@ -100,6 +101,13 @@ function discrepancies(payload, lang) {
       out.push(`${a.agent_id}: ${a.status} (${a.record_count} ${es ? "registros" : "records"}) [UNVERIFIABLE]`);
     }
   });
+  const a9 = ((ctx && ctx.agents) || []).find((a) => a.agent_id === "A9");
+  const esc = a9 && a9.sentinel && a9.sentinel.escalation;
+  if (esc && esc.level && esc.level !== "NONE") {
+    out.push(es
+      ? `A9 Centinela escalación ${esc.level}: ${(esc.reasons || []).join("; ")} [VERIFIED]`
+      : `A9 Sentinel escalation ${esc.level}: ${(esc.reasons || []).join("; ")} [VERIFIED]`);
+  }
   const rep = payload && payload.agentReports;
   if (rep && typeof rep.signed_count === "number") {
     if (rep.signed_count === 0) {

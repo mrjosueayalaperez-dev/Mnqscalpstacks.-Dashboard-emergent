@@ -139,6 +139,20 @@ export default function ConnectOversight() {
                     {a.assignment} · status={a.status} · records={a.records ?? "—"}
                   </div>
                   <div className="text-white/40">{a.permissions}</div>
+                  {a.sentinel && (
+                    <div className="text-white/60 mt-0.5" data-testid="a9-sentinel-roles">
+                      {Object.values(a.sentinel.roles || {}).map((r) => (
+                        <span key={r.label_en} className="inline-block mr-1 mb-0.5">
+                          {chip(`${lang === "es" ? r.label_es : r.label_en}: ${r.status}`)}
+                        </span>
+                      ))}
+                      {a.sentinel.escalation && a.sentinel.escalation.level !== "NONE" && (
+                        <div className="text-amber-300">
+                          {lang === "es" ? a.sentinel.escalation.action_es : a.sentinel.escalation.action}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

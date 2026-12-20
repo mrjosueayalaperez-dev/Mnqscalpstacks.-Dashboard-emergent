@@ -68,8 +68,27 @@ NEAR_VIOLATION_FRACTION = 0.90
 
 # --- Session window (MQU-SB-001 session as data) -------------------------
 
-SESSION_START_ET = (9, 30)   # 09:30 AM ET
-SESSION_END_ET = (16, 0)     # 4:00 PM ET
+SESSION_START_ET = (9, 30)   # legacy day window start
+SESSION_END_ET = (16, 0)     # legacy; superseded by windows below
+# Founder Strategy B windows (Dec 16-17, 2026): day last entry 3:15 PM,
+# flatten 3:30 PM ET; evening 6:00 PM-last entry 3:45 AM, flatten 4:00 AM.
+DAY_ENTRY_START_ET = (9, 30); DAY_LAST_ENTRY_ET = (15, 15); DAY_FLATTEN_ET = (15, 30)
+EVENING_START_ET = (18, 0); EVENING_LAST_ENTRY_ET = (3, 45); EVENING_FLATTEN_ET = (4, 0)
+MAX_QTY = 1  # 1 MNQ, no stacking
+FEED_STALE_SECONDS = 900       # >15m supplied-tape age = stale incident
+FEED_DELAYED_SECONDS = 120     # >2m = DELAYED label
+VOLATILITY_ALERT_POINTS_15M = 120.0  # abnormal-move watch threshold (report only)
+POSITION_MAX_MINUTES = 390     # longer than a day session = duration incident
+ROLES = [
+ ("risk_monitor","Risk Monitor","Monitor de riesgo"),
+ ("position_watcher","Position Watcher","Vigilante de posición"),
+ ("compliance_monitor","Rule Compliance Monitor","Monitor de cumplimiento"),
+ ("market_watcher","Market Condition Watcher","Vigilante del mercado"),
+ ("feed_health","Feed Health Monitor","Monitor de salud del feed"),
+ ("safety_watchdog","Safety Watchdog","Guardián de seguridad"),
+ ("incident_reporter","Incident Reporter","Reportero de incidentes"),
+ ("escalation_monitor","Independent Escalation Monitor","Monitor de escalación"),
+]
 
 # --- Analyst AI cap (spec Part A §A-2 item 9) ----------------------------
 
