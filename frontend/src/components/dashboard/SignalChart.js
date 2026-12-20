@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries, ColorType, LineStyle } from "lightweight-charts";
-import { CHART_MATCH_COLORS, BUBBLE_LABEL, LEGEND, estimatedBubbles, chartFeedLabel } from "./chartMatch";
+import { CHART_MATCH_COLORS, BUBBLE_LABEL, LEGEND, estimatedBubbles, chartFeedLabel, emaSeriesPoints } from "./chartMatch";
 import { DISPLAY_LABEL, displayLineTitle, displaySignalMeta } from "./displaySignal";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -23,7 +23,7 @@ const LINE_DEFS = [
 
 /**
  * Native MNQ candle chart, TradingView chart-match (founder layout
- * Dec 19, 2026): red VWAP, white EMA21, orange last-price line,
+ * Dec 19, 2026): red VWAP, white EMA21, blue EMA8, orange last-price line,
  * ESTIMATED volume bubbles (bar volume only — not BigTrades tick
  * prints), honest DELAYED/STALE feed label, no RSI / no EMA9.
  * Signal punch entry/stop/TP levels drawn as price lines —
@@ -76,7 +76,7 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
       lastValueVisible: false,
     });
     chart.priceScale("").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    seriesRef.current = { candles, ema21: mkLine(CHART_MATCH_COLORS.ema21), vwap: mkLine(CHART_MATCH_COLORS.vwap), volume };
+    seriesRef.current = { candles, ema21: mkLine(CHART_MATCH_COLORS.ema21), ema8: mkLine(CHART_MATCH_COLORS.ema8), vwap: mkLine(CHART_MATCH_COLORS.vwap), volume };
     markersRef.current = createSeriesMarkers(candles, []);
     chartRef.current = chart;
     return () => { chart.remove(); chartRef.current = null; };
@@ -95,6 +95,11 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
         const shifted = shift(data.candles);
         seriesRef.current.candles.setData(shifted);
         seriesRef.current.ema21.setData(shift(data.ema21 || []));
+        // Blue EMA8: backend series when served, else computed from
+        // the same candles (identical SMA-seeded EMA) — never invented.
+        seriesRef.current.ema8.setData(
+          data.ema8?.length ? shift(data.ema8) : emaSeriesPoints(shifted, 8)
+        );
         seriesRef.current.vwap.setData(shift(data.vwap || []));
         seriesRef.current.volume?.setData(
           shifted
@@ -123,15 +128,16 @@ export const SignalChart = ({ interval = "1m", indicators }) => {
     return () => { stop = true; clearInterval(t); };
   }, [interval, indicators?.bubbles]);
 
-  // Indicator toggles (founder panel): VWAP / EMA21 / orange price line
+  // Indicator toggles (founder panel): VWAP / EMA21 / blue EMA8 / price
   useEffect(() => {
     const s = seriesRef.current;
     if (!s.candles) return;
     s.vwap?.applyOptions({ visible: indicators?.vwap !== false });
     s.ema21?.applyOptions({ visible: indicators?.ema21 !== false });
+    s.ema8?.applyOptions({ visible: indicators?.ema8 !== false });
     s.candles.applyOptions({ priceLineVisible: indicators?.price !== false });
     s.volume?.applyOptions({ visible: indicators?.volume !== false });
-  }, [indicators?.vwap, indicators?.ema21, indicators?.price, indicators?.volume]);
+  }, [indicators?.vwap, indicators?.ema21, indicators?.ema8, indicators?.price, indicators?.volume]);
 
   // Active signal levels (falls back to the latest punch)
   useEffect(() => {

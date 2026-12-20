@@ -129,7 +129,7 @@ const SignalBar = ({ tick }) => {
 
 /**
  * Indicator panel — founder TradingView MNQ.SCALP.STACKS list with
- * toggles (Dec 19, 2026): red VWAP, white EMA21, orange price, EST
+ * toggles (Dec 19, 2026): red VWAP, white EMA21, blue EMA8, orange price, EST
  * bubbles (native SIGNAL chart), volume, RSI locked OFF (not in the
  * founder layout). Toggles drive both the TradingView embed studies
  * and the native SignalChart series; persisted per browser.
@@ -169,7 +169,7 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
       );
     })}
     <span className="text-[0.65rem] font-mono text-zinc-400 w-full sm:w-auto" data-testid="indicator-panel-note">
-      VWAP · EMA21 · orange price · EST bubbles · volume — ON by default · bubbles ESTIMATED, not BigTrades
+      VWAP · EMA21 white · EMA8 blue · orange price · EST bubbles · volume — ON by default · bubbles ESTIMATED, not BigTrades · EMA21 blanca · EMA8 azul
     </span>
   </div>
 );
@@ -182,7 +182,7 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
 export default function LiveTerminalChart() {
   const { tick, connected } = useMnqLive();
   // Phone fix (Dec 19): default to native SIGNAL view — it is the only
-  // view that draws ALL founder indicators (red VWAP, white EMA21,
+  // view that draws ALL founder indicators (red VWAP, white EMA21, blue EMA8,
   // orange price, EST bubbles, volume). The TV embed stack cannot draw
   // bubbles/price and its studies may not render on phone/weekend.
   // Fresh v2 keys: stale saved view/toggles must not hide indicators.
@@ -270,6 +270,7 @@ export default function LiveTerminalChart() {
           <StatCell label="Session Low" value={fmt(tick?.day_low)} color="text-[#FF3B30]" testId="terminal-session-low" />
           <StatCell label="VWAP" value={fmt(tick?.vwap)} color="text-[#FF3B30]" testId="terminal-vwap" />
           <StatCell label="EMA 21" value={fmt(tick?.ema21)} testId="terminal-ema21" />
+          <StatCell label="EMA 8" value={fmt(tick?.ema8)} color="text-[#0091FF]" testId="terminal-ema8" />
         </div>
       </div>
 

@@ -4,7 +4,7 @@
  *
  * Pins: SCRIPTED/CONTEXT labeling, grounding in supplied payloads
  * only (missing gamma stated, never invented), EN/ES parity, founder
- * chart colors (red VWAP / white EMA21 / orange price), ESTIMATED
+ * chart colors (red VWAP / white EMA21 / blue EMA8 / orange price), ESTIMATED
  * bubbles from bar volume, honest feed labels.
  */
 const { describe, it } = require("node:test");
@@ -28,6 +28,7 @@ const {
   INDICATOR_DEFS,
   DEFAULT_INDICATORS,
   normalizeIndicators,
+  emaSeriesPoints,
   estimatedBubbles,
   chartFeedLabel,
 } = require("../src/components/dashboard/chartMatch");
@@ -169,9 +170,10 @@ describe("trader intelligence fallback", () => {
 });
 
 describe("chart match", () => {
-  it("founder colors: red VWAP, white EMA21, orange price", () => {
+  it("founder colors: red VWAP, white EMA21, blue EMA8, orange price", () => {
     assert.equal(CHART_MATCH_COLORS.vwap, "#FF3B30");
     assert.equal(CHART_MATCH_COLORS.ema21, "#FFFFFF");
+    assert.equal(CHART_MATCH_COLORS.ema8, "#0091FF");
     assert.equal(CHART_MATCH_COLORS.price, "#FF9500");
     assert.match(BUBBLE_LABEL.en, /ESTIMATED/);
     assert.match(BUBBLE_LABEL.en, /not BigTrades/);
@@ -207,17 +209,38 @@ describe("chart match", () => {
       /^STALE/
     );
   });
+
+  it("EMA8 series: SMA-seeded EMA from candles, empty when too short", () => {
+    const candles = Array.from({ length: 10 }, (_, i) => ({
+      time: 1000 + i * 60, close: 100 + i,
+    }));
+    const pts = emaSeriesPoints(candles, 8);
+    assert.equal(pts.length, 3);
+    assert.equal(pts[0].time, candles[7].time);
+    assert.equal(pts[0].value, 103.5); // SMA of 100..107
+    // k=2/9: 103.5 + (108-103.5)*2/9 = 104.5
+    assert.equal(pts[1].value, 104.5);
+    assert.deepEqual(emaSeriesPoints(candles.slice(0, 7), 8), []);
+    assert.deepEqual(emaSeriesPoints(null, 8), []);
+  });
 });
 
 describe("indicator panel + THE ENFORCER rename (Dec 19 evening)", () => {
-  it("founder indicator list: VWAP/EMA21/PRICE/EST BUBBLES/VOLUME on, RSI locked off", () => {
+  it("founder indicator list: VWAP/EMA21/EMA8/PRICE/EST BUBBLES/VOLUME on, RSI locked off", () => {
     assert.deepEqual(
       INDICATOR_DEFS.map((d) => d.key),
-      ["vwap", "ema21", "price", "bubbles", "volume", "rsi"]
+      ["vwap", "ema21", "ema8", "price", "bubbles", "volume", "rsi"]
     );
     assert.deepEqual(DEFAULT_INDICATORS, {
-      vwap: true, ema21: true, price: true, bubbles: true, volume: true, rsi: false,
+      vwap: true, ema21: true, ema8: true, price: true, bubbles: true, volume: true, rsi: false,
     });
+    const ema8 = INDICATOR_DEFS.find((d) => d.key === "ema8");
+    assert.equal(ema8.color, "#0091FF");
+    assert.match(ema8.note.en, /blue/);
+    assert.match(ema8.note.es, /azul/);
+    // Saved toggles from before EMA8 existed default it ON; explicit off persists
+    assert.equal(normalizeIndicators({ vwap: true }).ema8, true);
+    assert.equal(normalizeIndicators({ ema8: false }).ema8, false);
     // RSI can never be switched on via saved state; toggles persist otherwise
     assert.equal(normalizeIndicators({ rsi: true, vwap: false }).rsi, false);
     assert.equal(normalizeIndicators({ rsi: true, vwap: false }).vwap, false);
