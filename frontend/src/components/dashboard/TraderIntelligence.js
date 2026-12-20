@@ -3,7 +3,6 @@ import axios from "axios";
 import {
   COPY,
   MODES,
-  TEACHER_URL,
   WALKTHROUGH,
   WALK_TARGETS,
   WALK_CHIPS,
@@ -24,6 +23,9 @@ import {
   normalizeEnforcerRole,
   classifyEnforcerRole,
 } from "./enforcerRoles";
+import TeacherIntelligence from "./TeacherIntelligence";
+import { TEACHER_AVATAR_SRC, TEACHER_AVATAR_ALT } from "./teacherRoles";
+import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY } from "./characterVoice";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -48,6 +50,15 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
  * ledger (/api/training/order, 1 MNQ simulated, server price). No
  * broker routing, no Apex, no operator controls, no live
  * authority exists in this component, by construction.
+ *
+ * Two characters side by side (founder Dec 19, 2026): TEACHER
+ * (navy/gold, warmer voice, Lesson/Coach/Research,
+ * trade_permission=false) and THE ENFORCER (emerald headset,
+ * deeper/firmer voice, Teach/Watch/Command). Switching character
+ * never loses the conversation: shared history, both panels stay
+ * mounted. Conversational voice loop both: listen -> think ->
+ * speak -> listen, barge-in, repeat/slower/stop EN/ES, hands-free
+ * toggle, wake greeting, typed fallback if the mic is denied.
  */
 export default function TraderIntelligence() {
   const [open, setOpen] = useState(false);
@@ -70,12 +81,23 @@ export default function TraderIntelligence() {
   const [autoSpeak, setAutoSpeak] = useState(
     () => localStorage.getItem("enforcer_auto_speak") === "1"
   );
+  const [handsFree, setHandsFree] = useState(
+    () => localStorage.getItem("enforcer_hands_free") === "1"
+  );
+  const [greetingSignal, setGreetingSignal] = useState(0);
   const [pendingCommand, setPendingCommand] = useState(null);
   const [commandAccount, setCommandAccount] = useState(null);
   const [commandBusy, setCommandBusy] = useState(false);
   const [walkStep, setWalkStep] = useState(null);
   const [walkPayload, setWalkPayload] = useState(null);
   const highlightRef = useRef(null);
+  const inputRef = useRef(null);
+  const rateFactorRef = useRef(1);
+  const lastSpokenRef = useRef("");
+  const handsFreeRef = useRef(handsFree);
+  handsFreeRef.current = handsFree;
+  const enforcerGreetedRef = useRef(0);
+  const listenRef = useRef(null);
   const autoSpeakRef = useRef(autoSpeak);
   autoSpeakRef.current = autoSpeak;
   const lastAskRef = useRef(0);
@@ -150,13 +172,15 @@ export default function TraderIntelligence() {
   }, [clearHighlight]);
 
   const speakText = useCallback(
-    (text) => {
+    (text, opts = {}) => {
       try {
         if (!text || !window.speechSynthesis) return;
+        const profile = voiceProfile("enforcer"); // deeper/firmer than Teacher
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = lang === "es" ? "es-US" : "en-US";
-        utter.rate = 0.98;
+        utter.lang = profile.synthesisLang[lang];
+        utter.pitch = profile.pitch;
+        utter.rate = adjustedRate(profile.rate, rateFactorRef.current);
         const voices = window.speechSynthesis.getVoices() || [];
         const male = voices.find(
           (v) =>
@@ -164,7 +188,14 @@ export default function TraderIntelligence() {
             /male|david|daniel|jorge|diego|carlos/i.test(v.name)
         );
         if (male) utter.voice = male;
-        utter.onend = () => setSpeaking(false);
+        if (!opts.keepLast) lastSpokenRef.current = text;
+        utter.onend = () => {
+          setSpeaking(false);
+          // Conversational loop: speak -> listen for follow-up.
+          if (handsFreeRef.current && listenRef.current) {
+            window.setTimeout(() => listenRef.current && listenRef.current(), 350);
+          }
+        };
         utter.onerror = () => setSpeaking(false);
         setSpeaking(true);
         window.speechSynthesis.speak(utter);
@@ -314,7 +345,7 @@ export default function TraderIntelligence() {
       t.commandBlocked, t.commandFailed, t.commandSent, t.sourceScripted]);
 
   const showSection = useCallback(
-    (section) => {
+    (section, who) => {
       clearHighlight();
       const targets = SECTION_TARGETS[section] || [];
       let el = null;
@@ -327,9 +358,11 @@ export default function TraderIntelligence() {
       el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
       el.dataset.enforcerPrevOutline = el.style.outline || "";
       el.dataset.enforcerPrevShadow = el.style.boxShadow || "";
-      el.style.outline = "2px solid #34C759";
+      el.style.outline = who === "teacher" ? "2px solid #d4af37" : "2px solid #34C759";
       el.style.outlineOffset = "3px";
-      el.style.boxShadow = "0 0 0 4px rgba(212,175,55,0.35), 0 0 24px rgba(52,199,89,0.35)";
+      el.style.boxShadow = who === "teacher"
+        ? "0 0 0 4px rgba(30,58,95,0.65), 0 0 24px rgba(212,175,55,0.45)"
+        : "0 0 0 4px rgba(212,175,55,0.35), 0 0 24px rgba(52,199,89,0.35)";
       highlightRef.current = el;
       window.setTimeout(clearHighlight, 6000);
       return true;
@@ -342,6 +375,30 @@ export default function TraderIntelligence() {
       let roleForAsk = normalizeEnforcerRole(askRole || intelligenceRole);
       const spoken = String(askQuestion || "").trim();
       if (spoken) {
+        const meta = parseVoiceMetaCommand(spoken);
+        if (meta) {
+          const v = VOICE_COPY[lang];
+          if (meta === "stop") {
+            try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+            setSpeaking(false);
+            setVoiceMsg(v.stopped);
+          } else if (meta === "repeat") {
+            if (lastSpokenRef.current) speakText(lastSpokenRef.current, { keepLast: true });
+          } else if (meta === "slower" || meta === "faster") {
+            rateFactorRef.current = meta === "slower"
+              ? Math.max(0.6, rateFactorRef.current * 0.85)
+              : Math.min(1.4, rateFactorRef.current * 1.15);
+            setVoiceMsg(meta === "slower" ? v.slower : v.faster);
+            if (lastSpokenRef.current) speakText(lastSpokenRef.current, { keepLast: true });
+          } else {
+            const on = meta === "hands_free_on";
+            setHandsFree(on);
+            localStorage.setItem("enforcer_hands_free", on ? "1" : "0");
+            setVoiceMsg(on ? v.handsFreeOn : v.handsFreeOff);
+            if (on) speakText(v.handsFreeOn);
+          }
+          return;
+        }
         const confirmation = parseConfirmation(spoken);
         if (pendingCommand && confirmation === "confirm") {
           await confirmCommand();
@@ -453,9 +510,13 @@ export default function TraderIntelligence() {
       setAnswer(text);
       setSource(src);
       if (askQuestion) {
-        setHistory((h) => [...h.slice(-5), { q: askQuestion, a: text }]);
+        setHistory((h) => [...h.slice(-11), { q: askQuestion, a: text, who: "enforcer" }]);
       }
-      if (autoSpeakRef.current && text) speakText(cleanForSpeech(text));
+      if ((autoSpeakRef.current || handsFreeRef.current) && text) {
+        const follow = (t.roleChips[roleForAsk] || [])[0];
+        speakText(cleanForSpeech(text) +
+          (follow ? ` ${VOICE_COPY[lang].followUpSpoken} ${follow}` : ""));
+      }
     },
     [busy, fallback, history, lang, speakText, t.roleNotes, t.sourceScripted, pendingCommand, confirmCommand, cancelCommand, prepareCommand, showSection, startWalkthrough, exitWalkthrough, intelligenceRole, pickRole, pickLang]
   );
@@ -472,14 +533,21 @@ export default function TraderIntelligence() {
   const listen = () => {
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Rec) {
-      setVoiceMsg(t.voiceUnsupported);
+      setVoiceMsg(VOICE_COPY[lang].micUnsupported);
+      inputRef.current?.focus();
       return;
     }
     if (listening) return;
-    setVoiceMsg("");
+    if (speaking) { // barge-in: interrupt myself, listen to you
+      try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+      setSpeaking(false);
+      setVoiceMsg(VOICE_COPY[lang].bargeIn);
+    } else {
+      setVoiceMsg("");
+    }
     try {
       const rec = new Rec();
-      rec.lang = lang === "es" ? "es-US" : "en-US";
+      rec.lang = voiceProfile("enforcer").recognitionLang[lang];
       rec.interimResults = false;
       rec.onresult = (ev) => {
         const text = ev.results?.[0]?.[0]?.transcript || "";
@@ -496,16 +564,40 @@ export default function TraderIntelligence() {
         }
       };
       rec.onend = () => setListening(false);
-      rec.onerror = () => {
+      rec.onerror = (ev) => {
         setListening(false);
-        setVoiceMsg(t.voiceError);
+        const denied = ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed");
+        setVoiceMsg(denied ? VOICE_COPY[lang].micDenied : VOICE_COPY[lang].micError);
+        if (denied) {
+          setHandsFree(false);
+          localStorage.setItem("enforcer_hands_free", "0");
+          inputRef.current?.focus(); // typed fallback
+        }
       };
       setListening(true);
       rec.start();
     } catch (e) {
       setListening(false);
+      setVoiceMsg(VOICE_COPY[lang].micError);
     }
   };
+  listenRef.current = listen;
+
+  // Wake greeting on open (spoken only with auto-speak/hands-free).
+  useEffect(() => {
+    if (!open) return;
+    setGreetingSignal((n) => n + 1);
+    if (slot === "trader" && !answer && enforcerGreetedRef.current === 0) {
+      enforcerGreetedRef.current = 1;
+      const greeting = lang === "es"
+        ? "Soy EL EJECUTOR. Tres inteligencias: ENSEÑA, VIGILA y COMANDO. Pregúntame por voz o texto; di manos libres para el bucle de voz, o cruza al TEACHER para lecciones."
+        : "I am THE ENFORCER. Three intelligences: TEACH, WATCH and COMMAND. Ask by voice or text; say hands free for the voice loop, or cross to the TEACHER for lessons.";
+      setAnswer(greeting);
+      setSource(t.sourceScripted);
+      if (autoSpeakRef.current || handsFreeRef.current) speakText(greeting);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   return (
     <div
@@ -539,7 +631,16 @@ export default function TraderIntelligence() {
                     speaking ? "animate-pulse" : ""
                   } motion-reduce:animate-none`}
                 />
+                {speaking && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="enforcer-avatar-mouth"
+                    className="absolute bottom-[13px] left-1/2 h-[5px] w-[18px] -translate-x-1/2 rounded-full bg-black/70 motion-reduce:animate-none"
+                    style={{ animation: "mqEnforcerMouth .34s ease-in-out infinite" }}
+                  />
+                )}
               </span>
+              <style>{"@keyframes mqEnforcerMouth{0%,100%{transform:translateX(-50%) scaleX(.5)}50%{transform:translateX(-50%) scaleX(1.2)}}"}</style>
               <div>
               <h2 className="text-sm font-black tracking-wide text-white">{t.title}</h2>
               <p className="text-[0.6rem] font-bold tracking-wider text-[#34C759]" data-testid="enforcer-avatar-role">
@@ -569,6 +670,32 @@ export default function TraderIntelligence() {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Two characters side by side — switch without losing
+              the conversation (shared history, panels stay mounted) */}
+          <div className="mt-2 flex items-center justify-center gap-3" data-testid="character-duo">
+            <button
+              onClick={() => setSlot("teacher")}
+              data-testid="character-teacher-face"
+              aria-pressed={slot === "teacher"}
+              className="flex flex-col items-center gap-0.5"
+            >
+              <img src={TEACHER_AVATAR_SRC} alt={TEACHER_AVATAR_ALT}
+                className={`h-11 w-11 rounded-full object-cover object-top ring-2 ${slot === "teacher" ? "ring-[#d4af37]" : "ring-[#1e3a5f] opacity-70"}`} />
+              <span className="text-[0.55rem] font-black tracking-widest text-[#f0d27a]">TEACHER</span>
+            </button>
+            <span className="text-[0.6rem] font-black text-zinc-500">⇄</span>
+            <button
+              onClick={() => setSlot("trader")}
+              data-testid="character-enforcer-face"
+              aria-pressed={slot === "trader"}
+              className="flex flex-col items-center gap-0.5"
+            >
+              <img src={ENFORCER_AVATAR_SRC} alt={ENFORCER_AVATAR_ALT}
+                className={`h-11 w-11 rounded-full object-cover ring-2 ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
+              <span className="text-[0.55rem] font-black tracking-widest text-[#34C759]">{t.traderSlot}</span>
+            </button>
           </div>
 
           {/* Two intelligence slots */}
@@ -601,20 +728,18 @@ export default function TraderIntelligence() {
             </button>
           </div>
 
-          {slot === "teacher" ? (
-            <div className="mt-3" data-testid="teacher-slot-body">
-              <p className="text-xs leading-relaxed text-zinc-300">{t.teacherNote}</p>
-              <a
-                href={TEACHER_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 inline-block rounded-sm bg-[#d4af37] px-3 py-1.5 text-xs font-black text-black"
-                data-testid="teacher-slot-open"
-              >
-                {t.teacherOpen}
-              </a>
-            </div>
-          ) : (
+          <div className={slot === "teacher" ? "" : "hidden"}>
+            <TeacherIntelligence
+              lang={lang}
+              active={open && slot === "teacher"}
+              greetingSignal={greetingSignal}
+              sharedHistory={history}
+              onHistory={(turn) => setHistory((h) => [...h.slice(-11), turn])}
+              onSwitchToEnforcer={() => { setSlot("trader"); pickRole("command"); }}
+              highlightSection={showSection}
+            />
+          </div>
+          <div className={slot === "trader" ? "" : "hidden"}>
             <div className="mt-3" data-testid="trader-slot-body">
               <p className="mb-2 text-[0.65rem] leading-relaxed text-zinc-400" data-testid="enforcer-deeper-note">
                 {t.deeperNote}
@@ -767,6 +892,7 @@ export default function TraderIntelligence() {
 
               <div className="mt-2 flex gap-1.5">
                 <input
+                  ref={inputRef}
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   onKeyDown={(e) => {
@@ -935,6 +1061,23 @@ export default function TraderIntelligence() {
                 />
                 {t.autoSpeak}
               </label>
+              <label className="mt-1 flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
+                <input
+                  type="checkbox"
+                  checked={handsFree}
+                  onChange={(e) => {
+                    setHandsFree(e.target.checked);
+                    localStorage.setItem("enforcer_hands_free", e.target.checked ? "1" : "0");
+                    setVoiceMsg(e.target.checked ? VOICE_COPY[lang].handsFreeOn : VOICE_COPY[lang].handsFreeOff);
+                    if (e.target.checked) listen();
+                  }}
+                  data-testid="enforcer-hands-free"
+                />
+                {VOICE_COPY[lang].handsFree}
+                <span data-testid="enforcer-mic-state" aria-live="polite">
+                  · {VOICE_COPY[lang].micState[listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"]}
+                </span>
+              </label>
               {voiceMsg && (
                 <p className="mt-1 text-[0.65rem] text-amber-400" data-testid="enforcer-voice-msg">
                   {voiceMsg}
@@ -972,6 +1115,19 @@ export default function TraderIntelligence() {
                   <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
                     {answer}
                   </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5" data-testid="enforcer-followups">
+                    {(t.roleChips[intelligenceRole] || []).map((chip) => (
+                      <button
+                        key={chip}
+                        onClick={() => { setQuestion(chip); ask(intelligenceRole === "teach" ? "teach" : intelligenceRole === "command" ? "command" : "moment", chip, intelligenceRole); }}
+                        disabled={busy || commandBusy}
+                        data-testid="enforcer-followup-chip"
+                        className="rounded-full border border-white/20 px-2 py-1 text-[0.65rem] font-bold text-zinc-200 disabled:opacity-50"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     onClick={speak}
                     data-testid="trader-intel-speak"
@@ -985,7 +1141,7 @@ export default function TraderIntelligence() {
                 {t.disclaimer}
               </p>
             </div>
-          )}
+          </div>
         </section>
       )}
 
@@ -1003,7 +1159,14 @@ export default function TraderIntelligence() {
             speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
           }`}
         />
-        {t.traderSlot} · {t.teacherSlot} 🎓
+        {t.traderSlot}
+        <img
+          src={TEACHER_AVATAR_SRC}
+          alt={TEACHER_AVATAR_ALT}
+          data-testid="teacher-avatar-toggle"
+          className="h-9 w-9 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80"
+        />
+        {t.teacherSlot}
       </button>
     </div>
   );

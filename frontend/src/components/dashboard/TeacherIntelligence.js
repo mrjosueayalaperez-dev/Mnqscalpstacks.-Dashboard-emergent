@@ -1,0 +1,490 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import axios from "axios";
+import { TEACHER_URL, cleanForSpeech } from "./traderIntelligenceCopy";
+import {
+  TEACHER_ROLES,
+  TEACHER_AVATAR_SRC,
+  TEACHER_AVATAR_ALT,
+  TEACHER_COPY,
+  normalizeTeacherRole,
+  classifyTeacherRole,
+  isTeacherExecutionRequest,
+  coachSectionFor,
+  buildTeacherFallbackAnswer,
+} from "./teacherRoles";
+import { voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY } from "./characterVoice";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const ROLE_MODE = { lesson: "teach", coach: "tour", research: "research" };
+
+/**
+ * TEACHER three intelligences (founder Dec 19, 2026): distinct
+ * navy/gold character beside the emerald Enforcer — 1 LESSON
+ * (curriculum), 2 COACH (dashboard/training guide, highlights real
+ * sections), 3 RESEARCH (concepts, evidence labels). Warmer voice
+ * than the Enforcer; conversational voice loop (listen -> think ->
+ * speak -> listen), barge-in, repeat/slower/stop, hands-free toggle,
+ * typed fallback when the mic is denied.
+ *
+ * Primary: existing Render gateway POST /api/trader-intelligence/chat
+ * with persona="teacher" (read-only, trade_permission=false, keys
+ * server-side only). Fallback: expanded SCRIPTED/CONTEXT curriculum
+ * answers, labeled. The Teacher NEVER buys/sells — execution
+ * requests cross-link to THE ENFORCER Command desk.
+ */
+export default function TeacherIntelligence({
+  lang,
+  active,
+  greetingSignal,
+  sharedHistory,
+  onHistory,
+  onSwitchToEnforcer,
+  highlightSection,
+}) {
+  const t = TEACHER_COPY[lang];
+  const v = VOICE_COPY[lang];
+  const [role, setRole] = useState(() =>
+    normalizeTeacherRole(localStorage.getItem("teacher_role") || "lesson")
+  );
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [source, setSource] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceMsg, setVoiceMsg] = useState("");
+  const [autoSpeak, setAutoSpeak] = useState(
+    () => localStorage.getItem("teacher_auto_speak") === "1"
+  );
+  const [handsFree, setHandsFree] = useState(
+    () => localStorage.getItem("teacher_hands_free") === "1"
+  );
+  const inputRef = useRef(null);
+  const rateFactorRef = useRef(1);
+  const lastSpokenRef = useRef("");
+  const handsFreeRef = useRef(handsFree);
+  handsFreeRef.current = handsFree;
+  const autoSpeakRef = useRef(autoSpeak);
+  autoSpeakRef.current = autoSpeak;
+  const greetedRef = useRef(0);
+  const listenRef = useRef(null);
+
+  const pickRole = useCallback((next) => {
+    const r = normalizeTeacherRole(next);
+    setRole(r);
+    localStorage.setItem("teacher_role", r);
+  }, []);
+
+  const speakText = useCallback(
+    (text, opts = {}) => {
+      try {
+        if (!text || !window.speechSynthesis) return;
+        const profile = voiceProfile("teacher");
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = profile.synthesisLang[lang];
+        utter.pitch = profile.pitch;
+        utter.rate = adjustedRate(profile.rate, rateFactorRef.current);
+        const voices = window.speechSynthesis.getVoices() || [];
+        const warm = voices.find(
+          (vc) => vc.lang && vc.lang.startsWith(lang) &&
+            /male|david|daniel|jorge|diego|carlos/i.test(vc.name)
+        );
+        if (warm) utter.voice = warm;
+        if (!opts.keepLast) lastSpokenRef.current = text;
+        utter.onend = () => {
+          setSpeaking(false);
+          // Conversational loop: speak -> listen for the follow-up.
+          if (handsFreeRef.current && listenRef.current) {
+            window.setTimeout(() => listenRef.current && listenRef.current(), 350);
+          }
+        };
+        utter.onerror = () => setSpeaking(false);
+        setSpeaking(true);
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        setSpeaking(false);
+      }
+    },
+    [lang]
+  );
+
+  const stopSpeaking = useCallback(() => {
+    try { window.speechSynthesis?.cancel(); } catch (e) { /* noop */ }
+    setSpeaking(false);
+  }, []);
+
+  // Wake greeting on open (spoken only when auto-speak/hands-free).
+  useEffect(() => {
+    if (!active || !greetingSignal || greetedRef.current === greetingSignal) return;
+    greetedRef.current = greetingSignal;
+    if (!answer) {
+      setAnswer(t.greeting);
+      setSource(t.sourceScripted);
+    }
+    if (autoSpeakRef.current || handsFreeRef.current) {
+      speakText(cleanForSpeech(t.greeting));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, greetingSignal]);
+
+  const ask = useCallback(
+    async (askRole, askQuestion) => {
+      let r = normalizeTeacherRole(askRole || role);
+      const spoken = String(askQuestion || "").trim();
+      if (spoken) {
+        const meta = parseVoiceMetaCommand(spoken);
+        if (meta === "stop") { stopSpeaking(); setVoiceMsg(v.stopped); return; }
+        if (meta === "repeat") {
+          if (lastSpokenRef.current) speakText(lastSpokenRef.current, { keepLast: true });
+          return;
+        }
+        if (meta === "slower" || meta === "faster") {
+          rateFactorRef.current = meta === "slower"
+            ? Math.max(0.6, rateFactorRef.current * 0.85)
+            : Math.min(1.4, rateFactorRef.current * 1.15);
+          setVoiceMsg(meta === "slower" ? v.slower : v.faster);
+          if (lastSpokenRef.current) speakText(lastSpokenRef.current, { keepLast: true });
+          return;
+        }
+        if (meta === "hands_free_on" || meta === "hands_free_off") {
+          const on = meta === "hands_free_on";
+          setHandsFree(on);
+          localStorage.setItem("teacher_hands_free", on ? "1" : "0");
+          setVoiceMsg(on ? v.handsFreeOn : v.handsFreeOff);
+          if (on) speakText(on ? v.handsFreeOn : v.handsFreeOff);
+          return;
+        }
+        if (isTeacherExecutionRequest(spoken)) {
+          // Teacher never buys/sells — cross-link to the Enforcer.
+          setAnswer(t.toEnforcerNote);
+          setSource(t.sourceScripted);
+          if (autoSpeakRef.current || handsFreeRef.current) speakText(cleanForSpeech(t.toEnforcerNote));
+          return;
+        }
+        const routed = classifyTeacherRole(spoken);
+        if (routed) {
+          r = routed.role;
+          pickRole(routed.role);
+          if (routed.kind === "role_switch") {
+            setAnswer(t.roleNotes[routed.role]);
+            setSource(t.sourceScripted);
+            if (autoSpeakRef.current || handsFreeRef.current) speakText(cleanForSpeech(t.roleNotes[routed.role]));
+            return;
+          }
+          if (routed.kind === "coach_show") {
+            const section = coachSectionFor(spoken);
+            const shown = section && highlightSection ? highlightSection(section, "teacher") : false;
+            if (shown) {
+              const text = buildTeacherFallbackAnswer("coach", spoken, null, lang);
+              setAnswer(text);
+              setSource(t.sourceScripted);
+              if (autoSpeakRef.current || handsFreeRef.current) speakText(cleanForSpeech(text));
+              return;
+            }
+            if (section) {
+              setAnswer(t.coachNotFound);
+              setSource(t.sourceScripted);
+              return;
+            }
+          }
+        }
+      }
+      if (busy) return;
+      setBusy(true);
+      setSource("");
+      let text = "";
+      let src = "";
+      try {
+        const res = await axios.post(
+          `${API}/trader-intelligence/chat`,
+          {
+            message: spoken,
+            mode: ROLE_MODE[r],
+            persona: "teacher",
+            teacher_role: r,
+            intelligence_role: "teach",
+            language: lang,
+            history: (sharedHistory || []).slice(-6),
+          },
+          { withCredentials: true, timeout: 45000 }
+        );
+        text = res.data.answer || "";
+        src = res.data.source || "";
+        if (!text) throw new Error("empty");
+      } catch (e) {
+        // Gateway/AI unavailable: labeled SCRIPTED/CONTEXT, expanded
+        // curriculum — never dressed as AI, never invented context.
+        let agentContext = null;
+        if (r === "research") {
+          try {
+            const res = await axios.get(`${API}/agent-context`, {
+              withCredentials: true, timeout: 20000,
+            });
+            agentContext = res.data;
+          } catch (err) { agentContext = null; }
+        }
+        text = buildTeacherFallbackAnswer(r, spoken, { agentContext }, lang);
+        src = t.sourceScripted;
+      } finally {
+        setBusy(false);
+      }
+      setAnswer(text);
+      setSource(src);
+      if (spoken && onHistory) onHistory({ q: spoken, a: text, who: "teacher" });
+      if (autoSpeakRef.current || handsFreeRef.current) {
+        const follow = (t.followUps[r] || [])[0];
+        speakText(cleanForSpeech(text) + (follow ? ` ${v.followUpSpoken} ${follow}` : ""));
+      }
+    },
+    [busy, role, lang, sharedHistory, onHistory, pickRole, speakText, stopSpeaking,
+     highlightSection, t, v]
+  );
+
+  const listen = useCallback(() => {
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) {
+      setVoiceMsg(v.micUnsupported);
+      inputRef.current?.focus();
+      return;
+    }
+    if (listening) return;
+    // Barge-in: interrupt my own speech and listen to you.
+    if (speaking) {
+      stopSpeaking();
+      setVoiceMsg(v.bargeIn);
+    } else {
+      setVoiceMsg("");
+    }
+    try {
+      const rec = new Rec();
+      rec.lang = voiceProfile("teacher").recognitionLang[lang];
+      rec.interimResults = false;
+      rec.onresult = (ev) => {
+        const text = ev.results?.[0]?.[0]?.transcript || "";
+        if (text) {
+          setQuestion(text);
+          ask(role, text);
+        }
+      };
+      rec.onend = () => setListening(false);
+      rec.onerror = (ev) => {
+        setListening(false);
+        const denied = ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed");
+        setVoiceMsg(denied ? v.micDenied : v.micError);
+        if (denied) {
+          setHandsFree(false);
+          localStorage.setItem("teacher_hands_free", "0");
+          inputRef.current?.focus(); // typed fallback
+        }
+      };
+      setListening(true);
+      rec.start();
+    } catch (e) {
+      setListening(false);
+      setVoiceMsg(v.micError);
+    }
+  }, [ask, lang, listening, role, speaking, stopSpeaking, v]);
+  listenRef.current = listen;
+
+  const faceState = listening ? "listening" : busy ? "thinking" : speaking ? "speaking" : "idle";
+  const status = listening ? t.statusListening : busy ? t.statusThinking
+    : speaking ? t.statusSpeaking : t.statusIdle;
+  const micState = v.micState[faceState] || v.micState.idle;
+
+  return (
+    <div className="mt-3" data-testid="teacher-slot-body">
+      <style>{"@keyframes mqTeacherMouth{0%,100%{transform:scaleX(.55)}50%{transform:scaleX(1.15)}}@keyframes mqTeacherGlow{0%,100%{box-shadow:0 0 10px rgba(212,175,55,.55)}50%{box-shadow:0 0 26px rgba(212,175,55,.95)}}"}</style>
+      <div className="flex items-center gap-2.5 rounded-md border border-[#1e3a5f] bg-[#0a1628] p-2.5" data-testid="teacher-character">
+        <span
+          className={`relative shrink-0 rounded-full p-[2px] ${
+            listening ? "bg-amber-400" : speaking ? "bg-[#d4af37]" : "bg-gradient-to-br from-[#1e3a5f] to-[#d4af37]"
+          }`}
+          style={speaking ? { animation: "mqTeacherGlow 1.1s ease-in-out infinite" } : undefined}
+          data-testid="teacher-avatar-ring"
+          data-avatar-state={faceState}
+        >
+          <img
+            src={TEACHER_AVATAR_SRC}
+            alt={TEACHER_AVATAR_ALT}
+            data-testid="teacher-avatar"
+            className={`h-14 w-14 rounded-full object-cover object-top ${speaking ? "animate-pulse" : ""} motion-reduce:animate-none`}
+          />
+          {speaking && (
+            <span
+              aria-hidden="true"
+              data-testid="teacher-avatar-mouth"
+              className="absolute bottom-[13px] left-1/2 h-[5px] w-[18px] -translate-x-1/2 rounded-full bg-black/70 motion-reduce:animate-none"
+              style={{ animation: "mqTeacherMouth .38s ease-in-out infinite" }}
+            />
+          )}
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-black tracking-wide text-white">{t.name}</p>
+          <p className="text-[0.6rem] font-bold tracking-wider text-[#f0d27a]" data-testid="teacher-avatar-role">{t.roleLine}</p>
+          <p className="text-[0.6rem] text-zinc-400" data-testid="teacher-avatar-status" aria-live="polite">{status} · {micState}</p>
+          <p className="text-[0.65rem] leading-relaxed text-zinc-400">{t.subtitle}</p>
+          <p className="mt-0.5 text-[0.6rem] font-bold tracking-wider text-[#f0d27a]" data-testid="teacher-trade-permission">{t.paperOnly}</p>
+        </div>
+      </div>
+
+      <div className="mt-2 grid grid-cols-3 gap-1.5" role="tablist" aria-label="Teacher intelligences" data-testid="teacher-roles">
+        {TEACHER_ROLES.map((r) => (
+          <button
+            key={r}
+            role="tab"
+            aria-selected={role === r}
+            onClick={() => pickRole(r)}
+            data-testid={`teacher-role-${r}`}
+            className={`rounded-sm border px-1 py-1.5 text-[0.6rem] font-black tracking-wide ${
+              role === r
+                ? "border-[#d4af37] bg-[#1e3a5f]/60 text-[#f0d27a]"
+                : "border-white/15 text-zinc-400"
+            }`}
+          >
+            {t.roles[r]}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-[0.65rem] leading-relaxed text-zinc-300" data-testid="teacher-role-note" aria-live="polite">
+        {t.roleNotes[role]}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5" data-testid="teacher-role-chips">
+        {(t.roleChips[role] || []).map((chip) => (
+          <button
+            key={chip}
+            onClick={() => { setQuestion(chip); ask(role, chip); }}
+            disabled={busy}
+            data-testid="teacher-role-chip"
+            className="rounded-full border border-[#d4af37]/50 px-2 py-1 text-[0.65rem] font-bold text-[#f0d27a] disabled:opacity-50"
+          >
+            {chip}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-2 flex gap-1.5">
+        <input
+          ref={inputRef}
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") ask(role, question); }}
+          placeholder={t.placeholders[role]}
+          maxLength={2000}
+          data-testid="teacher-input"
+          className="min-w-0 flex-1 rounded-sm border border-white/15 bg-black/60 px-2 py-1.5 text-xs text-white placeholder:text-zinc-500"
+        />
+        <button
+          onClick={listen}
+          disabled={busy || listening}
+          data-testid="teacher-voice"
+          aria-label={t.voice}
+          title={t.voice}
+          className={`rounded-sm border px-2 py-1.5 text-xs disabled:opacity-50 ${
+            listening ? "border-amber-400 text-amber-300" : speaking ? "border-[#d4af37] text-[#f0d27a]" : "border-white/15 text-zinc-200"
+          }`}
+        >
+          {listening ? "…" : "🎙"}
+        </button>
+        <button
+          onClick={() => ask(role, question)}
+          disabled={busy}
+          data-testid="teacher-ask"
+          className="rounded-sm bg-[#d4af37] px-3 py-1.5 text-xs font-black text-black disabled:opacity-50"
+        >
+          {t.ask}
+        </button>
+      </div>
+      {listening && <p className="mt-1 text-[0.65rem] text-amber-400">{t.listening}</p>}
+
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        <label className="flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
+          <input
+            type="checkbox"
+            checked={autoSpeak}
+            onChange={(e) => {
+              setAutoSpeak(e.target.checked);
+              localStorage.setItem("teacher_auto_speak", e.target.checked ? "1" : "0");
+            }}
+            data-testid="teacher-auto-speak"
+          />
+          {t.autoSpeak}
+        </label>
+        <label className="flex items-center gap-1.5 text-[0.65rem] text-zinc-400">
+          <input
+            type="checkbox"
+            checked={handsFree}
+            onChange={(e) => {
+              setHandsFree(e.target.checked);
+              localStorage.setItem("teacher_hands_free", e.target.checked ? "1" : "0");
+              setVoiceMsg(e.target.checked ? v.handsFreeOn : v.handsFreeOff);
+              if (e.target.checked) listen();
+            }}
+            data-testid="teacher-hands-free"
+          />
+          {v.handsFree}
+        </label>
+      </div>
+      {voiceMsg && (
+        <p className="mt-1 text-[0.65rem] text-amber-400" data-testid="teacher-voice-msg" aria-live="polite">{voiceMsg}</p>
+      )}
+
+      {busy && <p className="mt-2 text-xs text-zinc-400" data-testid="teacher-thinking">{t.thinking}</p>}
+      {answer && !busy && (
+        <div className="mt-2" data-testid="teacher-answer">
+          {source && (
+            <span
+              className={`inline-block rounded-sm px-1.5 py-0.5 text-[0.6rem] font-black tracking-wider ${
+                source === t.sourceScripted ? "bg-amber-400/15 text-amber-400" : "bg-[#1e3a5f] text-[#f0d27a]"
+              }`}
+              data-testid="teacher-source"
+            >
+              {source}
+            </span>
+          )}
+          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">{answer}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5" data-testid="teacher-followups">
+            {(t.followUps[role] || []).map((chip) => (
+              <button
+                key={chip}
+                onClick={() => { setQuestion(chip); ask(role, chip); }}
+                disabled={busy}
+                data-testid="teacher-followup-chip"
+                className="rounded-full border border-white/20 px-2 py-1 text-[0.65rem] font-bold text-zinc-200 disabled:opacity-50"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => (speaking ? stopSpeaking() : speakText(cleanForSpeech(answer)))}
+            data-testid="teacher-speak"
+            className="mt-2 rounded-sm border border-white/15 px-2 py-1 text-[0.65rem] font-bold text-zinc-200"
+          >
+            🔊 {speaking ? t.stopSpeak : t.speak}
+          </button>
+        </div>
+      )}
+
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <a
+          href={TEACHER_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-sm bg-[#d4af37] px-3 py-1.5 text-xs font-black text-black"
+          data-testid="teacher-slot-open"
+        >
+          {t.openUniversity}
+        </a>
+        <button
+          onClick={onSwitchToEnforcer}
+          data-testid="teacher-to-enforcer"
+          className="rounded-sm border border-[#34C759]/70 px-3 py-1.5 text-xs font-black text-[#34C759]"
+        >
+          {t.toEnforcer}
+        </button>
+      </div>
+      <p className="mt-2 border-t border-white/5 pt-2 text-[0.6rem] leading-relaxed text-zinc-500">{t.disclaimer}</p>
+    </div>
+  );
+}
