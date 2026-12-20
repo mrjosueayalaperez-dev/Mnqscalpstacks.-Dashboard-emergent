@@ -372,6 +372,388 @@ def _sources_line(digest: Dict[str, Any], lang: str) -> str:
     return head + "; ".join(parts) + ". " + tail
 
 
+
+# ------------------------------------------------- conversation focus
+# Founder Dec 20, 2026: "Enforcer works but the answer is off track /
+# too much — dumping research, journal, gamma, records." Both
+# characters, EN/ES: recognize the exact question/intent (including
+# search/research + its topic), direct answer first, concise spoken
+# summary (~2-4 sentences), stay on topic, no journal/gamma/record
+# dump unless asked, details only on request, one follow-up offer.
+CONVERSATION_RULES = (
+    "Conversation rules (founder Dec 20): answer the EXACT question "
+    "asked — recognize its intent and, for a search/research ask, "
+    "its topic — with the direct answer in the first sentence. "
+    "Keep the whole answer to 2-4 short sentences (it is spoken "
+    "aloud) unless the user explicitly asks for more detail, a "
+    "full summary, or a tour. Stay on that one topic: do NOT dump "
+    "research, journal entries, gamma levels, agent records or "
+    "operator state unless the question asked for them. End with "
+    "one short follow-up offer on the same topic instead of "
+    "adding unasked sections. If the question is unclear, say the "
+    "closest grounded read in one sentence and ask which part "
+    "they mean. "
+)
+
+
+def wants_details(question: str) -> bool:
+    q = (question or "").lower()
+    return bool(re.search(
+        r"\b(more|details?|detailed|full|everything|all (the )?"
+        r"(agents|records|details)|deep dive|expand|elaborate|"
+        r"in depth|más|mas|detalles?|detallado|completo|todo|"
+        r"todos los (agentes|registros)|profundiza|amplía|amplia)\b", q))
+
+
+def classify_intent(question: str) -> str:
+    """Exact-question intent, specific-first (mirrors the frontend
+    conversationFocus.js so both paths answer the same way)."""
+    q = (question or "").strip().lower()
+    if not q:
+        return "generic"
+    if re.fullmatch(
+            r"(more|tell me more|explain more|go deeper|details|"
+            r"full details|más|mas|dime más|dime mas|cuéntame más|"
+            r"cuentame mas|detalles|más detalle|mas detalle|"
+            r"profundiza)[.!?]*", q):
+        return "details"
+    if (re.search(r"\b(buy|sell|compra|comprar|vende|vender)\b", q)
+            and re.search(r"\b(paper|training|entrenamiento|stop|"
+                          r"target|objetivo)\b", q)):
+        return "command_card"
+    if re.search(r"\b(search|research|look for|find|investigate|"
+                 r"busca|buscar|investiga|investigar|encuentra)\b", q):
+        if re.search(r"gamma|flip|wall|muro", q):
+            return "gamma"
+        if re.search(r"journal|diario|trade|operaci", q):
+            return "journal"
+        if re.search(r"agent|agente", q):
+            return "agents_attention"
+        return "search_research"
+    if re.search(r"ema|cruce|cross", q) and re.search(
+            r"cross|cruce|crossing|cruz", q):
+        return "ema_cross"
+    if re.search(r"which agents|agents? (need|needing|require) "
+                 r"attention|qué agentes|que agentes|"
+                 r"agentes.*(atención|atencion|necesitan)", q):
+        return "agents_attention"
+    if re.search(r"journal|diario|last (paper )?trade|"
+                 r"última operación|ultima operacion|my trades|"
+                 r"mis operaciones|p&l|pnl|historial", q):
+        return "journal"
+    if re.search(r"gamma|flip|call wall|put wall|muro", q):
+        return "gamma"
+    if re.search(r"indicators?|indicadores?|\bvwap\b|"
+                 r"\bema ?(8|21)?\b|bubbles?|burbujas?|\brsi\b", q):
+        return "indicators"
+    if re.search(r"\bdom\b|footprint|\bdelta\b|volume profile|"
+                 r"\bdepth\b|profundidad|display-only", q):
+        return "dom"
+    if re.search(r"oversight|\bconnect\b|governance|supervisi|"
+                 r"gobernanza|protector", q):
+        return "oversight"
+    if re.search(r"\bfeed\b|stale|delayed|retras|frescura|fresh|"
+                 r"\btape\b|cinta|live data|datos en vivo", q):
+        return "feed"
+    if re.search(r"flat|position|posici|armed|armado|paused|"
+                 r"pausado|session|sesi", q):
+        return "position"
+    if re.search(r"risk|riesgo|369|600|limits?|límites|limites", q):
+        return "risk"
+    if re.search(r"agents?|agentes?|director|sentinel|centinela|"
+                 r"\ba[1-9]\b", q):
+        return "agents"
+    if re.search(r"why.*wait|por qué.*esper|por que.*esper|"
+                 r"\bwait\b|esperar|espera|no trade|sin operar", q):
+        return "wait"
+    if re.search(r"teach|lesson|setup|enséñame|enseña|lección|"
+                 r"leccion|configuraci", q):
+        if re.fullmatch(r"(teach me|teach|enséñame|enseña|"
+                        r"lección|leccion)[.!?]*", q):
+            return "generic"
+        return "teach_topic"
+    if re.search(r"university|universidad|\blearn\b|aprend|"
+                 r"teacher|maestro", q):
+        return "university"
+    if re.search(r"real money|live money|dinero real|apex|"
+                 r"prop firm", q):
+        return "live_money"
+    if re.search(r"who are you|quién eres|quien eres|help|ayuda|"
+                 r"can you do|puedes hacer", q):
+        return "help"
+    if re.search(r"happening|looking at|pasando|qué pasa|"
+                 r"que pasa|mirando", q):
+        return "happening"
+    if re.search(r"price|precio|chart|gráfic|grafic|candle|vela", q):
+        return "charts"
+    if re.fullmatch(r"(summary|resumen|research|investigación|"
+                    r"investigacion|tour|recorrido|brief me|"
+                    r"resúmeme|resumeme)[.!?]*", q):
+        return "generic"
+    return "unknown"
+
+
+_OFFERS = {
+    "en": {
+        "indicators": "Want the EMA cross or the bubbles next?",
+        "ema_cross": "Want me to show the indicators on the chart?",
+        "agents_attention": "Want the full agent list, or one agent in detail?",
+        "agents": "Want only the ones needing attention?",
+        "search_research": "Want me to research one part deeper — feed, agents, or the range?",
+        "command_card": "Want me to prepare the card — say the stop and target, then confirm paper?",
+        "journal": "Want today's position and P&L too?",
+        "gamma": "Want the agents or the feed next?",
+        "feed": "Want the indicators or the DOM next?",
+        "dom": "Want the charts or the agents next?",
+        "oversight": "Want the agents or the journal next?",
+        "risk": "Want the journal or today's position next?",
+        "position": "Want the journal entries behind that?",
+        "wait": "Want me to research this moment, or show the indicators?",
+        "teach_topic": "Want an example, or the full lesson?",
+        "university": "Want me to open the Teacher slot?",
+        "live_money": "Want the paper risk limits instead?",
+        "happening": "Want agents, feed, or indicators next?",
+        "charts": "Want the indicators explained?",
+        "help": "What shall we look at first?",
+        "unknown": "Ask me about agents, gamma, journal/position, why WAIT, or price/VWAP/EMA — which one?",
+        "generic": "Want more detail on any part?",
+        "details": "Want me to go deeper on one part?",
+    },
+    "es": {
+        "indicators": "¿Seguimos con el cruce EMA o las burbujas?",
+        "ema_cross": "¿Te muestro los indicadores en la gráfica?",
+        "agents_attention": "¿La lista completa de agentes, o uno en detalle?",
+        "agents": "¿Solo los que necesitan atención?",
+        "search_research": "¿Investigo una parte más a fondo — feed, agentes o el rango?",
+        "command_card": "¿Preparo la tarjeta — di el stop y el objetivo, y luego confirmo paper?",
+        "journal": "¿También la posición y el P&L de hoy?",
+        "gamma": "¿Seguimos con los agentes o el feed?",
+        "feed": "¿Indicadores o DOM?",
+        "dom": "¿Seguimos con las gráficas o los agentes?",
+        "oversight": "¿Seguimos con los agentes o el diario?",
+        "risk": "¿El diario o la posición de hoy?",
+        "position": "¿Las entradas del diario detrás de eso?",
+        "wait": "¿Investigo este momento o te muestro los indicadores?",
+        "teach_topic": "¿Un ejemplo, o la lección completa?",
+        "university": "¿Abro el espacio Teacher?",
+        "live_money": "¿Mejor los límites de riesgo paper?",
+        "happening": "¿Agentes, feed o indicadores?",
+        "charts": "¿Explico los indicadores?",
+        "help": "¿Qué miramos primero?",
+        "unknown": "Pregúntame por agentes, gamma, diario/posición, por qué ESPERAR, o precio/VWAP/EMA — ¿cuál?",
+        "generic": "¿Más detalle de alguna parte?",
+        "details": "¿Profundizo en una parte?",
+    },
+}
+
+
+def _offer(intent: str, lang: str) -> str:
+    table = _OFFERS.get(lang) or _OFFERS["en"]
+    return table.get(intent) or table["generic"]
+
+
+def _attention_line(digest: Dict[str, Any], lang: str) -> str:
+    att = [a for a in digest.get("agents") or []
+           if str(a.get("status", "")).upper()
+           not in ("OK", "READY", "ESTIMATED")]
+    if not att:
+        return ("No agents need attention this cycle." if lang == "en"
+                else "Ningún agente necesita atención en este ciclo.")
+    lst = ", ".join(f"{a.get('agent_id')}={a.get('status')}"
+                    for a in att)
+    return (f"Agents needing attention: {lst}." if lang == "en"
+            else f"Agentes que necesitan atención: {lst}.")
+
+
+def _first_sentence(text: str) -> str:
+    parts = re.split(r"(?<=[.!?])\s+", str(text or "").strip())
+    return parts[0] if parts else str(text or "")
+
+
+def _intent_answer(intent: str, digest: Dict[str, Any],
+                   lang: str) -> List[str]:
+    """Direct on-topic answer; only that topic's evidence."""
+    es = lang == "es"
+    offer = _offer(intent, lang)
+    if intent == "ema_cross":
+        return [
+            ("El cruce EMA: la EMA8 azul cruzando sobre la EMA21 "
+             "blanca muestra dirección corta alcista, y cruzando "
+             "bajo, bajista — contexto, nunca permiso solo."
+             if es else
+             "The EMA cross: blue EMA8 crossing above white EMA21 "
+             "shows short-term direction up, crossing below shows "
+             "it down — context, never permission alone."),
+            ("Se lee con ubicación: VWAP rojo y el límite 15m "
+             "mandan; el centro sigue siendo ESPERAR." if es else
+             "Read it with location: red VWAP and the 15m boundary "
+             "rule; mid-range is still WAIT."),
+            offer]
+    if intent == "indicators":
+        return [
+            ("Indicadores: VWAP rojo ubicación, EMA21 blanca "
+             "columna, EMA8 azul línea rápida, naranja último "
+             "precio." if es else
+             "Indicators: red VWAP location, white EMA21 spine, "
+             "blue EMA8 fast line, orange last price."),
+            ("Burbujas ESTIMADAS desde la cinta retrasada, no "
+             "BigTrades; nunca dan permiso solos." if es else
+             "Bubbles ESTIMATED from the delayed tape, not "
+             "BigTrades; they never give permission alone."),
+            offer]
+    if intent in ("agents_attention", "agents"):
+        return [_attention_line(digest, lang),
+                ("Solo apoyo, trade_permission=false; ninguno "
+                 "puede operar." if es else
+                 "Supporting-only, trade_permission=false; none "
+                 "of them can trade."),
+                offer]
+    if intent == "search_research":
+        return [
+            (("Investigación MNQ (evidencia, no llamada "
+              "direccional): " if es else
+              "MNQ research (evidence, not a directional call): ")
+             + _first_sentence(_director_line(digest, lang))),
+            _attention_line(digest, lang),
+            ("Verifica frescura del feed y límite 15m o centro "
+             "(centro = ESPERAR)." if es else
+             "Verify feed freshness and 15m boundary or mid-range "
+             "(mid-range = WAIT)."),
+            offer]
+    if intent == "command_card":
+        return [
+            ("Puedo preparar una tarjeta paper/entrenamiento de "
+             "1 MNQ con verificaciones visibles; nada se envía "
+             "hasta que digas confirmo paper." if es else
+             "I can prepare a 1 MNQ paper/training card with "
+             "visible risk checks; nothing is sent until you say "
+             "confirm paper."),
+            ("Sin bróker, sin Apex, sin dinero real; $369 "
+             "máximo, $600 diario." if es else
+             "No broker, no Apex, no live money; $369 max, "
+             "$600 daily."),
+            offer]
+    if intent == "journal":
+        return [_journal_line(digest, lang),
+                ("Los números del diario son la verdad; las "
+                 "líneas en pantalla son DISPLAY-ONLY." if es else
+                 "Journal numbers are the truth; screen lines "
+                 "are DISPLAY-ONLY, not trades."),
+                offer]
+    if intent == "gamma":
+        return [_gamma_line(digest, lang),
+                ("Gamma es estructura retrasada de apoyo, no una "
+                 "señal." if es else
+                 "Gamma is delayed supporting structure, not a "
+                 "signal."),
+                offer]
+    if intent == "feed":
+        return [_first_sentence(_director_line(digest, lang)),
+                ("La cinta es DELAYED/suministrada, no CME en "
+                 "tiempo real; cinta vieja = ESPERAR." if es else
+                 "The tape is DELAYED/supplied, not real-time "
+                 "CME; stale tape means WAIT."),
+                offer]
+    if intent == "dom":
+        return [
+            ("DOM/Footprint/Delta/Volume Profile son ESTIMADOS "
+             "desde la cinta retrasada — el DOM no es profundidad "
+             "real y las burbujas no son BigTrades." if es else
+             "DOM/Footprint/Delta/Volume Profile are ESTIMATED "
+             "from the delayed tape — DOM is not true depth and "
+             "bubbles are not BigTrades."),
+            offer]
+    if intent == "oversight":
+        return [
+            ("Connect Oversight: salud, registro/asignaciones, "
+             "progreso, discrepancias y auditoría — solo observa "
+             "e informa, sin autoridad de operación." if es else
+             "Connect Oversight: health, registry/assignments, "
+             "progress, discrepancies and audit — "
+             "observe-and-report only, no trading authority."),
+            offer]
+    if intent == "risk":
+        return [
+            ("Riesgo paper Estrategia B: 1 MNQ, $369 máximo por "
+             "operación con comisiones, $600 pérdida diaria "
+             "máxima, stop nunca ampliado, objetivo en el límite "
+             "opuesto 15m." if es else
+             "Strategy B paper risk: 1 MNQ, $369 max planned "
+             "risk per trade incl. fees, $600 daily max loss, "
+             "stop never widened, target at the opposite 15m "
+             "boundary."),
+            offer]
+    if intent == "position":
+        return [str(digest.get("operator_state")), offer]
+    if intent == "wait":
+        return [_first_sentence(_director_line(digest, lang)),
+                ("ESPERAR disciplinado es seguir las reglas: "
+                 "centro del rango, conflicto de temporalidades, "
+                 "feed retrasado o riesgo fuera del límite."
+                 if es else
+                 "A disciplined WAIT is rule-following: "
+                 "mid-range, timeframe conflict, stale feed, or "
+                 "risk outside the cap."),
+                offer]
+    if intent == "teach_topic":
+        return [
+            ("Enseñanza profunda (evidencia → interpretación → "
+             "riesgo → lección): límite 15m o centro (centro = "
+             "ESPERAR), chequeo $369/$600, sin llamada "
+             "direccional." if es else
+             "Deep teaching (evidence → interpretation → risk → "
+             "lesson): 15m boundary or mid-range (mid-range = "
+             "WAIT), $369/$600 check, no directional call."),
+            offer]
+    if intent == "university":
+        return [
+            ("M&Q University es el espacio TEACHER: lecciones "
+             "EN/ES, solo educación, sin datos de operaciones."
+             if es else
+             "M&Q University is the TEACHER slot: EN/ES lessons, "
+             "education-only, no trade data."),
+            offer]
+    if intent == "live_money":
+        return [
+            ("Paper ahora. Dinero real: programa futuro detrás "
+             "de puertas escritas separadas; Apex solo manual, "
+             "sin IA." if es else
+             "Paper now. Real money is a future program behind "
+             "separate written gates; Apex manual-only, "
+             "untouched by AI."),
+            offer]
+    if intent == "help":
+        return [
+            ("Soy EL EJECUTOR, solo paper: 1 ENSEÑA, 2 VIGILA, "
+             "3 COMANDO, por voz o texto." if es else
+             "I am THE ENFORCER, paper only: 1 TEACH, 2 WATCH, "
+             "3 COMMAND, by voice or text."),
+            offer]
+    if intent in ("happening", "charts"):
+        return [_first_sentence(_director_line(digest, lang)),
+                offer]
+    return [_first_sentence(_director_line(digest, lang)),
+            _offer("unknown", lang)]
+
+
+def _details_answer(digest: Dict[str, Any],
+                    lang: str) -> List[str]:
+    """Fuller picture — only when details were requested."""
+    signed = digest.get("signed_reports") or {}
+    signed_line = (
+        f"Signed agent reports: {signed.get('signed_count')}/9 "
+        f"({signed.get('status')})." if lang == "en" else
+        f"Informes firmados: {signed.get('signed_count')}/9 "
+        f"({signed.get('status')}).")
+    return ([_director_line(digest, lang)]
+            + _agent_lines(digest, lang)
+            + [_gamma_line(digest, lang),
+               _journal_line(digest, lang),
+               str(digest.get("operator_state")),
+               signed_line,
+               _offer("details", lang)])
+
+
 def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                     lang: str) -> str:
     """Deterministic SCRIPTED/CONTEXT answer composed only from the
@@ -382,6 +764,18 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
         "es": f"[SCRIPTED/CONTEXT · {mode} · solo paper · "
               f"generado {digest.get('generated_at')}]",
     }[lang]
+    # Conversation focus (Dec 20): a specific question wins over
+    # mode — direct on-topic answer, no dump. Details on request.
+    _intent = classify_intent(question)
+    if _intent == "details" or (wants_details(question)
+                                 and _intent != "generic"):
+        return "\n".join([head] + _details_answer(digest, lang)
+                          + ["", _sources_line(digest, lang), "",
+                             DISCLAIMER[lang]])
+    if _intent != "generic":
+        return "\n".join([head] + _intent_answer(_intent, digest, lang)
+                          + ["", _sources_line(digest, lang), "",
+                             DISCLAIMER[lang]])
     if mode == "teach":
         if lang == "en":
             body = [
@@ -393,8 +787,7 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                 "risk (1 MNQ, structural stop inside $369, target at "
                 "the opposite boundary, $600 daily max); finally the "
                 "journal lesson.",
-                _director_line(digest, lang), _gamma_line(digest, lang),
-                _journal_line(digest, lang), str(digest.get("operator_state")),
+                _director_line(digest, lang),
                 "No directional call, no trade permission. Full school "
                 "lessons live in the TEACHER slot.",
             ]
@@ -408,8 +801,7 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                 "(1 MNQ, stop estructural dentro de $369, objetivo en el "
                 "límite opuesto, $600 diario máximo); por último la "
                 "lección del diario.",
-                _director_line(digest, lang), _gamma_line(digest, lang),
-                _journal_line(digest, lang), str(digest.get("operator_state")),
+                _director_line(digest, lang),
                 "Sin llamada direccional, sin permiso para operar. Las "
                 "lecciones completas viven en el espacio TEACHER.",
             ]
@@ -422,8 +814,8 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                 "only prepares a 1 MNQ card with visible risk checks; "
                 "nothing is sent until the trader says confirm paper. "
                 "This chat never executes. No broker, no Apex, no live money.",
-                _director_line(digest, lang), _gamma_line(digest, lang),
-                _journal_line(digest, lang), str(digest.get("operator_state")),
+                _attention_line(digest, lang),
+                _offer("command_card", lang),
             ]
         else:
             body = [
@@ -433,8 +825,8 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                 "verificaciones de riesgo visibles; nada se envía hasta "
                 "que el trader diga confirmo paper. Este chat nunca "
                 "ejecuta. Sin bróker, sin Apex, sin dinero real.",
-                _director_line(digest, lang), _gamma_line(digest, lang),
-                _journal_line(digest, lang), str(digest.get("operator_state")),
+                _attention_line(digest, lang),
+                _offer("command_card", lang),
             ]
         return "\n".join([head] + body + ["", _sources_line(digest, lang), "", DISCLAIMER[lang]])
     if mode == "tour":
@@ -470,8 +862,6 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                 "Research read (evidence, not a directional call):",
                 _director_line(digest, lang),
                 f"Agents needing attention: {att}.",
-                _gamma_line(digest, lang),
-                _journal_line(digest, lang),
                 "What to verify before trusting this moment: A2 feed "
                 "freshness, A8 discrepancies (claims that failed "
                 "re-derivation must not be relied on), A7 cross-market "
@@ -486,8 +876,6 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                 "Lectura de investigación (evidencia, no una llamada direccional):",
                 _director_line(digest, lang),
                 f"Agentes que necesitan atención: {att}.",
-                _gamma_line(digest, lang),
-                _journal_line(digest, lang),
                 "Qué verificar antes de confiar en este momento: frescura "
                 "del feed (A2), discrepancias de A8 (las afirmaciones que "
                 "fallaron la re-derivación no deben usarse), disponibilidad "
@@ -633,8 +1021,7 @@ def teacher_scripted_answer(teacher_role: str, question: str,
                  "(ESTIMATED, not true depth), agents A1-A9, Connect "
                  "Oversight, risk ($369/$600 paper) or journal. I "
                  "highlight the real section and coach the reading; "
-                 "you press every button.",
-                 _director_line(digest, lang)]
+                 "you press every button."]
                 if lang == "en" else
                 ["COACH — guía del panel/entrenamiento: pídeme mostrar "
                  "los gráficos (1m/5m/15m), indicadores (VWAP rojo, "
@@ -642,17 +1029,14 @@ def teacher_scripted_answer(teacher_role: str, question: str,
                  "DOM (ESTIMADO, no profundidad real), agentes A1-A9, "
                  "Connect Oversight, riesgo ($369/$600 paper) o "
                  "diario. Resalto la sección real y guío la lectura; "
-                 "tú presionas cada botón.",
-                 _director_line(digest, lang)])
+                 "tú presionas cada botón."])
     elif role == "research":
         body = (["RESEARCH — evidence labels: VERIFIED journal/"
                  "operator reads; DELAYED feed; ESTIMATED DOM/"
                  "footprint/bubbles from bars (not true depth or "
                  "BigTrades); PROPOSED analyst ideas; UNVERIFIABLE "
                  "A7/A8-failed claims; AI INTERPRETATION for any "
-                 "narrative, including mine. Never upgrade a label.",
-                 _director_line(digest, lang), _gamma_line(digest, lang),
-                 _journal_line(digest, lang)]
+                 "narrative, including mine. Never upgrade a label."]
                 if lang == "en" else
                 ["INVESTIGACIÓN — etiquetas de evidencia: VERIFIED "
                  "diario/operador; DELAYED feed; ESTIMATED DOM/"
@@ -660,9 +1044,7 @@ def teacher_scripted_answer(teacher_role: str, question: str,
                  "ni BigTrades); PROPOSED ideas del analista; "
                  "UNVERIFIABLE afirmaciones A7/A8 fallidas; AI "
                  "INTERPRETATION para cualquier narrativa, incluida "
-                 "la mía. Nunca mejores una etiqueta.",
-                 _director_line(digest, lang), _gamma_line(digest, lang),
-                 _journal_line(digest, lang)])
+                 "la mía. Nunca mejores una etiqueta."])
     else:
         body = (["LESSON — Phase I curriculum: 1 Futures "
                  "fundamentals (MNQ $2/point, $0.50/tick) · 2 "
@@ -672,8 +1054,7 @@ def teacher_scripted_answer(teacher_role: str, question: str,
                  "$369 max planned, $600 daily, stop never widened) "
                  "· 7 Psychology/journal · 8 Simulation practice. "
                  "Ask a topic for concept -> example -> check "
-                 "yourself; full lessons in M&Q University.",
-                 _director_line(digest, lang)]
+                 "yourself; full lessons in M&Q University."]
                 if lang == "en" else
                 ["LECCIÓN — currículo Fase I: 1 Fundamentos de "
                  "futuros (MNQ $2/punto, $0.50/tick) · 2 Velas en "
@@ -683,8 +1064,7 @@ def teacher_scripted_answer(teacher_role: str, question: str,
                  "planificado, $600 diario, stop nunca ampliado) · 7 "
                  "Psicología/diario · 8 Práctica en simulación. Pide "
                  "un tema: concepto -> ejemplo -> compruébate; "
-                 "lecciones completas en M&Q University.",
-                 _director_line(digest, lang)])
+                 "lecciones completas en M&Q University."])
     return "\n".join([head] + body + ["", _sources_line(digest, lang),
                                       "", TEACHER_DISCLAIMER[lang]])
 
@@ -711,8 +1091,9 @@ def teacher_ai_system_prompt(teacher_role: str, lang: str) -> str:
         "the JSON context and the curriculum; never invent prices, "
         "signals or agent records; label DELAYED feed and ESTIMATED "
         "DOM/footprint/bubbles honestly. No profit promises, no "
-        "personalized financial advice, Apex manual-only. Under 300 "
-        "words, plain text."
+        "personalized financial advice, Apex manual-only. "
+        + CONVERSATION_RULES +
+        "Plain text."
     )
 
 
@@ -750,7 +1131,8 @@ def ai_system_prompt(mode: str, lang: str, role: str = "watch") -> str:
         "now; real money only behind separate written gates; Apex "
         "evaluations manual-only, no broker. You cannot place, arm, "
         "flatten, or approve anything live. No profit promises, no "
-        "personalized financial advice. Under 300 words, plain text."
+        "personalized financial advice. " + CONVERSATION_RULES +
+        "Plain text."
     )
 
 
@@ -871,7 +1253,9 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                 for h in (body.history or [])[-6:]
                 if isinstance(h, dict)]
             user_prompt = (
-                f"MODE: {mode}\nQUESTION: {question or '(no question — brief me)'}\n"
+                f"MODE: {mode}\nINTENT: {classify_intent(question)}"
+                f" DETAILS_REQUESTED: {wants_details(question)}\n"
+                f"QUESTION: {question or '(no question — brief me)'}\n"
                 f"PRIOR TURNS JSON:\n{_json.dumps(hist, default=str)[:4000]}\n"
                 f"CONTEXT JSON:\n{_json.dumps(digest, default=str)[:9000]}")
             try:

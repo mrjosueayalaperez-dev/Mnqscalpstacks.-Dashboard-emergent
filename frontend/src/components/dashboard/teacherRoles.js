@@ -21,6 +21,8 @@
  */
 
 const TEACHER_ROLES = ["lesson", "coach", "research"];
+
+const { wantsDetails, offerLine } = require("./conversationFocus");
 const TEACHER_TRADE_PERMISSION = false;
 
 const TEACHER_AVATAR_SRC =
@@ -250,17 +252,31 @@ function buildTeacherFallbackAnswer(role, question, payload, lang) {
         : ["COACH · Training guide", "Ask me: show me the charts / indicators / DOM / agents / Oversight / risk / journal — I highlight the real section and coach you step by step. For paper command practice, cross to THE ENFORCER; I never trade."];
     }
   } else if (r === "research") {
+    // Conversation focus (Dec 20): answer the exact research topic
+    // first, concisely; full evidence walk only on detail request.
+    // No agent/gamma/journal dump unless that was the question.
     const topic = RESEARCH_TOPICS.find((x) => x.re.test(q));
-    body = topic ? topic[lang] : RESEARCH_TOPICS[2][lang];
+    const full = topic ? topic[lang] : RESEARCH_TOPICS[2][lang];
+    body = wantsDetails(question)
+      ? full.slice()
+      : [full[0], full[1], offerLine("search_research", lang)];
     const ctx = payload && payload.agentContext;
-    body = body.concat([
-      ctx && ctx.generated_at
-        ? (lang === "es" ? `Contexto de agentes as_of=${ctx.generated_at} (DELAYED/ESTIMATED según etiqueta).` : `Agent context as_of=${ctx.generated_at} (DELAYED/ESTIMATED per label).`)
-        : (lang === "es" ? "Contexto de agentes: NO DISPONIBLE en este ciclo — declarado, no inventado." : "Agent context: UNAVAILABLE this cycle — stated, not invented."),
-    ]);
+    if (wantsDetails(question)) {
+      body = body.concat([
+        ctx && ctx.generated_at
+          ? (lang === "es" ? `Contexto de agentes as_of=${ctx.generated_at} (DELAYED/ESTIMATED según etiqueta).` : `Agent context as_of=${ctx.generated_at} (DELAYED/ESTIMATED per label).`)
+          : (lang === "es" ? "Contexto de agentes: NO DISPONIBLE en este ciclo — declarado, no inventado." : "Agent context: UNAVAILABLE this cycle — stated, not invented."),
+      ]);
+    }
   } else {
     const concept = CONCEPTS.find((x) => x.re.test(q));
-    body = concept ? concept[lang] : (lang === "es"
+    // Direct lesson first: title + concept, then ONE offer. The
+    // example + check-yourself walk is detail, on request.
+    body = concept
+      ? (wantsDetails(question)
+          ? concept[lang]
+          : [concept[lang][0], concept[lang][1], offerLine("teach_topic", lang)])
+      : (lang === "es"
       ? ["LECCIÓN · Currículo Fase I (8 módulos)", "1 Fundamentos de futuros · 2 Velas · 3 EMA · 4 VWAP/RSI · 5 Estructura/rango 15m · 6 Riesgo $369/$600 · 7 Psicología/diario · 8 Simulación. Pide un tema — 'enséñame VWAP' — y te doy concepto → ejemplo → compruébate. Lecciones completas en M&Q University."]
       : ["LESSON · Phase I curriculum (8 modules)", "1 Futures fundamentals · 2 Candlesticks · 3 EMA · 4 VWAP/RSI · 5 Structure/15m range · 6 Risk $369/$600 · 7 Psychology/journal · 8 Simulation. Ask a topic — 'teach me VWAP' — for concept → example → check yourself. Full lessons in M&Q University."]);
   }

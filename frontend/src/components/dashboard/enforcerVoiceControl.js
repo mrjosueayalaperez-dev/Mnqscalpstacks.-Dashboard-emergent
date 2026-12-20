@@ -29,7 +29,7 @@ const SECTION_TARGETS = {
 const SECTION_PATTERNS = [
   ["external", /external ai|chatgpt|grok|copilot|ia externa|inteligencia externa/],
   ["oversight", /oversight|governance|supervisi|gobernanza|supervisión/],
-  ["indicators", /indicator|indicador|vwap|\bema ?(8|21)?\b|bubble|burbuja|rsi/],
+  ["indicators", /indicators?|indicadores?|\bvwap\b|\bema ?(8|21)?\b|bubbles?|burbujas?|\brsi\b/],
   ["dom", /\bdom\b|footprint|delta|volume profile|depth|profundidad|huella/],
   ["journal", /journal|diario|trades|operaciones|p&l|pnl|historial/],
   ["agents", /agents?|agentes?|director|\ba[1-9]\b|sentinel|centinela/],
@@ -81,34 +81,37 @@ function parseNavigationIntent(input, lastSection) {
   return null;
 }
 
+// Conversation focus (founder Dec 20): navigation answers are
+// direct + concise (2-3 sentences incl. one follow-up offer),
+// EN/ES — highlight first, no record/journal/gamma dump.
 const SECTION_ANSWERS = {
   en: {
-    indicators: "Here are the indicators, highlighted on the chart. VWAP is the red session anchor, EMA21 the white trend line, EMA8 the blue fast line — EMA8 crossing EMA21 shows short-term direction, and the bubbles are ESTIMATED from delayed tape volume, not true BigTrades. Indicators support the Six Gates; they never give trade permission alone. Want me to explain the EMA cross or the bubbles next?",
-    dom: "Here is the DOM panel. It is ESTIMATED from the delayed tape — not true depth and not a licensed BigTrades feed, so read it as pressure context only, never as proof of size. Want the charts or the agents next?",
-    charts: "Here are the charts — 15m range boundary first, then 5m and 1m agreement, or WAIT. Mid-range is WAIT; the opposite 15m boundary is the paper target. Screen entry/target lines are DISPLAY-ONLY unless the journal confirms a trade. Want the indicators explained?",
-    agents: "Here are the agents A1-A9 plus the A9 Sentinel watch roles. They are supporting-only with trade_permission=false — they report evidence with VERIFIED / ESTIMATED / DELAYED / UNVERIFIABLE labels; none of them can trade. Want Oversight next?",
-    oversight: "Here is Connect Oversight — the protectors of the Command Center. Read-only records of agent activity and behavior; no trading controls live there. Want the agents or the journal next?",
-    journal: "Here is the paper journal and position area. Journal numbers are the truth — display lines on a chart are not trades. Paper only: 1 MNQ, $369 max planned risk, $600 daily max loss. Want risk limits or today's summary?",
-    risk: "Here is the risk and execution area. Paper only, broker disconnected: 1 MNQ, $369 maximum planned risk per trade including fees and slippage, $600 daily max loss, stop never widened. Command can only prepare a training card for your explicit confirmation. Want the journal next?",
-    feed: "Here is the chart and tape. The feed is DELAYED and supplied, not real-time CME data — every price read carries that label, and stale tape means WAIT, never a chase. Want the indicators or the DOM next?",
-    external: "Here is External AI Integration — ChatGPT, Grok and Copilot consultation with an approved, timestamped, secrets-free context package. No external AI can authorize deploys, config, overrides or trades. Want Oversight next?",
-    enforcer: "That is me — THE ENFORCER, paper only. Teach, Watch or Command: ask naturally, or say show me the indicators, the DOM, the agents. What shall we look at?",
+    indicators: "Here are the indicators, highlighted. Red VWAP is location, white EMA21 the spine, blue EMA8 the fast line — EMA8 crossing EMA21 shows short-term direction, and bubbles are ESTIMATED, not BigTrades. Want the EMA cross explained?",
+    dom: "Here is the DOM, highlighted. It is ESTIMATED from the delayed tape — not true depth, not BigTrades — so read it as pressure context only. Want the charts or the agents next?",
+    charts: "Here are the charts, highlighted. 15m range boundary first, then 5m and 1m agreement, or WAIT; screen lines are DISPLAY-ONLY unless the journal confirms a trade. Want the indicators explained?",
+    agents: "Here are the agents, highlighted. A1-A9 are supporting-only, trade_permission=false, with VERIFIED / ESTIMATED / DELAYED / UNVERIFIABLE labels; none can trade. Want only the ones needing attention?",
+    oversight: "Here is Connect Oversight, highlighted. Read-only records of agent activity and behavior; no trading controls live there. Want the agents or the journal next?",
+    journal: "Here is the paper journal, highlighted. Journal numbers are the truth — display lines are not trades; paper only, $369 max risk, $600 daily max loss. Want today's position and P&L?",
+    risk: "Here is the risk area, highlighted. Paper only, broker disconnected: 1 MNQ, $369 maximum planned risk, $600 daily max loss, stop never widened. Want the journal next?",
+    feed: "Here is the chart and tape, highlighted. The feed is DELAYED/supplied, not real-time CME — stale tape means WAIT, never a chase. Want the indicators or the DOM next?",
+    external: "Here is External AI Integration, highlighted. ChatGPT, Grok and Copilot consultation with an approved, timestamped, secrets-free context package; no external AI can authorize anything. Want Oversight next?",
+    enforcer: "That is me — THE ENFORCER, paper only. Teach, Watch or Command: ask naturally, or say show me the indicators. What shall we look at?",
     clarify: "I can take you to: indicators, DOM, charts, agents, Oversight, journal, risk, feed, or External AI. Which one — say show me the indicators, for example.",
-    notFound: "I could not find that section in this view, so I will not pretend I highlighted it. The answer still stands; try the Chart tab, or ask me to explain it here.",
+    notFound: "I could not find that section in this view, so I will not pretend I highlighted it.",
   },
   es: {
-    indicators: "Aquí están los indicadores, resaltados en la gráfica. VWAP es el ancla roja de la sesión, EMA21 la línea blanca de tendencia y EMA8 la línea azul rápida — el cruce EMA8/EMA21 muestra la dirección corta, y las burbujas son ESTIMADAS desde la cinta retrasada, no BigTrades reales. Los indicadores apoyan las Seis Puertas; nunca dan permiso para operar solos. ¿Explico el cruce EMA o las burbujas?",
-    dom: "Aquí está el panel DOM. Es ESTIMADO desde la cinta retrasada — no es profundidad real ni un feed BigTrades con licencia; léelo solo como contexto de presión, nunca como prueba de tamaño. ¿Seguimos con las gráficas o los agentes?",
-    charts: "Aquí están las gráficas — primero el límite del rango 15m, luego acuerdo 5m y 1m, o ESPERAR. El centro del rango es ESPERAR; el límite opuesto 15m es el objetivo paper. Las líneas en pantalla son SOLO VISUALES salvo que el diario confirme la operación. ¿Explico los indicadores?",
-    agents: "Aquí están los agentes A1-A9 y los roles de vigilancia A9 Sentinel. Solo apoyan, con trade_permission=false — reportan evidencia con etiquetas VERIFICADO / ESTIMADO / RETRASADO / NO VERIFICABLE; ninguno puede operar. ¿Seguimos con Oversight?",
-    oversight: "Aquí está Connect Oversight — los protectores del Command Center. Registros de solo lectura de la actividad de los agentes; ahí no hay controles de operación. ¿Seguimos con los agentes o el diario?",
-    journal: "Aquí está el diario paper y el área de posición. Los números del diario son la verdad — las líneas en la gráfica no son operaciones. Solo paper: 1 MNQ, $369 de riesgo máximo planificado, $600 de pérdida diaria máxima. ¿Límites de riesgo o resumen de hoy?",
-    risk: "Aquí está el área de riesgo y ejecución. Solo paper, bróker desconectado: 1 MNQ, $369 de riesgo máximo planificado por operación con comisiones y deslizamiento, $600 de pérdida diaria máxima, el stop nunca se amplía. Comando solo prepara una tarjeta de entrenamiento para tu confirmación explícita. ¿Seguimos con el diario?",
-    feed: "Aquí está la gráfica y la cinta. El feed es RETRASADO y suministrado, no datos CME en tiempo real — cada precio lleva esa etiqueta, y cinta vieja significa ESPERAR, nunca perseguir. ¿Indicadores o DOM?",
-    external: "Aquí está la Integración de IA Externa — consulta a ChatGPT, Grok y Copilot con un paquete de contexto aprobado, con hora y sin secretos. Ninguna IA externa puede autorizar despliegues, configuración, anulaciones ni operaciones. ¿Seguimos con Oversight?",
-    enforcer: "Ese soy yo — EL EJECUTOR, solo paper. Enseña, Vigila o Comando: pregunta natural, o di muéstrame los indicadores, el DOM, los agentes. ¿Qué miramos?",
+    indicators: "Aquí están los indicadores, resaltados. VWAP rojo es ubicación, EMA21 blanca la columna, EMA8 azul la línea rápida — el cruce EMA8/EMA21 muestra la dirección corta, y las burbujas son ESTIMADAS, no BigTrades. ¿Explico el cruce EMA?",
+    dom: "Aquí está el DOM, resaltado. Es ESTIMADO desde la cinta retrasada — no profundidad real, no BigTrades — léelo solo como contexto de presión. ¿Gráficas o agentes?",
+    charts: "Aquí están las gráficas, resaltadas. Primero el límite del rango 15m, luego acuerdo 5m y 1m, o ESPERAR; las líneas en pantalla son SOLO VISUALES salvo que el diario confirme. ¿Explico los indicadores?",
+    agents: "Aquí están los agentes, resaltados. A1-A9 solo apoyan, trade_permission=false, con etiquetas VERIFICADO / ESTIMADO / RETRASADO / NO VERIFICABLE; ninguno puede operar. ¿Solo los que necesitan atención?",
+    oversight: "Aquí está Connect Oversight, resaltado. Registros de solo lectura de la actividad de los agentes; ahí no hay controles de operación. ¿Agentes o diario?",
+    journal: "Aquí está el diario paper, resaltado. Los números del diario son la verdad — las líneas visuales no son operaciones; solo paper, $369 máximo, $600 diario. ¿La posición y el P&L de hoy?",
+    risk: "Aquí está el área de riesgo, resaltada. Solo paper, bróker desconectado: 1 MNQ, $369 de riesgo máximo planificado, $600 de pérdida diaria máxima, el stop nunca se amplía. ¿El diario?",
+    feed: "Aquí está la gráfica y la cinta, resaltada. El feed es RETRASADO/suministrado, no CME en tiempo real — cinta vieja significa ESPERAR, nunca perseguir. ¿Indicadores o DOM?",
+    external: "Aquí está la Integración de IA Externa, resaltada. Consulta a ChatGPT, Grok y Copilot con contexto aprobado, con hora y sin secretos; ninguna IA externa puede autorizar nada. ¿Oversight?",
+    enforcer: "Ese soy yo — EL EJECUTOR, solo paper. Enseña, Vigila o Comando: pregunta natural, o di muéstrame los indicadores. ¿Qué miramos?",
     clarify: "Puedo llevarte a: indicadores, DOM, gráficas, agentes, Oversight, diario, riesgo, feed o IA Externa. ¿Cuál — di por ejemplo muéstrame los indicadores?",
-    notFound: "No encontré esa sección en esta vista, así que no fingiré que la resalté. La respuesta sigue en pie; prueba la pestaña Chart o pídeme que lo explique aquí.",
+    notFound: "No encontré esa sección en esta vista, así que no fingiré que la resalté.",
   },
 };
 

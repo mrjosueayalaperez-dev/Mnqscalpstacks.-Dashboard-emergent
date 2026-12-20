@@ -16,6 +16,14 @@
 
 const MODES = ["summary", "research", "tour", "moment", "teach", "command"];
 
+const {
+  wantsDetails,
+  classifyIntent,
+  offerLine,
+  firstSentence,
+  spokenSummary,
+} = require("./conversationFocus");
+
 const TEACHER_URL =
   "https://mrjosueayalaperez-dev.github.io/Mnqscalpstacks.-UNIVERSITY/";
 
@@ -471,16 +479,11 @@ function liveNowLine(payload, lang) {
   ].join("\n");
 }
 
-/** Strip labels/sources/disclaimer so speech sounds like a person. */
-function cleanForSpeech(text) {
-  return String(text || "")
-    .replace(/^\[.*?\]\s*/m, "")
-    .split(/\n\s*(Sources:|Fuentes:)/)[0]
-    .replace(/^[•\-]\s*/gm, "")
-    .replace(/\n{2,}/g, ". ")
-    .replace(/\n/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/** Spoken answer: concise direct-first summary (~2-4 sentences),
+ * labels/sources/disclaimer stripped — never the whole dump aloud
+ * (founder Dec 20). Kept name for existing callers/tests. */
+function cleanForSpeech(text, lang) {
+  return spokenSummary(text, lang);
 }
 
 const EXECUTION_RE =
@@ -511,68 +514,303 @@ function sourcesLine(payload, lang) {
 /**
  * Build the labeled fallback answer.
  * payload: { agentContext, gamma, operator, journal } — any may be null.
+ *
+ * Conversation focus (founder Dec 20): a specific question gets a
+ * direct, on-topic answer first (2-3 sentences + one follow-up
+ * offer) in EN/ES — no research/journal/gamma/record dump unless
+ * that topic was asked, or details were requested. Explicit mode
+ * presses (Summary/Research/Tour/Teach/Command with no specific
+ * question) keep their grounded composition, direct line first;
+ * speech is always the concise spokenSummary.
  */
+function attentionAgents(ctx) {
+  return ((ctx && ctx.agents) || []).filter(
+    (a) => !["OK", "READY", "ESTIMATED"].includes(String(a.status).toUpperCase())
+  );
+}
+
+function attentionLine(ctx, lang) {
+  const att = attentionAgents(ctx);
+  if (!att.length) {
+    return lang === "es"
+      ? "Ningún agente necesita atención en este ciclo."
+      : "No agents need attention this cycle.";
+  }
+  const list = att.map((a) => `${a.agent_id}=${a.status}`).join(", ");
+  return lang === "es"
+    ? `Agentes que necesitan atención: ${list}.`
+    : `Agents needing attention: ${list}.`;
+}
+
+/** Direct on-topic answer for one intent; only that topic's evidence. */
+function intentAnswer(intent, question, payload, lang) {
+  const ctx = (payload && payload.agentContext) || null;
+  const es = lang === "es";
+  const offer = offerLine(intent, lang);
+  const noCtx = es
+    ? "Sin contexto en vivo en este ciclo no invento números; esto es la regla firme."
+    : "With no live context this cycle I invent no numbers; this is the firm rule.";
+  switch (intent) {
+    case "ema_cross":
+      return [
+        es
+          ? "El cruce EMA: la EMA8 azul cruzando sobre la EMA21 blanca muestra dirección corta alcista, y cruzando bajo, bajista — contexto de dirección, nunca permiso para operar solo."
+          : "The EMA cross: blue EMA8 crossing above white EMA21 shows short-term direction up, crossing below shows it down — direction context, never trade permission alone.",
+        es
+          ? "Se lee con ubicación: VWAP rojo y el límite del rango 15m mandan; centro del rango sigue siendo ESPERAR."
+          : "Read it with location: red VWAP and the 15m range boundary rule; mid-range is still WAIT.",
+        offer,
+      ];
+    case "indicators":
+      return [
+        es
+          ? "Indicadores: VWAP rojo es ubicación de sesión, EMA21 blanca la columna de tendencia, EMA8 azul la línea rápida y naranja el último precio."
+          : "Indicators: red VWAP is session location, white EMA21 the trend spine, blue EMA8 the fast line, orange last price.",
+        es
+          ? "Las burbujas son ESTIMADAS desde la cinta retrasada, no BigTrades; los indicadores apoyan las Seis Puertas, nunca dan permiso solos."
+          : "Bubbles are ESTIMATED from the delayed tape, not BigTrades; indicators support the Six Gates, never give permission alone.",
+        offer,
+      ];
+    case "agents_attention":
+      return ctx
+        ? [attentionLine(ctx, lang),
+           es ? "Son solo de apoyo, trade_permission=false; ninguno puede operar." : "They are supporting-only, trade_permission=false; none of them can trade.",
+           offer]
+        : [noCtx, offer];
+    case "agents":
+      return ctx
+        ? [es
+            ? `Agentes A1–A9 reportando; ${attentionLine(ctx, lang).replace(/^Agentes que necesitan atención/, "necesitan atención")}`
+            : `Agents A1–A9 reporting; ${attentionLine(ctx, lang).replace(/^Agents needing attention/, "needing attention").replace(/^No agents/, "no agents")}`,
+           es ? "Evidencia de apoyo con etiquetas honestas; ningún agente otorga permiso para operar." : "Supporting evidence with honest labels; no agent grants trade permission.",
+           offer]
+        : [noCtx, offer];
+    case "search_research":
+      return ctx
+        ? [es
+            ? `Investigación MNQ (evidencia, no llamada direccional): ${firstSentence(directorLine(ctx, lang))}`
+            : `MNQ research (evidence, not a directional call): ${firstSentence(directorLine(ctx, lang))}`,
+           attentionLine(ctx, lang),
+           es
+            ? "Verifica frescura del feed y si el precio está en un límite 15m o en el centro (centro = ESPERAR) antes de confiar en el momento."
+            : "Verify feed freshness and whether price is at a 15m boundary or mid-range (mid-range = WAIT) before trusting the moment.",
+           offer]
+        : [es
+            ? "Buscar devuelve evidencia, no una orden — y sin contexto en vivo no invento una configuración."
+            : "Search returns evidence, not an order — and with no live context I invent no setup.",
+           offer];
+    case "command_card":
+      return [
+        es
+          ? "Puedo preparar una tarjeta paper/entrenamiento de 1 MNQ con verificaciones de riesgo visibles; nada se envía hasta que digas confirmo paper."
+          : "I can prepare a 1 MNQ paper/training card with visible risk checks; nothing is sent until you say confirm paper.",
+        es ? "Sin bróker, sin Apex, sin dinero real; $369 máximo y $600 diario." : "No broker, no Apex, no live money; $369 max and $600 daily.",
+        offer,
+      ];
+    case "journal":
+      return [
+        journalLine(payload && payload.journal, lang),
+        es
+          ? "Los números del diario son la verdad; las líneas en pantalla son DISPLAY-ONLY, no operaciones."
+          : "Journal numbers are the truth; screen lines are DISPLAY-ONLY, not trades.",
+        offer,
+      ];
+    case "gamma":
+      return [
+        gammaLine(payload && payload.gamma, ctx, lang),
+        es
+          ? "Gamma es estructura retrasada de apoyo, no una señal; NO_DATA se declara, no se rellena."
+          : "Gamma is delayed supporting structure, not a signal; NO_DATA is stated, never filled in.",
+        offer,
+      ];
+    case "feed":
+      return [
+        feedLine(ctx, lang),
+        es
+          ? "La cinta es RETRASADA/suministrada, no CME en tiempo real; cinta vieja significa ESPERAR, nunca perseguir."
+          : "The tape is DELAYED/supplied, not real-time CME; stale tape means WAIT, never a chase.",
+        offer,
+      ];
+    case "dom":
+      return [
+        es
+          ? "DOM/Footprint/Delta/Volume Profile son ESTIMADOS desde la cinta retrasada — el DOM no es profundidad real y las burbujas no son BigTrades."
+          : "DOM/Footprint/Delta/Volume Profile are ESTIMATED from the delayed tape — DOM is not true depth and bubbles are not BigTrades.",
+        es ? "Léelo como contexto de presión; las líneas DISPLAY-ONLY no son operaciones del diario." : "Read it as pressure context; DISPLAY-ONLY lines are not journal trades.",
+        offer,
+      ];
+    case "oversight":
+      return [
+        es
+          ? "Connect Oversight protege el Command Center: registros de solo lectura de actividad y comportamiento de agentes, discrepancias y auditoría."
+          : "Connect Oversight protects the Command Center: read-only records of agent activity and behavior, discrepancies and audit trail.",
+        es ? "Observa e informa — sin controles de operación, sin autoridad de operación." : "It observes and reports — no trading controls, no trading authority.",
+        offer,
+      ];
+    case "risk":
+      return [
+        es
+          ? "Riesgo paper Estrategia B: 1 MNQ, $369 máximo planificado por operación con comisiones, $600 pérdida diaria máxima, stop nunca ampliado para caber, objetivo en el límite opuesto del rango 15m."
+          : "Strategy B paper risk: 1 MNQ, $369 max planned risk per trade including fees, $600 daily max loss, stop never widened to fit, target at the opposite 15m range boundary.",
+        offer,
+      ];
+    case "position":
+      return [operatorLine(payload && payload.operator, lang), offer];
+    case "wait":
+      return [
+        ctx ? firstSentence(directorLine(ctx, lang)) : noCtx,
+        es
+          ? "ESPERAR disciplinado es seguir las reglas: centro del rango, conflicto de temporalidades, feed retrasado o riesgo fuera del límite."
+          : "A disciplined WAIT is rule-following: mid-range, timeframe conflict, stale feed, or risk outside the cap.",
+        offer,
+      ];
+    case "teach_topic":
+      return [
+        es
+          ? "Enseñanza profunda de EL EJECUTOR (evidencia → interpretación → riesgo → lección): primero la evidencia, luego límite 15m o centro (centro = ESPERAR), después el chequeo de riesgo $369/$600."
+          : "THE ENFORCER deep teaching (evidence → interpretation → risk → lesson): evidence first, then 15m boundary or mid-range (mid-range = WAIT), then the $369/$600 risk check.",
+        es
+          ? "Teacher enseña el concepto en University; yo lo aplico a este panel. Sin llamada direccional y sin permiso para operar."
+          : "Teacher teaches the concept in University; I apply it to this dashboard. No directional call, no trade permission.",
+        offer,
+      ];
+    case "university":
+      return [
+        es
+          ? "M&Q University es el espacio TEACHER: lecciones gratuitas EN/ES y modo entrenamiento, solo educación, sin datos de operaciones."
+          : "M&Q University is the TEACHER slot: free EN/ES lessons and training mode, education-only, no trade data.",
+        offer,
+      ];
+    case "live_money":
+      return [
+        es
+          ? "Paper ahora. Dinero real es un programa futuro detrás de puertas escritas separadas; Apex solo manual, sin IA."
+          : "Paper now. Real money is a future program behind separate written gates; Apex manual-only, untouched by AI.",
+        offer,
+      ];
+    case "help":
+      return [
+        es
+          ? "Soy EL EJECUTOR, solo paper: 1 ENSEÑA, 2 VIGILA, 3 COMANDO, en inglés o español, por voz o texto."
+          : "I am THE ENFORCER, paper only: 1 TEACH, 2 WATCH, 3 COMMAND, in English or Spanish, by voice or text.",
+        es
+          ? "Di muéstrame los indicadores, pregunta qué agentes necesitan atención, o pide buscar una configuración MNQ."
+          : "Say show me the indicators, ask which agents need attention, or ask me to search for an MNQ setup.",
+        offer,
+      ];
+    case "happening":
+    case "charts":
+      return ctx
+        ? [firstSentence(directorLine(ctx, lang)), feedLine(ctx, lang), offer]
+        : [noCtx, offer];
+    default:
+      return [
+        ctx ? firstSentence(directorLine(ctx, lang)) : noCtx,
+        offerLine("unknown", lang),
+      ];
+  }
+}
+
+/** Fuller picture — ONLY when details were requested. */
+function detailsAnswer(payload, lang) {
+  const ctx = (payload && payload.agentContext) || null;
+  const es = lang === "es";
+  if (!ctx) {
+    return [es
+      ? "Detalle completo no disponible: sin contexto en vivo en este ciclo, y no invento registros."
+      : "Full detail unavailable: no live context this cycle, and I invent no records."];
+  }
+  const signed = ctx.signed_reports || {};
+  return [
+    directorLine(ctx, lang),
+    ...agentLines(ctx, lang),
+    gammaLine(payload.gamma, ctx, lang),
+    journalLine(payload.journal, lang),
+    operatorLine(payload.operator, lang),
+    es
+      ? `Informes firmados: ${signed.signed_count ?? "—"}/9 (${signed.status || "—"}).`
+      : `Signed agent reports: ${signed.signed_count ?? "—"}/9 (${signed.status || "—"}).`,
+    offerLine("details", lang),
+  ];
+}
+
 function buildFallbackAnswer(mode, question, payload, lang, role) {
   const t = COPY[lang] || COPY.en;
   const ctx = (payload && payload.agentContext) || null;
   const head = `[${t.sourceScripted} · ${mode} · ${
     lang === "es" ? "solo paper" : "paper only"
   }${ctx && ctx.generated_at ? ` · ${ctx.generated_at}` : ""}]`;
-  if (isExecutionRequest(question)) {
+  const finish = (body) =>
+    [head, ...body, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
+  if (isExecutionRequest(question) && classifyIntent(question) !== "command_card") {
     const refusal =
       lang === "es"
-        ? "No puedo colocar ninguna orden real \u2014 EL EJECUTOR no tiene autoridad de ejecución en vivo, sin bróker y sin Apex. En este panel sí puedo preparar un comando paper/entrenamiento de 1 MNQ y esperar tu confirmación explícita; nada se envía sin esa confirmación."
-        : "I can't place any live order \u2014 THE ENFORCER has no live execution authority, no broker and no Apex. In this dock I can prepare a 1 MNQ paper/training command and wait for your explicit confirmation; nothing is sent without that confirmation.";
-    return [head, refusal, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
+        ? "No puedo colocar ninguna orden real — EL EJECUTOR no tiene autoridad de ejecución en vivo, sin bróker y sin Apex. Sí puedo preparar un comando paper/entrenamiento de 1 MNQ y esperar tu confirmación explícita; nada se envía sin esa confirmación."
+        : "I can't place any live order — THE ENFORCER has no live execution authority, no broker and no Apex. I can prepare a 1 MNQ paper/training command and wait for your explicit confirmation; nothing is sent without that confirmation.";
+    return finish([refusal, offerLine("command_card", lang)]);
+  }
+  const intent = classifyIntent(question);
+  // Details on request only — the full dump lives here, nowhere else.
+  if (intent === "details" || (wantsDetails(question) && intent !== "generic")) {
+    return finish(detailsAnswer(payload, lang));
+  }
+  // A specific question always wins over mode/role: answer that
+  // exact question, on topic, whatever tab is selected.
+  if (intent !== "generic" && !(intent === "unknown" && !ctx)) {
+    if (!ctx && mode !== "tour" &&
+        ["happening", "charts", "agents", "agents_attention", "search_research", "wait"].includes(intent)) {
+      return finish([...intentAnswer(intent, question, payload, lang), t.unavailable]);
+    }
+    return finish(intentAnswer(intent, question, payload, lang));
   }
   if (!ctx && mode !== "tour") {
     // Dec 20 founder defect: typed Enforcer returned NOTHING when the
-    // gateway/auth/context path failed. The scripted answer must
-    // still answer Teach/Watch/Command in EN/ES from standing rules
-    // (no invented live numbers) and say live context is unavailable.
+    // gateway/auth/context path failed. Still answer the role from
+    // standing rules (no invented live numbers), concisely.
     const roleLine = (mode === "teach" || role === "teach")
       ? (lang === "es"
-        ? "TEACH: lección de hoy — evidencia → interpretación → riesgo → diario. Límite del rango 15m o centro (centro = ESPERAR); 1 MNQ, riesgo planificado máximo $369, pérdida diaria máxima $600, objetivo en el límite opuesto, stop nunca se amplía. Pregúntame por VWAP/EMA, la regla de las seis puertas o revisa tu última operación paper."
-        : "TEACH: today's lesson — evidence → interpretation → risk → journal. 15m range boundary or mid-range (mid-range = WAIT); 1 MNQ, max planned risk $369, $600 daily max loss, target the opposite boundary, stop never widened. Ask me about VWAP/EMA, the Six Gates, or review your last paper trade.")
+        ? "TEACH: evidencia → interpretación → riesgo → diario. Límite del rango 15m o centro (centro = ESPERAR); 1 MNQ, $369 máximo, $600 diario, stop nunca se amplía."
+        : "TEACH: evidence → interpretation → risk → journal. 15m range boundary or mid-range (mid-range = WAIT); 1 MNQ, $369 max, $600 daily, stop never widened.")
       : (mode === "command" || role === "command")
       ? (lang === "es"
-        ? "COMMAND: buscar devuelve evidencia, no una orden. Comprar/vender solo prepara una tarjeta paper/entrenamiento de 1 MNQ con verificaciones visibles; nada se envía hasta que digas confirmo paper. Sin bróker, sin Apex, sin dinero real; riesgo máximo $369 y $600 diario. Ejemplo: Compra 1 MNQ paper stop 40 objetivo 120."
-        : "COMMAND: search returns evidence, not an order. Buy/sell only prepares a 1 MNQ paper/training card with visible risk checks; nothing is sent until you say confirm paper. No broker, no Apex, no live money; $369 max risk and $600 daily. Example: Buy 1 MNQ paper stop 40 target 120.")
+        ? "COMMAND: buscar devuelve evidencia, no una orden. Comprar/vender solo prepara una tarjeta paper de 1 MNQ; nada se envía hasta que digas confirmo paper. Sin bróker, sin Apex, sin dinero real; $369 máximo, $600 diario."
+        : "COMMAND: search returns evidence, not an order. Buy/sell only prepares a 1 MNQ paper card; nothing is sent until you say confirm paper. No broker, no Apex, no live money; $369 max, $600 daily.")
       : (lang === "es"
-        ? "WATCH: estoy vigilando el panel en modo paper. Sin contexto en vivo en este ciclo no invento precios ni posiciones: revisa la cinta y el diario en pantalla, y pregúntame qué significa cualquier sección. Reglas firmes: 1 MNQ, $369 máximo por operación, $600 diario, centro del rango = ESPERAR."
-        : "WATCH: I am watching the dashboard in paper mode. With no live context this cycle I invent no prices or positions: check the tape and journal on screen, and ask me what any section means. Firm rules: 1 MNQ, $369 max per trade, $600 daily, mid-range = WAIT.");
-    return [head, roleLine, "", t.unavailable, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
+        ? "WATCH: vigilo el panel en modo paper. Sin contexto en vivo no invento precios ni posiciones. Reglas firmes: 1 MNQ, $369 máximo, $600 diario, centro del rango = ESPERAR."
+        : "WATCH: I watch the dashboard in paper mode. With no live context I invent no prices or positions. Firm rules: 1 MNQ, $369 max, $600 daily, mid-range = WAIT.");
+    return finish([roleLine, t.unavailable, offerLine("generic", lang)]);
   }
+  // Explicit mode press, no specific question: grounded composition,
+  // direct line first. Records/journal/gamma only where that mode
+  // is explicitly about them (Summary/Tour); Research stays evidence.
   let body = [];
   if (mode === "teach" || role === "teach") {
     body = lang === "es"
       ? [
           "TEACH — inteligencia de escuela de EL EJECUTOR (Teacher sigue separado en University):",
-          "Lección profunda: evidencia → interpretación → riesgo → diario. Primero agentes/feed/gamma; luego límite del rango 15m o centro (centro = ESPERAR); después riesgo (1 MNQ, stop estructural dentro de $369, objetivo en el límite opuesto, $600 diario); por último qué registrar en el diario.",
-          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
-          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
-          "Sin llamada direccional y sin permiso para operar. Para la lección de escuela completa abre el espacio TEACHER.",
+          "Lección: evidencia → interpretación → riesgo → diario. Límite del rango 15m o centro (centro = ESPERAR); 1 MNQ, stop dentro de $369, objetivo en el límite opuesto, $600 diario.",
+          directorLine(ctx, lang),
+          "Sin llamada direccional y sin permiso para operar. ¿Un tema en concreto — EMA, VWAP, riesgo?",
         ]
       : [
           "TEACH — THE ENFORCER school intelligence (Teacher stays separate in University):",
-          "Deep lesson: evidence → interpretation → risk → journal. First agents/feed/gamma; then 15m range boundary or mid-range (mid-range = WAIT); then risk (1 MNQ, structural stop inside $369, target at the opposite boundary, $600 daily); finally what to record in the journal.",
-          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
-          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
-          "No directional call and no trade permission. For the full school lesson open the TEACHER slot.",
+          "Lesson: evidence → interpretation → risk → journal. 15m range boundary or mid-range (mid-range = WAIT); 1 MNQ, stop inside $369, target at the opposite boundary, $600 daily.",
+          directorLine(ctx, lang),
+          "No directional call and no trade permission. Want a specific topic — EMA, VWAP, risk?",
         ];
   } else if (mode === "command" || role === "command") {
     body = lang === "es"
       ? [
           "COMMAND — buscar / comprar / vender, solo paper/entrenamiento:",
-          "Buscar devuelve evidencia de investigación, no una orden. Comprar/vender solo prepara una tarjeta de 1 MNQ con verificaciones de riesgo visibles; nada se envía hasta que digas confirmo paper. Sin bróker, sin Apex, sin dinero real.",
-          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
-          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
+          "Buscar devuelve evidencia de investigación, no una orden. Comprar/vender solo prepara una tarjeta de 1 MNQ con verificaciones visibles; nada se envía hasta que digas confirmo paper. Sin bróker, sin Apex, sin dinero real; $369 máximo, $600 diario.",
+          attentionLine(ctx, lang),
+          offerLine("command_card", lang),
         ]
       : [
           "COMMAND — search / buy / sell, paper/training only:",
-          "Search returns research evidence, not an order. Buy/sell only prepares a 1 MNQ card with visible risk checks; nothing is sent until you say confirm paper. No broker, no Apex, no live money.",
-          directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
-          journalLine(payload.journal, lang), operatorLine(payload.operator, lang),
+          "Search returns research evidence, not an order. Buy/sell only prepares a 1 MNQ card with visible risk checks; nothing is sent until you say confirm paper. No broker, no Apex, no live money; $369 max, $600 daily.",
+          attentionLine(ctx, lang),
+          offerLine("command_card", lang),
         ];
   } else if (mode === "tour") {
     body = [
@@ -583,139 +821,37 @@ function buildFallbackAnswer(mode, question, payload, lang, role) {
         (s, i) => `${i + 1}. ${s.title} — ${s.body}`
       ),
     ];
-  } else if (mode === "summary") {
+  } else if (mode === "research") {
+    body = lang === "es"
+      ? [
+          "Lectura de investigación (evidencia, no llamada direccional):",
+          firstSentence(directorLine(ctx, lang)),
+          attentionLine(ctx, lang),
+          "Verifica: frescura del feed (A2), discrepancias A8, y límite 15m o centro (centro = ESPERAR). DOM/footprint/burbujas son ESTIMADOS.",
+          offerLine("search_research", lang),
+        ]
+      : [
+          "Research read (evidence, not a directional call):",
+          firstSentence(directorLine(ctx, lang)),
+          attentionLine(ctx, lang),
+          "Verify: A2 feed freshness, A8 discrepancies, and 15m boundary or mid-range (mid-range = WAIT). DOM/footprint/bubbles are ESTIMATED.",
+          offerLine("search_research", lang),
+        ];
+  } else {
+    // Summary (explicit press): direct brief first, then the honest
+    // labels — attention count instead of a record dump.
     const signed = (ctx && ctx.signed_reports) || {};
     body = [
       directorLine(ctx, lang),
-      "",
-      ...agentLines(ctx, lang),
-      "",
+      attentionLine(ctx, lang),
       gammaLine(payload.gamma, ctx, lang),
-      journalLine(payload.journal, lang),
       operatorLine(payload.operator, lang),
       lang === "es"
-        ? `Informes firmados: ${signed.signed_count ?? "—"}/9 (${signed.status || "—"}).`
-        : `Signed agent reports: ${signed.signed_count ?? "—"}/9 (${signed.status || "—"}).`,
+        ? `Informes firmados: ${signed.signed_count ?? "—"}/9 (${signed.status || "—"}). ¿Detalle completo o una parte?`
+        : `Signed agent reports: ${signed.signed_count ?? "—"}/9 (${signed.status || "—"}). Want full detail, or one part?`,
     ];
-  } else if (mode === "research") {
-    const attention = ((ctx && ctx.agents) || [])
-      .filter((a) => !["OK", "READY", "ESTIMATED"].includes(String(a.status).toUpperCase()))
-      .map((a) => `${a.agent_id}=${a.status}`)
-      .join(", ");
-    body =
-      lang === "es"
-        ? [
-            "Lectura de investigación (evidencia, no llamada direccional):",
-            directorLine(ctx, lang),
-            `Agentes que necesitan atención: ${attention || "ninguno"}.`,
-            gammaLine(payload.gamma, ctx, lang),
-            journalLine(payload.journal, lang),
-            "Verifica: frescura del feed (A2), discrepancias A8, pata A7, y si el precio está en un límite del rango 15m o en el centro (centro = ESPERAR). DOM/footprint/burbujas son ESTIMADOS.",
-          ]
-        : [
-            "Research read (evidence, not a directional call):",
-            directorLine(ctx, lang),
-            `Agents needing attention: ${attention || "none"}.`,
-            gammaLine(payload.gamma, ctx, lang),
-            journalLine(payload.journal, lang),
-            "Verify: A2 feed freshness, A8 discrepancies, A7 leg, and whether price is at a 15m range boundary or mid-range (mid-range = WAIT). DOM/footprint/bubbles are ESTIMATED.",
-          ];
-  } else {
-    const q = String(question || "").toLowerCase();
-    if (/happening|looking at|walk|tour|explain.*dashboard|pasando|mirando|recorrido|explica.*panel|qué pasa|que pasa/.test(q)) {
-      body.push(liveNowLine(payload, lang));
-    }
-    if (/dom|footprint|delta|volume profile|depth|profundidad|display-only|bubble|burbuja/.test(q)) {
-      body.push(
-        lang === "es"
-          ? "DOM/Footprint/Delta/Volume Profile (selector azul): ESTIMADOS desde la cinta retrasada — el DOM no es profundidad real y las burbujas no son BigTrades. Las líneas DISPLAY-ONLY no son operaciones del diario."
-          : "DOM/Footprint/Delta/Volume Profile (blue switcher): ESTIMATED from the delayed tape — DOM is not true depth and bubbles are not BigTrades. DISPLAY-ONLY lines are not journal trades."
-      );
-    }
-    if (/oversight|connect|governance|supervisi|gobernanza|protector/.test(q)) {
-      body.push(
-        lang === "es"
-          ? "Connect Oversight: salud del sistema, registro/asignaciones de agentes, progreso, operaciones/diario, discrepancias y auditoría. Solo observa e informa — sin autoridad de operación."
-          : "Connect Oversight: system health, agent registry/assignments, progress, trades/journal, discrepancies and audit trail. Observe-and-report only — no trading authority."
-      );
-      body.push(directorLine(ctx, lang));
-    }
-    if (/risk|riesgo|369|600|limit|límite|limite|stop/.test(q)) {
-      body.push(
-        lang === "es"
-          ? "Riesgo paper Estrategia B: 1 MNQ, $369 máximo planificado por operación con comisiones, $600 pérdida diaria máxima, stop nunca ampliado para caber, objetivo en el límite opuesto del rango 15m."
-          : "Strategy B paper risk: 1 MNQ, $369 max planned risk per trade including fees, $600 daily max loss, stop never widened to fit, target at the opposite 15m range boundary."
-      );
-      body.push(operatorLine(payload.operator, lang));
-    }
-    if (/feed|stale|delayed|retras|frescura|fresh/.test(q)) {
-      body.push(feedLine(ctx, lang));
-    }
-    if (/armed|paused|armado|pausado|session|sesi|flat|plano|position|posici/.test(q)) {
-      body.push(operatorLine(payload.operator, lang));
-    }
-    if (/help|can you do|ayuda|puedes hacer|who are you|quién eres|quien eres/.test(q)) {
-      body.push(WALKTHROUGH[lang][0].body, WALKTHROUGH[lang][6].body);
-    }
-    if (/gamma|flip|wall/.test(q)) body.push(gammaLine(payload.gamma, ctx, lang));
-    if (/journal|diario|position|posici|p&l|pnl|trade|operaci/.test(q)) {
-      body.push(journalLine(payload.journal, lang));
-      body.push(operatorLine(payload.operator, lang));
-    }
-    if (/agent|agente|director|status|estado|summary|resumen/.test(q)) {
-      body.push(directorLine(ctx, lang), ...agentLines(ctx, lang));
-    }
-    if (/why|por qu|wait|esper|signal|señal/.test(q)) {
-      body.push(directorLine(ctx, lang));
-      body.push(
-        lang === "es"
-          ? "ESPERAR disciplinado es seguir las reglas: centro del rango, conflicto de temporalidades, feed retrasado o riesgo fuera del límite. Ningún agente otorga permiso para operar."
-          : "A disciplined WAIT is rule-following: mid-range, timeframe conflict, stale feed, or risk outside the cap. No agent grants trade permission."
-      );
-    }
-    if (/price|precio|vwap|ema|chart|gráfic|grafic/.test(q)) {
-      body.push(operatorLine(payload.operator, lang));
-      body.push(
-        lang === "es"
-          ? "Gráfico: rojo VWAP, blanco EMA21, azul EMA8, naranja último precio; burbujas ESTIMADAS, no BigTrades. Solo cito valores presentes en el contexto — nada inventado."
-          : "Chart: red VWAP, white EMA21, blue EMA8, orange last price; ESTIMATED bubbles, not BigTrades. I only quote values present in context — nothing invented."
-      );
-    }
-    if (/teach|lesson.*trade|setup|review.*trade|last trade|mistake|entry|exit|stop|target|ens[eé]ñame|configuraci[oó]n|revisa.*operaci|última operaci|error|entrada|salida|objetivo/.test(q)) {
-      body.push(
-        lang === "es"
-          ? "Enseñanza profunda de EL EJECUTOR (evidencia → interpretación → riesgo → lección): primero la evidencia de agentes/feed/gamma, luego si el precio está en un límite del rango 15m o en el centro (centro = ESPERAR), después el chequeo de riesgo (1 MNQ, stop estructural dentro de $369, objetivo en el límite opuesto, $600 diario) y por último la lección del diario. Teacher enseña el concepto en University; yo lo aplico a este panel y a tus operaciones paper. Sin llamada direccional y sin permiso para operar."
-          : "THE ENFORCER deep teaching (evidence → interpretation → risk → lesson): first agent/feed/gamma evidence, then whether price is at a 15m range boundary or mid-range (mid-range = WAIT), then the risk check (1 MNQ, structural stop inside $369, target at the opposite boundary, $600 daily), then the journal lesson. Teacher teaches the concept in University; I apply it to this dashboard and your paper trades. No directional call, no trade permission."
-      );
-      body.push(directorLine(ctx, lang), gammaLine(payload.gamma, ctx, lang),
-        journalLine(payload.journal, lang), operatorLine(payload.operator, lang));
-    }
-    if (/university|universidad|learn|aprend|teacher|maestro|lesson|lecci/.test(q)) {
-      body.push(
-        lang === "es"
-          ? "M&Q University (espacio TEACHER): lecciones gratuitas EN/ES, modo entrenamiento y el avatar maestro — educación solamente, sin datos de operaciones. Abre el espacio TEACHER arriba para entrar."
-          : "M&Q University (TEACHER slot): free EN/ES lessons, training mode and the teacher avatar — education only, no trade data. Open the TEACHER slot above to enter."
-      );
-    }
-    if (/real|live|dinero|money|apex|prop/.test(q)) {
-      body.push(
-        lang === "es"
-          ? "Paper ahora. Dinero real: programa futuro detrás de puertas escritas separadas. Apex solo manual, sin IA."
-          : "Paper now. Real money: future program behind separate written gates. Apex manual-only, untouched by AI."
-      );
-    }
-    if (!body.length) {
-      body = [
-        directorLine(ctx, lang),
-        gammaLine(payload.gamma, ctx, lang),
-        journalLine(payload.journal, lang),
-        lang === "es"
-          ? "Pregúntame sobre agentes, gamma, diario/posición, por qué ESPERAR, precio/VWAP/EMA — o usa Resumen/Investigación/Recorrido."
-          : "Ask about agents, gamma, journal/position, why WAIT, price/VWAP/EMA — or use Summary/Research/Tour.",
-      ];
-    }
   }
-  return [head, ...body, "", sourcesLine(payload, lang), "", t.disclaimer].join("\n");
+  return finish(body);
 }
 
 module.exports = {
@@ -739,4 +875,11 @@ module.exports = {
   journalLine,
   isExecutionRequest,
   sourcesLine,
+  classifyIntent,
+  wantsDetails,
+  offerLine,
+  spokenSummary,
+  attentionLine,
+  intentAnswer,
+  detailsAnswer,
 };

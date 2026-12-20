@@ -589,9 +589,10 @@ export default function TraderIntelligence() {
         setHistory((h) => [...h.slice(-11), { q: askQuestion, a: text, who: "enforcer" }]);
       }
       if ((autoSpeakRef.current || handsFreeRef.current) && text) {
-        const follow = (t.roleChips[roleForAsk] || [])[0];
-        speakText(cleanForSpeech(text) +
-          (follow ? ` ${VOICE_COPY[lang].followUpSpoken} ${follow}` : ""));
+        // Dec 20: speak the concise direct answer only (2-4
+        // sentences incl. its own follow-up offer) — no dump,
+        // no appended chip.
+        speakText(cleanForSpeech(text, lang));
       }
     },
     [busy, fallback, history, lang, speakText, t.roleNotes, t.sourceScripted, pendingCommand, confirmCommand, cancelCommand, prepareCommand, showSection, startWalkthrough, exitWalkthrough, intelligenceRole, pickRole, pickLang]

@@ -249,8 +249,9 @@ export default function TeacherIntelligence({
       setSource(src);
       if (spoken && onHistory) onHistory({ q: spoken, a: text, who: "teacher" });
       if (autoSpeakRef.current || handsFreeRef.current) {
-        const follow = (t.followUps[r] || [])[0];
-        speakText(cleanForSpeech(text) + (follow ? ` ${v.followUpSpoken} ${follow}` : ""));
+        // Dec 20: concise spoken summary only — direct answer
+        // first, details on request, no appended chip.
+        speakText(cleanForSpeech(text, lang));
       }
     },
     [busy, role, lang, sharedHistory, onHistory, pickRole, speakText, stopSpeaking,
