@@ -343,3 +343,86 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--bearish-red) !important;
   color: var(--text-primary) !important;
 }
+
+/* avatar-alive (founder Dec 21, 2026): portraits were frozen stills —
+   only an opacity pulse while speaking. Little movement matching the
+   character in EVERY state (idle/listening/thinking/speaking), so they
+   conversate alive. Transform-only: no layout shift, no size change.
+   Teacher = warm gentle sway + breathing + blink-ish squash.
+   Enforcer = firmer, smaller, deliberate head movement.
+   Speaking = head bob synced to the viseme mouth/jaw (AvatarMouth). */
+.avatar-alive {
+  transform-origin: 50% 80%;
+  will-change: transform;
+}
+@keyframes avatar-alive-teacher-idle {
+  0%, 100% { transform: rotate(-1.3deg) translateY(0) scale(1, 1); }
+  30% { transform: rotate(0.4deg) translateY(-1.2px) scale(1.018, 1.024); }
+  55% { transform: rotate(1.3deg) translateY(0) scale(1.01, 1.014); }
+  88% { transform: rotate(-0.6deg) translateY(-0.6px) scale(1.014, 1.018); }
+  92% { transform: rotate(-0.6deg) translateY(0) scale(1.014, 0.982); }
+  96% { transform: rotate(-0.9deg) translateY(-0.4px) scale(1.008, 1.01); }
+}
+@keyframes avatar-alive-teacher-listening {
+  0%, 100% { transform: rotate(-2deg) translateY(0) scale(1.02); }
+  50% { transform: rotate(1.2deg) translateY(-1.4px) scale(1.032); }
+}
+@keyframes avatar-alive-teacher-thinking {
+  0%, 100% { transform: rotate(2.2deg) translateX(0.8px) scale(1.012); }
+  50% { transform: rotate(-1.6deg) translateX(-0.8px) translateY(-0.8px) scale(1.02); }
+}
+@keyframes avatar-alive-teacher-speaking {
+  0%, 100% { transform: rotate(-0.9deg) translateY(0.7px) scale(1.022, 1.012); }
+  45% { transform: rotate(0.9deg) translateY(-1.3px) scale(1.03, 1.034); }
+  70% { transform: rotate(0.2deg) translateY(-0.3px) scale(1.026, 1.02); }
+}
+@keyframes avatar-alive-enforcer-idle {
+  0%, 100% { transform: rotate(-0.55deg) translateY(0) scale(1, 1); }
+  38% { transform: rotate(0.25deg) translateY(-0.7px) scale(1.012, 1.016); }
+  62% { transform: rotate(0.55deg) translateY(0) scale(1.006, 1.008); }
+  90% { transform: rotate(-0.2deg) translateY(-0.4px) scale(1.01, 1.012); }
+  93% { transform: rotate(-0.2deg) translateY(0) scale(1.01, 0.99); }
+  97% { transform: rotate(-0.4deg) translateY(-0.2px) scale(1.004, 1.006); }
+}
+@keyframes avatar-alive-enforcer-listening {
+  0%, 100% { transform: rotate(-1.1deg) translateY(0) scale(1.024); }
+  50% { transform: rotate(0.7deg) translateY(-0.9px) scale(1.034); }
+}
+@keyframes avatar-alive-enforcer-thinking {
+  0%, 100% { transform: rotate(1.4deg) translateX(0.6px) scale(1.014); }
+  50% { transform: rotate(-1deg) translateX(-0.6px) translateY(-0.5px) scale(1.02); }
+}
+@keyframes avatar-alive-enforcer-speaking {
+  0%, 100% { transform: rotate(-0.7deg) translateY(0.9px) scale(1.026, 1.014); }
+  45% { transform: rotate(0.7deg) translateY(-1.1px) scale(1.034, 1.036); }
+  70% { transform: rotate(0.1deg) translateY(-0.2px) scale(1.03, 1.022); }
+}
+.avatar-alive--teacher { animation: avatar-alive-teacher-idle 4.8s ease-in-out infinite; }
+.avatar-alive--teacher.avatar-alive--listening { animation: avatar-alive-teacher-listening 2.3s ease-in-out infinite; }
+.avatar-alive--teacher.avatar-alive--thinking { animation: avatar-alive-teacher-thinking 3.1s ease-in-out infinite; }
+.avatar-alive--teacher.avatar-alive--speaking { animation: avatar-alive-teacher-speaking 0.46s ease-in-out infinite; }
+.avatar-alive--enforcer { animation: avatar-alive-enforcer-idle 5.6s ease-in-out infinite; }
+.avatar-alive--enforcer.avatar-alive--listening { animation: avatar-alive-enforcer-listening 2s ease-in-out infinite; }
+.avatar-alive--enforcer.avatar-alive--thinking { animation: avatar-alive-enforcer-thinking 3.4s ease-in-out infinite; }
+.avatar-alive--enforcer.avatar-alive--speaking { animation: avatar-alive-enforcer-speaking 0.4s ease-in-out infinite; }
+/* Mouth/jaw: speaking shape is viseme-driven inline (scaleY + jaw drop);
+   idle/listening/thinking get a soft breathing mouth so it never freezes. */
+.avatar-alive-mouth { transform-origin: 50% 15%; will-change: transform; }
+@keyframes avatar-alive-mouth-breathe {
+  0%, 100% { transform: translateX(-50%) translateY(0) scale(1, 0.82); }
+  50% { transform: translateX(-50%) translateY(0.4px) scale(1.04, 1.05); }
+}
+@keyframes avatar-alive-mouth-listen {
+  0%, 100% { transform: translateX(-50%) translateY(0.2px) scale(1, 1); }
+  50% { transform: translateX(-50%) translateY(0.7px) scale(1.05, 1.18); }
+}
+.avatar-alive-mouth[data-mouth-state="idle"] { animation: avatar-alive-mouth-breathe 4.8s ease-in-out infinite; }
+.avatar-alive-mouth[data-mouth-state="listening"] { animation: avatar-alive-mouth-listen 2.1s ease-in-out infinite; }
+.avatar-alive-mouth[data-mouth-state="thinking"],
+.avatar-alive-mouth[data-mouth-state="confirm"] { animation: avatar-alive-mouth-breathe 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .avatar-alive, .avatar-alive-mouth {
+    animation: none !important;
+    transition: none !important;
+  }
+}
