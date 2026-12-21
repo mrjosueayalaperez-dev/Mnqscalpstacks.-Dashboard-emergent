@@ -5,7 +5,8 @@ disabled until the founder approves PENDING parameters.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from notifications import (
@@ -26,6 +27,36 @@ from strategy_rules import (
 
 StrategyResult = Dict[str, Any]
 
+
+
+ET = ZoneInfo("America/New_York")
+
+def _session_range(bars_15, last_bar_time):
+    """Operative range rebuilt from completed 15m bars of the current
+    ET session (evening 18:00-04:00 / day 09:30-15:30). Returns
+    (high, low, session_start_iso) or None if <2 completed bars."""
+    try:
+        now_et = datetime.fromtimestamp(float(last_bar_time), tz=timezone.utc).astimezone(ET)
+    except Exception:
+        return None
+    day = now_et.replace(hour=0, minute=0, second=0, microsecond=0)
+    if now_et.hour >= 18:
+        start = day + timedelta(hours=18)
+    elif now_et.hour >= 9 and not (now_et.hour == 9 and now_et.minute < 30):
+        start = day + timedelta(hours=9, minutes=30)
+    elif now_et.hour < 4 or (now_et.hour == 4 and now_et.minute == 0):
+        start = day - timedelta(hours=6)  # yesterday 18:00
+    else:
+        start = day - timedelta(hours=6)
+    start_ts = start.timestamp()
+    current_slot = int(float(last_bar_time) // 900) * 900
+    done = [b for b in bars_15 if start_ts <= b["time"] < current_slot]
+    if len(done) < 2:
+        return None
+    hi = max(b["high"] for b in done); lo = min(b["low"] for b in done)
+    if hi <= lo:
+        return None
+    return hi, lo, start.isoformat()
 
 def aggregate_bars(bars: Sequence[Dict[str, Any]], tf_seconds: int) -> List[Dict[str, Any]]:
     if tf_seconds <= 60:
@@ -415,6 +446,33 @@ def evaluate_strategy_b(
     bars_5 = aggregate_bars(bars_1m, 5 * 60)
     bar = (bars_15[-1] if bars_15 else bars_1m[-1])
     price = bar["close"]
+    # Stale-range guard (Dec 21, 2026 founder-approved): a supplied range
+    # left >1 range-width behind price is stale (prior contract/session).
+    # Refresh operative range from current-session completed 15m bars;
+    # if that is impossible, halt — never trade toward a stale boundary.
+    range_meta = {"source": "supplied", "operative_high": range_high,
+                  "operative_low": range_low, "halted": False}
+    _width = range_high - range_low
+    _beyond = (price - range_high) if price > range_high else (range_low - price) if price < range_low else 0.0
+    if _beyond > _width:
+        _ref = _session_range(bars_15, bars_1m[-1]["time"])
+        if _ref and not (price > _ref[0] + (_ref[0] - _ref[1]) or price < _ref[1] - (_ref[0] - _ref[1])):
+            range_meta = {"source": "session_refresh", "supplied_high": range_high,
+                          "supplied_low": range_low, "operative_high": _ref[0],
+                          "operative_low": _ref[1], "session_start_et": _ref[2],
+                          "halted": False, "promotion_logged": True}
+            range_high, range_low = _ref[0], _ref[1]
+            rules["R9"] = True
+        else:
+            rules["R9"] = False
+            range_meta["halted"] = True
+            return {**_wait("B Outer Range Extremes",
+                f"STALE_RANGE halt: price {price} is {_beyond:.2f} pts beyond supplied range "
+                f"{range_low}-{range_high} (> width {_width:.2f}) and no current-session range "
+                f"could be rebuilt — WAIT, no chasing, no trade toward a stale boundary / "
+                f"ALTO RANGO OBSOLETO: precio fuera del rango suministrado, sin operaciones",
+                instrument, tf, label), "rules": rules, "range_state": range_meta,
+                "setup_mode": None, "direction": "WAIT"}
     mid = (range_high + range_low) / 2
     # Mid-range is WAIT. "At extremes" means closer to a boundary than to mid, and
     # interacting with that boundary (bar range touches the level). No numeric
@@ -449,26 +507,26 @@ def evaluate_strategy_b(
         direction = "LONG"; rules["R2"] = True
     else:
         rules["R2"] = False
-        return {**_wait("B Outer Range Extremes", "R2: price is not at a supplied 15m range extreme — WAIT (middle or mixed)", instrument, tf, label), "rules": rules}
+        return {**_wait("B Outer Range Extremes", "R2: price is not at a supplied 15m range extreme — WAIT (middle or mixed)", instrument, tf, label), "rules": rules, "range_state": range_meta}
     range_width = range_high - range_low
     extension = (price - range_high) if setup_mode == "BREAKOUT" and direction == "LONG" else (range_low - price) if setup_mode == "BREAKOUT" else 0.0
     if setup_mode == "BREAKOUT" and extension > range_width:
         rules["R3"] = True; rules["R8"] = False
-        return {**_wait("B Outer Range Extremes", f"R8: breakout extended {extension:.2f} pts beyond boundary (> range width {range_width:.2f}) — WAIT, no chasing", instrument, tf, label, direction), "rules": rules, "setup_mode": setup_mode, "direction": direction}
+        return {**_wait("B Outer Range Extremes", f"R8: breakout extended {extension:.2f} pts beyond boundary (> range width {range_width:.2f}) — WAIT, no chasing", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "setup_mode": setup_mode, "direction": direction}
     if len(bars_15) < 2:
         rules["R3"] = False
-        return {**_wait("B Outer Range Extremes", "R3: need at least two 15m bars for engulfing confirmation", instrument, tf, label, direction), "rules": rules, "setup_mode": setup_mode, "direction": direction}
+        return {**_wait("B Outer Range Extremes", "R3: need at least two 15m bars for engulfing confirmation", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "setup_mode": setup_mode, "direction": direction}
     engulf = ((bull15 or bull5) if direction == "LONG" else (bear15 or bear5)) if setup_mode == "BREAKOUT" else (bull15 if direction == "LONG" else bear15)
     rules["R3"] = bool(engulf)
     if not engulf:
-        return {**_wait("B Outer Range Extremes", "R3: no engulfing confirmation at the boundary (a single wick is not sufficient)", instrument, tf, label, direction), "rules": rules, "setup_mode": setup_mode, "direction": direction}
+        return {**_wait("B Outer Range Extremes", "R3: no engulfing confirmation at the boundary (a single wick is not sufficient)", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "setup_mode": setup_mode, "direction": direction}
 
     # R4 three-chart: 15m already confirmed; 5m bias close vs EMA 21; 1m refinement same direction
     a5 = timeframe_alignment(bars_5, 21, direction)
     a1 = timeframe_alignment(bars_1m, 21, direction)
     rules["R4"] = bool(a5["ok"] and a1["ok"])
     if not rules["R4"]:
-        return {**_wait("B Outer Range Extremes", f"R4: 5m/1m conflict or not aligned ({a5.get('reason')}; {a1.get('reason')}) — WAIT", instrument, tf, label, direction), "rules": rules, "timeframes": {"5m": a5, "1m": a1}}
+        return {**_wait("B Outer Range Extremes", f"R4: 5m/1m conflict or not aligned ({a5.get('reason')}; {a1.get('reason')}) — WAIT", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "timeframes": {"5m": a5, "1m": a1}}
 
     # R5 — indicators are supporting evidence only; already required alongside structure, not alone.
     rules["R5"] = True
@@ -480,17 +538,17 @@ def evaluate_strategy_b(
     dollar_risk = stop_dist * MNQ_DOLLARS_PER_POINT
     if risk_limit_dollars is None:
         rules["R6"] = False
-        return {**_wait("B Outer Range Extremes", "R6: risk_limit_dollars is PENDING — WAIT (will not invent a risk cap)", instrument, tf, label, direction), "rules": rules, "parameters_pending": ["risk_limit_dollars"], "dollar_risk_per_contract": dollar_risk}
+        return {**_wait("B Outer Range Extremes", "R6: risk_limit_dollars is PENDING — WAIT (will not invent a risk cap)", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "parameters_pending": ["risk_limit_dollars"], "dollar_risk_per_contract": dollar_risk}
 
     if dollar_risk > float(risk_limit_dollars):
         rules["R6"] = False
-        return {**_wait("B Outer Range Extremes", f"R6: structural stop ${dollar_risk:.2f} exceeds risk limit ${float(risk_limit_dollars):.2f} — WAIT", instrument, tf, label, direction), "rules": rules, "dollar_risk_per_contract": dollar_risk}
+        return {**_wait("B Outer Range Extremes", f"R6: structural stop ${dollar_risk:.2f} exceeds risk limit ${float(risk_limit_dollars):.2f} — WAIT", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "dollar_risk_per_contract": dollar_risk}
     rules["R6"] = True
 
     # R7 — exit conditions must be stated; we do not invent an exit framework.
     if not exit_conditions:
         rules["R7"] = False
-        return {**_wait("B Outer Range Extremes", "R7: exit conditions were not defined before alert — WAIT (will not invent an exit framework)", instrument, tf, label, direction), "rules": rules}
+        return {**_wait("B Outer Range Extremes", "R7: exit conditions were not defined before alert — WAIT (will not invent an exit framework)", instrument, tf, label, direction), "rules": rules, "range_state": range_meta}
     rules["R7"] = True
 
     if not approved:
@@ -523,6 +581,7 @@ def evaluate_strategy_b(
         "dollar_risk_per_contract": dollar_risk,
         "setup_mode": setup_mode,
         "direction": direction,
+        "range_state": range_meta,
         "target_price": (range_high + range_width) if setup_mode == "BREAKOUT" and direction == "LONG" else (range_low - range_width) if setup_mode == "BREAKOUT" else None,
     }
 
