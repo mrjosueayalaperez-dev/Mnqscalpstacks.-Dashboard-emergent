@@ -71,6 +71,7 @@ _RULE_LABELS = {
     "R6": "R6 structural invalidation + dollar risk inside the supplied limit",
     "R7": "R7 exit conditions defined before entry",
     "R8": "R8 breakout not over-extended beyond boundary (no chasing)",
+    "R9": "R9 operative range fresh (session refresh / STALE_RANGE halt)",
 }
 
 
@@ -226,6 +227,11 @@ def evaluate_bot_b(
         exit_conditions=exit_conditions,
     )
     rec["evaluator"] = ev
+    rec["range_state"] = ev.get("range_state")
+    if ev.get("range_state") and ev["range_state"].get("source") == "session_refresh":
+        range_high = ev["range_state"]["operative_high"]
+        range_low = ev["range_state"]["operative_low"]
+        rec["range"] = {"high": range_high, "low": range_low}
     rules: Dict[str, Any] = ev.get("rules") or {}
     rec["conditions_passed"] = [_RULE_LABELS.get(k, k) for k in sorted(rules) if rules[k]]
     rec["conditions_failed"] = [_RULE_LABELS.get(k, k) for k in sorted(rules) if not rules[k]]
@@ -277,6 +283,12 @@ def evaluate_bot_b(
             "not founder-approved (STRATEGY_B_PARAMETERS_APPROVED is not set), so Bot B records this as "
             "CONFIRMATION PENDING — never as a validated signal."
         )
+        return rec
+
+    if rules.get("R9") is False:
+        rec["classification"] = "NO TRADE"
+        rec["explanation"] = (
+            f"No trade — STALE_RANGE halt / ALTO RANGO OBSOLETO: {ev.get('trigger')}")
         return rec
 
     if rules.get("R2") is False:
