@@ -374,6 +374,11 @@ export default function TraderIntelligence() {
 
   const showSection = useCallback(
     (section, who) => {
+      // V3 (Dec 22): the immersive overlay (z-10001) covered the
+      // highlight — "show me the indicators" scrolled behind it
+      // and the founder saw nothing. Minimize first, then paint
+      // after the dock settles so the section is actually visible.
+      setImmersive(false);
       const targets = SECTION_TARGETS[section] || [];
       const find = () => {
         for (const id of targets) {
@@ -399,18 +404,21 @@ export default function TraderIntelligence() {
         node.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
         node.dataset.enforcerPrevOutline = node.style.outline || "";
         node.dataset.enforcerPrevShadow = node.style.boxShadow || "";
-        node.style.outline = who === "teacher" ? "3px solid #d4af37" : "3px solid #34C759";
+        node.style.outline = who === "teacher" ? "4px solid #d4af37" : "4px solid #34C759";
         node.style.outlineOffset = "3px";
         node.style.boxShadow = who === "teacher"
           ? "0 0 0 5px rgba(30,58,95,0.65), 0 0 28px rgba(212,175,55,0.55)"
           : "0 0 0 5px rgba(212,175,55,0.35), 0 0 28px rgba(52,199,89,0.45)";
         highlightRef.current = node;
-        window.setTimeout(clearHighlight, 8000);
+        window.setTimeout(clearHighlight, 12000);
       };
-      if (el) { paint(el); return true; }
+      if (el) {
+        window.setTimeout(() => paint(el), 380);
+        return true;
+      }
       // Late-render retry (chart mode switch / lazy panel): the
       // spoken answer goes out now, highlight lands when it mounts.
-      window.setTimeout(() => { const late = find(); if (late) paint(late); }, 450);
+      window.setTimeout(() => { const late = find(); if (late) paint(late); }, 800);
       return false;
     },
     [clearHighlight]
@@ -670,7 +678,7 @@ export default function TraderIntelligence() {
     setSlot("trader");
     const greeting = lang === "es"
       ? "Soy EL EJECUTOR. Te escucho — pregúntame natural, o di muéstrame los indicadores."
-      : "I am THE ENFORCER. I am listening — ask me naturally, or say show me the indicators.";
+      : "Enforcer here. I am listening — ask me what needs attention, or say show me the indicators.";
     setAnswer(greeting);
     setSource(t.sourceScripted);
     startConversation(greeting);
@@ -779,7 +787,7 @@ export default function TraderIntelligence() {
       enforcerGreetedRef.current = 1;
       const greeting = lang === "es"
         ? "Soy EL EJECUTOR. Tres inteligencias: ENSEÑA, VIGILA y COMANDO. Pregúntame por voz o texto; di manos libres para el bucle de voz, o cruza al TEACHER para lecciones."
-        : "I am THE ENFORCER. Three intelligences: TEACH, WATCH and COMMAND. Ask by voice or text; say hands free for the voice loop, or cross to the TEACHER for lessons.";
+        : "Enforcer here — Teach, Watch, Command. I give you the verdict, the evidence, and the why. Ask by voice or text; say show me the indicators and I will take you there.";
       setAnswer(greeting);
       setSource(t.sourceScripted);
       if (autoSpeakRef.current || handsFreeRef.current) speakText(greeting);
