@@ -58,6 +58,76 @@ def _session_range(bars_15, last_bar_time):
         return None
     return hi, lo, start.isoformat()
 
+def _session_start_et(now_et):
+    day = now_et.replace(hour=0, minute=0, second=0, microsecond=0)
+    if now_et.hour >= 18:
+        return day + timedelta(hours=18)
+    if now_et.hour >= 9 and not (now_et.hour == 9 and now_et.minute < 30):
+        return day + timedelta(hours=9, minutes=30)
+    return day - timedelta(hours=6)  # yesterday 18:00 (evening session)
+
+
+def swing_boundaries(bars_15, last_bar_time, history_bars_1m=None):
+    """Two boundary agents, two setups (founder Dec 22, 2026).
+
+    TOP_LINE agent / BOTTOM_LINE agent report:
+    - INNER (middle setup): current-session completed 15m CLOSE range
+      high/low (closes, not wicks).
+    - OUTER (Mark 2, farther lines): previous market day swing high/low
+      from completed 15m bars of the latest prior ET date with bars;
+      confirmed fractal swing extremes, falling back to that day's
+      high/low. Outer lines must sit farther out than inner to govern.
+    Returns dict with inner/outer (or None) + agent report. Pure; no I/O.
+    """
+    out = {"inner": None, "outer": None, "agents": []}
+    try:
+        now_et = datetime.fromtimestamp(float(last_bar_time), tz=timezone.utc).astimezone(ET)
+    except Exception:
+        return out
+    current_slot = int(float(last_bar_time) // 900) * 900
+    start_ts = _session_start_et(now_et).timestamp()
+    done = [b for b in bars_15 if start_ts <= b["time"] < current_slot]
+    if len(done) >= 4:
+        hi = max(b["close"] for b in done); lo = min(b["close"] for b in done)
+        if hi > lo:
+            out["inner"] = {"high": hi, "low": lo, "basis": "15m_close_range",
+                            "session_start_et": _session_start_et(now_et).isoformat(),
+                            "completed_15m_bars": len(done)}
+    hist = aggregate_bars(history_bars_1m, 15 * 60) if history_bars_1m else list(bars_15)
+    by_date = {}
+    for b in hist:
+        if b["time"] >= current_slot:
+            continue
+        d = datetime.fromtimestamp(float(b["time"]), tz=timezone.utc).astimezone(ET).date()
+        if d < now_et.date():
+            by_date.setdefault(d, []).append(b)
+    for d in sorted(by_date, reverse=True):
+        day_bars = sorted(by_date[d], key=lambda b: b["time"])
+        if len(day_bars) < 4:
+            continue
+        swing_hi = [day_bars[i]["high"] for i in range(2, len(day_bars) - 2)
+                    if day_bars[i]["high"] > max(x["high"] for x in day_bars[i-2:i] + day_bars[i+1:i+3])]
+        swing_lo = [day_bars[i]["low"] for i in range(2, len(day_bars) - 2)
+                    if day_bars[i]["low"] < min(x["low"] for x in day_bars[i-2:i] + day_bars[i+1:i+3])]
+        hi = max(swing_hi) if swing_hi else max(b["high"] for b in day_bars)
+        lo = min(swing_lo) if swing_lo else min(b["low"] for b in day_bars)
+        if hi > lo:
+            out["outer"] = {"high": hi, "low": lo, "basis": "previous_day_swing",
+                            "source_date_et": d.isoformat(),
+                            "swing_confirmed": bool(swing_hi and swing_lo)}
+        break
+    inner, outer = out["inner"], out["outer"]
+    out["agents"] = [
+        {"agent": "TOP_LINE", "inner_high": inner["high"] if inner else None,
+         "outer_high": outer["high"] if outer else None,
+         "basis": "previous range/swing high"},
+        {"agent": "BOTTOM_LINE", "inner_low": inner["low"] if inner else None,
+         "outer_low": outer["low"] if outer else None,
+         "basis": "previous range/swing low"},
+    ]
+    return out
+
+
 def aggregate_bars(bars: Sequence[Dict[str, Any]], tf_seconds: int) -> List[Dict[str, Any]]:
     if tf_seconds <= 60:
         return list(bars)
@@ -423,6 +493,7 @@ def evaluate_strategy_b(
     approved: Optional[bool] = None,
     snapshot: Optional[Dict[str, Any]] = None,
     exit_conditions: Optional[str] = None,
+    history_bars: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> StrategyResult:
     approved = strategy_b_approved() if approved is None else approved
     snap = snapshot or {}
@@ -450,17 +521,48 @@ def evaluate_strategy_b(
     # left >1 range-width behind price is stale (prior contract/session).
     # Refresh operative range from current-session completed 15m bars;
     # if that is impossible, halt — never trade toward a stale boundary.
+    # Two setups (founder Dec 22): INNER middle 15m close range;
+    # OUTER farther previous-day swing lines (Mark 2). Two agents
+    # (TOP_LINE / BOTTOM_LINE) report both lines; price trades by the
+    # tier it is actually testing, outer first. Paper gates unchanged.
+    _tiers = swing_boundaries(bars_15, bars_1m[-1]["time"], history_bars)
+    _inner, _outer = _tiers["inner"], _tiers["outer"]
+    _supplied = (range_high, range_low)
     range_meta = {"source": "supplied", "operative_high": range_high,
-                  "operative_low": range_low, "halted": False}
+                  "operative_low": range_low, "halted": False,
+                  "setup_tier": "SUPPLIED", "inner": _inner, "outer": _outer,
+                  "agents": _tiers["agents"],
+                  "supplied_high": range_high, "supplied_low": range_low}
     _width = range_high - range_low
     _beyond = (price - range_high) if price > range_high else (range_low - price) if price < range_low else 0.0
-    if _beyond > _width:
+    _stale = _beyond > _width
+    if _inner and not _stale:
+        # Inner close-range is the middle setup; supplied range kept as record.
+        range_high, range_low = _inner["high"], _inner["low"]
+        range_meta.update({"source": "swing_tiers", "setup_tier": "INNER",
+                           "operative_high": range_high, "operative_low": range_low})
+        rules["R9"] = True
+    if _outer and _inner:
+        _omid = (_outer["high"] + _outer["low"]) / 2
+        _touch_outer = ((bar["high"] >= _outer["high"] and price >= _omid and _outer["high"] > _inner["high"])
+                        or (bar["low"] <= _outer["low"] and price <= _omid and _outer["low"] < _inner["low"]))
+        if _touch_outer and not _stale:
+            range_high, range_low = _outer["high"], _outer["low"]
+            range_meta.update({"source": "swing_tiers", "setup_tier": "OUTER",
+                               "operative_high": range_high, "operative_low": range_low})
+    if _stale:
         _ref = _session_range(bars_15, bars_1m[-1]["time"])
-        if _ref and not (price > _ref[0] + (_ref[0] - _ref[1]) or price < _ref[1] - (_ref[0] - _ref[1])):
-            range_meta = {"source": "session_refresh", "supplied_high": range_high,
-                          "supplied_low": range_low, "operative_high": _ref[0],
-                          "operative_low": _ref[1], "session_start_et": _ref[2],
-                          "halted": False, "promotion_logged": True}
+        if _inner and not (price > _inner["high"] + (_inner["high"] - _inner["low"])
+                           or price < _inner["low"] - (_inner["high"] - _inner["low"])):
+            range_high, range_low = _inner["high"], _inner["low"]
+            range_meta.update({"source": "swing_tiers", "setup_tier": "INNER",
+                               "operative_high": range_high, "operative_low": range_low,
+                               "promotion_logged": True})
+            rules["R9"] = True
+        elif _ref and not (price > _ref[0] + (_ref[0] - _ref[1]) or price < _ref[1] - (_ref[0] - _ref[1])):
+            range_meta.update({"source": "session_refresh", "setup_tier": "INNER",
+                               "operative_high": _ref[0], "operative_low": _ref[1],
+                               "session_start_et": _ref[2], "promotion_logged": True})
             range_high, range_low = _ref[0], _ref[1]
             rules["R9"] = True
         else:
@@ -510,9 +612,13 @@ def evaluate_strategy_b(
         return {**_wait("B Outer Range Extremes", "R2: price is not at a supplied 15m range extreme — WAIT (middle or mixed)", instrument, tf, label), "rules": rules, "range_state": range_meta}
     range_width = range_high - range_low
     extension = (price - range_high) if setup_mode == "BREAKOUT" and direction == "LONG" else (range_low - price) if setup_mode == "BREAKOUT" else 0.0
-    if setup_mode == "BREAKOUT" and extension > range_width:
+    # No-chase cap: inner close-range can be narrow early; a breakout
+    # through it toward the outer line is the setup, not chasing. Cap
+    # extension at the wider of tier width and supplied range width.
+    _ext_cap = max(range_width, _supplied[0] - _supplied[1])
+    if setup_mode == "BREAKOUT" and extension > _ext_cap:
         rules["R3"] = True; rules["R8"] = False
-        return {**_wait("B Outer Range Extremes", f"R8: breakout extended {extension:.2f} pts beyond boundary (> range width {range_width:.2f}) — WAIT, no chasing", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "setup_mode": setup_mode, "direction": direction}
+        return {**_wait("B Outer Range Extremes", f"R8: breakout extended {extension:.2f} pts beyond boundary (> cap {_ext_cap:.2f}) — WAIT, no chasing", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "setup_mode": setup_mode, "direction": direction}
     if len(bars_15) < 2:
         rules["R3"] = False
         return {**_wait("B Outer Range Extremes", "R3: need at least two 15m bars for engulfing confirmation", instrument, tf, label, direction), "rules": rules, "range_state": range_meta, "setup_mode": setup_mode, "direction": direction}
@@ -562,7 +668,7 @@ def evaluate_strategy_b(
         }
 
     trigger = (
-        f"R1 15m range {range_low}–{range_high}; R2 {direction} at extreme; R3 engulfing; "
+        f"R1 {range_meta.get('setup_tier')} lines {range_low}–{range_high} (inner 15m close / outer prev-day swing); R2 {direction} at extreme; R3 engulfing; "
         f"R4 15m/5m/1m aligned (EMA 21 + VWAP supporting); R5 indicators not used alone; "
         f"R6 stop {stop_dist:.2f} pts (${dollar_risk:.2f}/contract); R7 exits: {exit_conditions}"
     )
@@ -580,9 +686,13 @@ def evaluate_strategy_b(
         "invalidation": invalidation,
         "dollar_risk_per_contract": dollar_risk,
         "setup_mode": setup_mode,
+        "setup_tier": range_meta.get("setup_tier"),
         "direction": direction,
         "range_state": range_meta,
-        "target_price": (range_high + range_width) if setup_mode == "BREAKOUT" and direction == "LONG" else (range_low - range_width) if setup_mode == "BREAKOUT" else None,
+        # Breakout target: outer line when it sits beyond price, else
+        # measured move off the wider supplied/tier width. Reversal
+        # target: opposite line of the governing tier.
+        "target_price": ((_outer["high"] if _outer and _outer["high"] > price else _supplied[0] + (_supplied[0] - _supplied[1])) if setup_mode == "BREAKOUT" and direction == "LONG" else (_outer["low"] if _outer and _outer["low"] < price else _supplied[1] - (_supplied[0] - _supplied[1])) if setup_mode == "BREAKOUT" else (range_high if direction == "LONG" else range_low)),
     }
 
 

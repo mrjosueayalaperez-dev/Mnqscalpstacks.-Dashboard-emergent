@@ -147,6 +147,7 @@ def evaluate_bot_b(
     approved: Optional[bool] = None,
     snapshot: Optional[Dict[str, Any]] = None,
     now: Optional[datetime] = None,
+    history_bars: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Evaluate one Bot B classification from 1m bars. Pure; no I/O."""
     now = now or datetime.now(timezone.utc)
@@ -225,10 +226,11 @@ def evaluate_bot_b(
         approved=approved,
         snapshot=snapshot,
         exit_conditions=exit_conditions,
+        history_bars=history_bars,
     )
     rec["evaluator"] = ev
     rec["range_state"] = ev.get("range_state")
-    if ev.get("range_state") and ev["range_state"].get("source") == "session_refresh":
+    if ev.get("range_state") and ev["range_state"].get("source") in ("session_refresh", "swing_tiers"):
         range_high = ev["range_state"]["operative_high"]
         range_low = ev["range_state"]["operative_low"]
         rec["range"] = {"high": range_high, "low": range_low}
@@ -238,6 +240,8 @@ def evaluate_bot_b(
     rec["parameters_pending"] = ev.get("parameters_pending") or rec["parameters_pending"]
     direction = ev.get("direction") if ev.get("direction") in ("LONG", "SHORT") else None
     rec["setup_mode"] = ev.get("setup_mode")
+    rec["setup_tier"] = (ev.get("range_state") or {}).get("setup_tier")
+    rec["boundary_agents"] = (ev.get("range_state") or {}).get("agents")
     rec["target_price"] = ev.get("target_price")
 
     tfs = ev.get("timeframes") or {}

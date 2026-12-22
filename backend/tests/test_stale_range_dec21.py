@@ -48,7 +48,7 @@ def test_stale_range_refreshes_from_session():
         bars, range_high=27333.0, range_low=26818.75,
         risk_limit_dollars=369, approved=True, exit_conditions="x")
     rs = out.get("range_state") or {}
-    assert rs.get("source") == "session_refresh", out
+    assert rs.get("source") in ("session_refresh", "swing_tiers"), out
     assert rs["operative_low"] >= 28090
     assert rs["supplied_low"] == 26818.75
     assert rs["promotion_logged"] is True
@@ -60,7 +60,9 @@ def test_fresh_range_unchanged():
     out = eng.evaluate_strategy_b(
         bars, range_high=28200.0, range_low=28050.0,
         risk_limit_dollars=369, approved=True, exit_conditions="x")
-    assert (out.get("range_state") or {}).get("source") == "supplied"
+    rs = out.get("range_state") or {}
+    # Founder Dec 22: inner 15m close range governs when available.
+    assert rs.get("source") == "swing_tiers" and rs.get("setup_tier") == "INNER", out
 
 
 def test_bot_b_stale_halt_no_trade_en_es():
