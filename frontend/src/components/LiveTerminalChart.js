@@ -2,7 +2,7 @@ import { feedLabel } from "@/lib/fmt";
 import React, { useEffect, useRef, useState } from "react";
 import { Activity, Wifi, WifiOff, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import useMnqLive from "@/components/operator/useMnqLive";
-import { buildTvEmbedUrl, PROXY_LABEL, IS_PROXY, TV_LAYOUT_URL, TV_CME_URL, TV_CME_SYMBOL, CHART_SYMBOLS, tvCmeUrl, TV_NQ_URL } from "@/lib/tvEmbedUrl";
+import { buildTvEmbedUrl, PROXY_LABEL, IS_PROXY, TV_LAYOUT_URL, TV_CME_URL, TV_CME_SYMBOL, CHART_SYMBOLS, tvCmeUrl, TV_NQ_URL, TV_MNQ_CME_URL } from "@/lib/tvEmbedUrl";
 import SignalChart from "@/components/dashboard/SignalChart";
 import { INDICATOR_DEFS, normalizeIndicators } from "@/components/dashboard/chartMatch";
 
@@ -212,21 +212,26 @@ const TradingViewLivePanel = ({ tick }) => (
 );
 
 
-/** ThreeChartsPanel — MNQ + ES + MES (Dec 20, 2026). ES first-class
- * alongside MNQ; MES third. Embeds CFD proxies labeled; live CME links
- * to TradingView (founder subscription, display-only, no ingestion).
+/** EsMesChartsPanel — ES + MES cards (Dec 22, 2026 founder: MNQ card
+ * removed, zero cash anywhere). Embeds SPX500 CFD proxies labeled; live
+ * CME links to TradingView (founder subscription, display-only, no
+ * ingestion). MNQ = LIVE CME button only, no embed card.
  * EMA8 blue / EMA21 white / VWAP red studies; paper stays MNQ only. */
-const ThreeChartsPanel = ({ indicators }) => (
-  <div className="border-b border-white/10 bg-black/40" data-testid="three-charts-panel">
+const EsMesChartsPanel = ({ indicators }) => (
+  <div className="border-b border-white/10 bg-black/40" data-testid="es-mes-charts-panel">
     <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-      <span className="text-xs font-black tracking-[0.2em] text-white">THREE CHARTS · MNQ + ES + MES</span>
-      <span className="text-[0.65rem] font-mono text-zinc-400">EMA8 blue · EMA21 white · VWAP red · ES/MES = SPX500 CFD proxy · MNQ card = US100 cash CFD proxy (Nasdaq cash, intentional) · NOT CME futures · paper = MNQ only · ES/MES = proxy SPX500 · tarjeta MNQ = proxy US100 cash (Nasdaq)</span>
+      <span className="text-xs font-black tracking-[0.2em] text-white">ES + MES CHARTS</span>
+      <span className="text-[0.65rem] font-mono text-zinc-400">EMA8 blue · EMA21 white · VWAP red · ES/MES = SPX500 CFD proxy · NOT CME futures · paper = MNQ only · ES/MES = proxy SPX500 · paper = solo MNQ</span>
+      <a href={TV_MNQ_CME_URL} target="_blank" rel="noopener noreferrer" data-testid="tv-open-mnq-live"
+        className="px-2.5 py-1.5 rounded-sm bg-[#34C759] text-black text-[0.65rem] font-black tracking-wider hover:bg-[#2fb350]">
+        ▶ MNQ LIVE CME
+      </a>
       <a href={TV_NQ_URL} target="_blank" rel="noopener noreferrer" data-testid="tv-open-nq"
         className="px-2 py-1 rounded-sm border border-white/25 text-zinc-200 text-[0.65rem] font-black tracking-wider hover:bg-white/10">
         NQ LIVE CME ↗
       </a>
     </div>
-    <div className="grid grid-cols-1 lg:grid-cols-3">
+    <div className="grid grid-cols-1 lg:grid-cols-2">
       {CHART_SYMBOLS.map((sym) => (
         <div key={sym.key} className="border-t lg:border-t-0 lg:border-r border-white/10 last:border-r-0" data-testid={`chart-card-${sym.key.toLowerCase()}`}>
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -346,7 +351,7 @@ export default function LiveTerminalChart() {
       </div>
 
       <TradingViewLivePanel tick={tick} />
-      <ThreeChartsPanel indicators={indicators} />
+      <EsMesChartsPanel indicators={indicators} />
 
       {/* Live tape: price + session levels + indicators */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 border-b border-white/10">

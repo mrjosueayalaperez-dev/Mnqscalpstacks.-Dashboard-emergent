@@ -22,20 +22,23 @@ describe("TradingView lawful live panel", () => {
     assert.match(chart, /NO tiempo real/);
     assert.doesNotMatch(chart, /webhook.*live tape|ingest.*TradingView price/i);
   });
-  it("main embed defaults ES SPX500 CFD proxy, MNQ only in three-charts", () => {
+  it("main embed defaults ES SPX500 CFD proxy, zero cash anywhere", () => {
+    const cashSymbol = ["US", "100"].join("");
     assert.match(lib, /TV_SYMBOL = process\.env\.REACT_APP_TV_SYMBOL \|\| "CAPITALCOM:SPX500"/);
     assert.match(lib, /ES · Proxy: SPX500 CFD \(not ES futures\)/);
     assert.match(chart, /ES CHART · MNQ PAPER/);
-    assert.match(lib, /proxy: "CAPITALCOM:US100"/); // MNQ card intentional cash proxy
-    assert.match(lib, /MNQ proxy: US100 CASH CFD — Nasdaq cash, not MNQ futures, not ES/);
-    assert.equal((lib.match(/CAPITALCOM:US100/g) || []).length, 1); // only MNQ card, never ES
-    assert.match(chart, /MNQ card = US100 cash CFD proxy \(Nasdaq cash, intentional\)/);
-    assert.doesNotMatch(operator, /US100|>MNQ </); // operator chart is ES, no cash
+    // Founder Dec 22, 2026: MNQ card removed — no cash symbol in lib/chart/operator.
+    assert.ok(!lib.includes(cashSymbol), "lib must not contain the cash symbol");
+    assert.ok(!chart.includes(cashSymbol), "chart must not contain the cash symbol");
+    assert.ok(!operator.includes(cashSymbol), "operator must not contain the cash symbol");
+    assert.doesNotMatch(lib, /key: "MNQ"/); // no MNQ embed card
     assert.match(operator, /ES operator chart \(SPX500 CFD proxy\)/);
   });
-  it("three charts MNQ ES MES + NQ link, proxies labeled", () => {
-    assert.match(chart, /three-charts-panel/);
-    assert.match(chart, /MNQ \+ ES \+ MES/);
+  it("ES + MES cards + MNQ LIVE CME button + NQ link, proxies labeled", () => {
+    assert.match(chart, /es-mes-charts-panel/);
+    assert.match(chart, /ES \+ MES CHARTS/);
+    assert.match(chart, /MNQ LIVE CME/);
+    assert.match(lib, /CME_MINI%3AMNQ1!/); // MNQ live button target
     assert.match(lib, /CME_MINI:ES1!/); assert.match(lib, /CME_MINI:MES1!/);
     assert.match(lib, /CME_MINI:NQ1!/); assert.match(lib, /CAPITALCOM:SPX500/);
     assert.match(lib, /not ES futures/); assert.match(chart, /paper = MNQ only/);
