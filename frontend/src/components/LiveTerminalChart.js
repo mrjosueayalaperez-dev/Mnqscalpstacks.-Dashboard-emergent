@@ -26,12 +26,12 @@ const fmt = (v) =>
  * Deterministic TradingView chart — direct `widgetembed` iframe (see
  * lib/tvEmbedUrl.js for why we bypass the official embed script). The live
  * tape above the chart shows the TRUE MNQ price from our own WebSocket feed;
- * the chart plots CAPITALCOM:US100, a 1:1 MNQ structure proxy.
+ * the chart plots CAPITALCOM:SPX500, a 1:1 ES structure proxy (main 1m = ES, Dec 22, 2026; paper stays MNQ).
  */
 const TvEmbed = ({ interval, indicators }) => (
   <iframe
     key={`${interval}-${JSON.stringify(indicators || {})}`}
-    title="MNQ terminal chart"
+    title="ES terminal chart"
     src={buildTvEmbedUrl({ interval, hideSideToolbar: true, withDateRanges: false, indicators })}
     className="absolute inset-0 w-full h-full border-0"
     allowFullScreen
@@ -198,7 +198,7 @@ const TradingViewLivePanel = ({ tick }) => (
     <div className="mt-2 flex flex-wrap gap-2">
       <a href={TV_LAYOUT_URL} target="_blank" rel="noopener noreferrer" data-testid="tv-open-layout"
         className="px-3 py-2 rounded-sm bg-[#34C759] text-black text-xs font-black tracking-wider hover:bg-[#2fb350]">
-        ▶ OPEN MY MNQ LAYOUT — LIVE CME
+        ▶ OPEN MY LAYOUT — LIVE CME
       </a>
       <a href={TV_CME_URL} target="_blank" rel="noopener noreferrer" data-testid="tv-open-cme-symbol"
         className="px-3 py-2 rounded-sm border border-[#34C759]/60 text-[#34C759] text-xs font-black tracking-wider hover:bg-[#34C759]/10">
@@ -206,7 +206,7 @@ const TradingViewLivePanel = ({ tick }) => (
       </a>
     </div>
     <p className="mt-2 text-[0.65rem] font-mono leading-relaxed text-[#FFCC00]" data-testid="tv-live-honest-label">
-      Dashboard tape: {feedLabel(tick)} (Yahoo NQ=F, ~10m delayed when market open, STALE when closed) — paper reference only, NOT real-time. Chart embed below is US100 CFD proxy, not CME futures. TradingView prices never feed this dashboard (display-only terms). · Cinta del dashboard: retrasada — solo referencia paper, NO tiempo real.
+      Dashboard tape: {feedLabel(tick)} (Yahoo NQ=F, ~10m delayed when market open, STALE when closed) — paper reference only, NOT real-time. Main chart embed below is ES via SPX500 CFD proxy, not ES futures. Paper = MNQ only. TradingView prices never feed this dashboard (display-only terms). · Cinta del dashboard: retrasada — solo referencia paper, NO tiempo real.
     </p>
   </div>
 );
@@ -252,7 +252,7 @@ const ThreeChartsPanel = ({ indicators }) => (
 
 /**
  * LiveTerminalChart — full-width dashboard terminal: official TradingView
- * Advanced Chart (CAPITALCOM:US100 — MNQ 1:1 proxy) framed by a live WebSocket tape
+ * Advanced Chart (CAPITALCOM:SPX500 — ES 1:1 proxy) framed by a live WebSocket tape
  * (price / session levels / indicators) and a real-time confluence signal bar.
  */
 export default function LiveTerminalChart() {
@@ -304,7 +304,7 @@ export default function LiveTerminalChart() {
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0A0A0A]">
         <div className="flex items-center gap-2.5">
           <Activity className="w-4 h-4 text-[#34C759]" />
-          <span className="text-xs md:text-sm font-black tracking-[0.2em] text-white">MNQ TERMINAL</span>
+          <span className="text-xs md:text-sm font-black tracking-[0.2em] text-white">ES CHART · MNQ PAPER</span>
           <span className={`text-[0.6rem] font-mono font-bold px-1.5 py-0.5 rounded-sm ${IS_PROXY ? "bg-[#FFCC00]/15 text-[#FFCC00]" : "bg-white/5 text-zinc-300"}`} data-testid="chart-symbol-label">{PROXY_LABEL}</span>
           <span className="hidden sm:inline text-[0.6rem] font-mono text-zinc-500">
             MNQ tape: <span className={feedLabel(tick) === "REAL-TIME" ? "text-[#34C759]" : "text-[#FFCC00]"} data-testid="feed-label">{feedLabel(tick)}</span>
@@ -380,7 +380,7 @@ export default function LiveTerminalChart() {
             <div key={p.tv} className="relative w-full h-[300px] md:h-[360px] bg-[#0A0A0A] border-b border-white/10 last:border-b-0">
               <TvEmbed interval={p.tv} indicators={indicators} />
               <div className="absolute bottom-8 left-14 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10">
-                <span className="text-[0.55rem] font-black tracking-widest text-[#007AFF]">MNQ · {p.label}</span>
+                <span className="text-[0.55rem] font-black tracking-widest text-[#007AFF]">ES · {p.label}</span>
               </div>
             </div>
           ))}
@@ -389,7 +389,7 @@ export default function LiveTerminalChart() {
         <div className="relative w-full h-[420px] md:h-[560px] bg-[#0A0A0A]">
           <TvEmbed interval={interval} indicators={indicators} />
           <div className="absolute bottom-2 right-14 z-10 pointer-events-none select-none opacity-30">
-            <span className="text-[0.55rem] font-black tracking-widest text-white/40">MNQ • SCALP STACKS</span>
+            <span className="text-[0.55rem] font-black tracking-widest text-white/40">ES • SCALP STACKS · paper MNQ</span>
           </div>
         </div>
       )}

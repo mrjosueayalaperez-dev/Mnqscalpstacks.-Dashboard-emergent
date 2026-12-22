@@ -3,17 +3,17 @@
  *
  * Why not the official embed script (`embed-widget-advanced-chart.js`)?
  * 1. TV blocks CME futures symbols (CME_MINI:MNQ1!) in anonymous embeds —
- *    CAPITALCOM:US100 is a real-time Nasdaq-100 CFD that tracks MNQ 1:1.
+ *    CAPITALCOM:SPX500 is a real-time S&P 500 CFD that tracks ES 1:1 (founder Dec 22, 2026: main 1m chart = ES, not US100).
  * 2. The script loader nondeterministically ignores `theme: "dark"` in its
  *    fragment config (renders light) and misplaces the iframe below the
  *    container. Query-param `widgetembed` URLs are stable and loader-free.
  */
-// CME_MINI:MNQ1! is the true contract but TV blocks it in anonymous embeds. Default to the
-// proxy and ALWAYS show PROXY_LABEL when the proxy is in use. Override via REACT_APP_TV_SYMBOL
-// (e.g. CME_MINI:MNQ1! once a licensed/authenticated embed is available).
-export const TV_SYMBOL = process.env.REACT_APP_TV_SYMBOL || "CAPITALCOM:US100";
-export const IS_PROXY = TV_SYMBOL !== "CME_MINI:MNQ1!";
-export const PROXY_LABEL = IS_PROXY ? "Proxy: US100 CFD (not MNQ futures)" : "CME_MINI:MNQ1!";
+// CME_MINI:ES1! is the true contract but TV blocks it in anonymous embeds. Main chart
+// defaults to the ES proxy (SPX500 CFD) and ALWAYS shows PROXY_LABEL. Paper stays MNQ.
+// Override via REACT_APP_TV_SYMBOL once a licensed/authenticated embed is available.
+export const TV_SYMBOL = process.env.REACT_APP_TV_SYMBOL || "CAPITALCOM:SPX500"; // ES main chart (Dec 22, 2026)
+export const IS_PROXY = TV_SYMBOL !== "CME_MINI:ES1!";
+export const PROXY_LABEL = IS_PROXY ? "ES · Proxy: SPX500 CFD (not ES futures)" : "CME_MINI:ES1!";
 
 // Lawful live reference (Dec 20, 2026): TradingView data is display-only
 // (Terms §3) and paid plans do not change widget data — widgets stream
@@ -22,8 +22,8 @@ export const PROXY_LABEL = IS_PROXY ? "Proxy: US100 CFD (not MNQ futures)" : "CM
 // so the dashboard links OUT to his layout / the CME symbol for his eyes.
 // Nothing here feeds the dashboard tape, strategy, or paper execution.
 export const TV_LAYOUT_URL = "https://www.tradingview.com/chart/TZAT3lzi/";
-export const TV_CME_SYMBOL = "CME_MINI:MNQ1!";
-export const TV_CME_URL = "https://www.tradingview.com/chart/?symbol=CME_MINI%3AMNQ1!";
+export const TV_CME_SYMBOL = "CME_MINI:ES1!";
+export const TV_CME_URL = "https://www.tradingview.com/chart/?symbol=CME_MINI%3AES1!";
 // Three charts (Dec 20, 2026 founder: ES + all three): MNQ / ES / MES.
 // Embeds are CFD proxies (CME futures blocked in anonymous embeds);
 // live CME links open TradingView where founder subscription is real-time.
