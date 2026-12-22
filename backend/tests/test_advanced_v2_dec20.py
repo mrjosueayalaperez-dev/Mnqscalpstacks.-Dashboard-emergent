@@ -29,6 +29,7 @@ AI_FIRST = [
     "Research the journal", "What is happening?",
     "What can you do?", "Why do birds migrate south?",
     "Show me the indicators", "What does Oversight do?",
+    "What does A9 say?", "Which agents need attention?",
     "Explica el DOM", "¿Por qué esperamos?",
     "Compara VWAP con EMA21", "Investiga los muros gamma",
     "Enséñame la ruptura de la Estrategia B",
@@ -36,7 +37,6 @@ AI_FIRST = [
 ]
 
 EXACT_FACT = [
-    "What does A9 say?", "Which agents need attention?",
     "Is the feed delayed?", "What are the risk caps?",
     "How much did we make today?", "Are we flat or in a position?",
     "Where is MNQ price right now?", "Show me the journal",

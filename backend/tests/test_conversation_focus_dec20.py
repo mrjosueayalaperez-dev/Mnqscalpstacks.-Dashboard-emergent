@@ -84,7 +84,7 @@ def test_specific_answers_direct_concise_no_dump():
         ("moment", "What about the EMA cross?", "en", "EMA cross"),
         ("moment", "¿Y el cruce EMA?", "es", "cruce EMA"),
         ("research", "Which agents need attention?", "en",
-         "A7=UNVERIFIABLE"),
+         "Real attention this cycle"),
         ("research", "Search for an MNQ setup", "en",
          "evidence, not a directional call"),
         ("research", "Busca una configuración MNQ", "es",
