@@ -17,10 +17,13 @@
 
 const VOICE_PROFILES = {
   // Warmer, classroom pace — matches the University teacher widget.
-  teacher: { pitch: 0.9, rate: 0.92, recognitionLang: { en: "en-US", es: "es-MX" },
+  teacher: { pitch: 0.94, rate: 0.93, recognitionLang: { en: "en-US", es: "es-MX" },
              synthesisLang: { en: "en-US", es: "es-MX" } },
-  // Deeper and firmer than the Teacher — command-center character.
-  enforcer: { pitch: 0.72, rate: 0.96, recognitionLang: { en: "en-US", es: "es-MX" },
+  // V3 (Dec 22, founder: "no much character"): markedly deeper,
+  // slower, deliberate command voice — clearly not the Teacher.
+  // Pitch 0.64 stays intelligible on phone speakers; rate 0.92
+  // gives weight to each sentence.
+  enforcer: { pitch: 0.64, rate: 0.92, recognitionLang: { en: "en-US", es: "es-MX" },
               synthesisLang: { en: "en-US", es: "es-MX" } },
 };
 
@@ -66,7 +69,7 @@ const VOICE_COPY = {
     followUpSpoken: "You can ask:",
     micState: { idle: "Ready", listening: "Listening", thinking: "Thinking…", speaking: "Speaking" },
     voiceTest: "Test voice",
-    voiceTestLine: "Voice check. I can speak, and my mouth moves with the words.",
+    voiceTestLine: "Enforcer here. Voice check — firm, clear, and watching the board. Ask me what needs attention.",
     voiceError: "Voice could not play in this browser — tap Test voice, check volume, or read the answer above.",
     voiceBlocked: "The browser blocked voice until a tap — tap Test voice once, then ask again.",
     gatewayFallback: "Live gateway did not answer — showing the labeled scripted answer below, nothing invented.",
@@ -89,7 +92,7 @@ const VOICE_COPY = {
     followUpSpoken: "Puedes preguntar:",
     micState: { idle: "Listo", listening: "Escuchando", thinking: "Pensando…", speaking: "Hablando" },
     voiceTest: "Probar voz",
-    voiceTestLine: "Prueba de voz. Puedo hablar, y mi boca se mueve con las palabras.",
+    voiceTestLine: "Ejecutor presente. Prueba de voz — firme, claro y vigilando el panel. Pregúntame qué necesita atención.",
     voiceError: "La voz no pudo sonar en este navegador — toca Probar voz, revisa el volumen o lee la respuesta arriba.",
     voiceBlocked: "El navegador bloqueó la voz hasta un toque — toca Probar voz una vez y pregunta de nuevo.",
     gatewayFallback: "La pasarela en vivo no respondió — muestro la respuesta guionada etiquetada abajo, nada inventado.",
@@ -219,7 +222,7 @@ const FEMALE_VOICE_RE = /\b(female|zira|samantha|victoria|karen|moira|fiona|aria
 // no character, so BOTH avatars got the identical device voice and
 // only pitch differed — they sounded like the same person.
 const TEACHER_VOICE_RE = /\b(daniel|christopher|eric|andrew|brian|alex|jorge|diego|pablo|fernando)\b/i;
-const ENFORCER_VOICE_RE = /\b(david|george|james|guy|roger|fred|miguel|carlos|ra[uú]l|enrique|héctor|hector)\b/i;
+const ENFORCER_VOICE_RE = /\b(david|george|james|guy|roger|fred|christopher|eric|miguel|carlos|ra[uú]l|enrique|héctor|hector|jorge)\b/i;
 
 function voiceScore(v, want, character) {
   let s = 0;

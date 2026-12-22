@@ -29,6 +29,7 @@ describe("AI-first routing mirror (EN/ES)", () => {
   it("open/teach/research/explain/why/compare go AI-first", () => {
     for (const q of [
       "Explain the indicators", "Teach me the EMA cross",
+      "What does A9 say?", "Which agents need attention?",
       "Why is RSI stretched?", "Compare VWAP vs EMA21",
       "Research gamma walls", "Explain the DOM",
       "Why is the feed delayed?", "Explain the risk caps",
@@ -37,12 +38,12 @@ describe("AI-first routing mirror (EN/ES)", () => {
       "Compara VWAP con EMA21", "Investiga los muros gamma",
     ]) {
       assert.equal(routeDecision(q, "moment", []), "ai_first", q);
-      assert.ok(isOpenQuestion(q) || q.startsWith("What is"), q);
+      assert.ok(isOpenQuestion(q) || q.startsWith("What is") || /agents need attention|A9 say/.test(q), q); // v3: agent synthesis AI-first
     }
   });
   it("pure exact facts stay scripted deterministic", () => {
     for (const q of [
-      "What does A9 say?", "Is the feed delayed?",
+      "Is the feed delayed?",
       "What are the risk caps?", "How much did we make today?",
       "Are we flat or in a position?",
       "Where is MNQ price right now?", "Show me the journal",
@@ -65,11 +66,11 @@ describe("AI-first routing mirror (EN/ES)", () => {
 });
 
 describe("distinct Teacher vs Enforcer voices", () => {
-  it("profiles: Teacher warm 0.90/0.92, Enforcer deeper 0.72/0.96", () => {
-    assert.equal(VOICE_PROFILES.teacher.pitch, 0.9);
-    assert.equal(VOICE_PROFILES.teacher.rate, 0.92);
-    assert.equal(VOICE_PROFILES.enforcer.pitch, 0.72);
-    assert.equal(VOICE_PROFILES.enforcer.rate, 0.96);
+  it("profiles: Teacher warm 0.94/0.93, Enforcer deeper 0.64/0.92 (v3)", () => {
+    assert.equal(VOICE_PROFILES.teacher.pitch, 0.94);
+    assert.equal(VOICE_PROFILES.teacher.rate, 0.93);
+    assert.equal(VOICE_PROFILES.enforcer.pitch, 0.64);
+    assert.equal(VOICE_PROFILES.enforcer.rate, 0.92);
     assert.ok(voiceProfile("teacher").pitch >
       voiceProfile("enforcer").pitch);
   });

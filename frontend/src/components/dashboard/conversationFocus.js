@@ -328,7 +328,7 @@ function spokenSummary(text, lang, options) {
  * the 40/day global AI cap exhausted — the scripted feel.
  */
 const EXACT_FACT_INTENTS = [
-  "market_price", "agents", "agents_attention", "agent_single",
+  "market_price",
   "pnl", "position", "risk", "feed", "journal", "rejections",
   "exits", "kill_switch", "session_times", "range_boundary",
   "command_card", "greeting",

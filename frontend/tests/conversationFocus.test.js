@@ -104,8 +104,8 @@ describe("direct concise answers, no dump unless asked", () => {
   const asks = [
     ["moment", "What about the EMA cross?", "en", /EMA cross/],
     ["moment", "¿Y el cruce EMA?", "es", /cruce EMA/],
-    ["watch", "Which agents need attention?", "en", /A7=UNVERIFIABLE/],
-    ["watch", "¿Qué agentes necesitan atención?", "es", /A7=UNVERIFIABLE/],
+    ["watch", "Which agents need attention?", "en", /Real attention this cycle/],
+    ["watch", "¿Qué agentes necesitan atención?", "es", /Atención real este ciclo/],
     ["research", "Search for an MNQ setup", "en", /evidence, not a directional call/],
     ["research", "Busca una configuración MNQ", "es", /evidencia, no llamada direccional/],
     ["command", "Buy 1 MNQ paper stop 40 target 120", "en", /confirm paper/],

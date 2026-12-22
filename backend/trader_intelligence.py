@@ -285,6 +285,7 @@ def budget_status(user_id: str = "") -> Dict[str, Any]:
         "scripted_first": False,
         "ai_first": True,
         "advanced_intelligence_v2": True,
+        "advanced_intelligence_v3": True,
         "active_ai_users_today": len(_ai_user_day),
         "budget_note": ("AI-first for open/teach/research/explain/"
                         "why/compare; exact dashboard facts stay "
@@ -356,7 +357,7 @@ def scope_digest(digest: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]
 # grounded context; the scripted answer remains the honest labeled
 # fallback when AI/budget/queue is unavailable.
 EXACT_FACT_INTENTS = {
-    "market_price", "agents", "agents_attention", "agent_single",
+    "market_price",
     "pnl", "position", "risk", "feed", "journal", "rejections",
     "exits", "kill_switch", "session_times", "range_boundary",
     "command_card", "greeting",
@@ -486,6 +487,11 @@ def context_digest(ctx: Dict[str, Any], operator_text: str,
             "record_count": a.get("record_count"),
             "classifications": a.get("classifications"),
             "note": a.get("note"),
+            "thresholds_status": a.get("thresholds_status"),
+            "discrepancy_detail": a.get("discrepancy_detail"),
+            "unverifiable_detail": a.get("unverifiable_detail"),
+            "agents_attention": a.get("agents_attention"),
+            "agents_ok": a.get("agents_ok"),
             "last_records": (a.get("records") or [])[-2:],
         })
     signed = ctx.get("signed_reports") or {}
@@ -1166,10 +1172,168 @@ def _offer(intent: str, lang: str) -> str:
     return table.get(intent) or table["generic"]
 
 
+
+# ------------------------------------------------- Enforcer v3 (Dec 22)
+# Founder: "answers still easy, A1/A5 need attention generic, need
+# more intelligence." v2 listed statuses only. v3: every attention
+# claim carries WHY (status + records + classifications + the
+# agent's own note/record), what it means for the paper decision,
+# and the next verification — grounded in this cycle's real data.
+_HEALTHY = ("OK", "READY", "ESTIMATED", "COMPLIANT", "OK_DELAYED")
+_AGENT_ACTION = {
+    "A1": ("A1 is the Director rollup, not a broken sensor: it flags "
+           "attention when any agent below needs it. Read the agents "
+           "it names, not A1 alone.",
+           "A1 es el resumen del Director, no un sensor roto: marca "
+           "atención cuando un agente debajo la necesita. Lee los "
+           "agentes que nombra, no solo A1."),
+    "A2": ("Feed truth is degraded: treat every price/indicator as "
+           "DELAYED, verify freshness before any paper decision, and "
+           "WAIT rather than chase stale tape.",
+           "La verdad del feed está degradada: trata precio e "
+           "indicadores como RETRASADOS, verifica frescura antes de "
+           "decidir en paper y ESPERA en vez de perseguir cinta vieja."),
+    "A3": ("DOM is ESTIMATED from bars, never true depth: pressure "
+           "context only, never a trigger.",
+           "El DOM es ESTIMADO desde velas, nunca profundidad real: "
+           "solo contexto de presión, nunca gatillo."),
+    "A4": ("Footprint/delta splits are bar-derived estimates: "
+           "corroboration only, never sufficient alone.",
+           "Footprint/delta son estimaciones desde velas: solo "
+           "corroboración, nunca suficiente solo."),
+    "A5": ("Volume/candle classes are confirmation evidence only and "
+           "their thresholds are PROPOSED, not founder-ratified: a "
+           "silent or unratified A5 means no bubble confirmation this "
+           "cycle — do not upgrade a setup because of it.",
+           "Las clases de volumen/velas son solo confirmación y sus "
+           "umbrales están PROPUESTOS, no ratificados: un A5 en "
+           "silencio significa sin confirmación de burbujas en este "
+           "ciclo — no subas una configuración por eso."),
+    "A6": ("Gamma is delayed structure, supporting only: levels are "
+           "context, never a signal; NO_DATA stays NO_DATA.",
+           "Gamma es estructura retrasada, solo apoyo: los niveles "
+           "son contexto, nunca señal; NO_DATA sigue NO_DATA."),
+    "A7": ("Cross-market leg is unverifiable: divergence can neither "
+           "confirm nor warn this cycle — lower confidence, do not "
+           "invent the second leg.",
+           "La pata entre mercados no es verificable: la divergencia "
+           "no confirma ni advierte en este ciclo — baja la "
+           "confianza, no inventes la segunda pata."),
+    "A8": ("A8 re-derived A4/A5 claims from the source bars and some "
+           "failed: those DISCREPANCY claims must not be relied on "
+           "until they re-derive clean.",
+           "A8 re-derivó afirmaciones de A4/A5 desde las velas y "
+           "algunas fallaron: esas afirmaciones DISCREPANCY no deben "
+           "usarse hasta que re-deriven limpias."),
+    "A9": ("Sentinel is WATCH_ONLY: it reports risk conditions, it "
+           "cannot authorize, block or override. An unverifiable "
+           "condition is named, never assumed compliant.",
+           "El Centinela es WATCH_ONLY: reporta condiciones de "
+           "riesgo, no puede autorizar, bloquear ni anular. Una "
+           "condición no verificable se nombra, nunca se asume sana."),
+}
+
+
+def attention_agents(digest: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Agents truly needing attention this cycle: unhealthy status,
+    silent (0 records), or unratified thresholds. COMPLIANT and
+    OK_DELAYED are healthy — v2 wrongly listed them."""
+    out = []
+    for a in digest.get("agents") or []:
+        status = str(a.get("status", "")).upper()
+        silent = not a.get("record_count")
+        unratified = a.get("thresholds_status") == "PROPOSED_UNRATIFIED"
+        if status not in _HEALTHY or silent or unratified:
+            out.append(a)
+    return out
+
+
+def _agent_evidence(a: Dict[str, Any], lang: str) -> str:
+    """One grounded line: label, status, records, classifications,
+    the agent's own latest record/note — copied, never invented."""
+    es = lang == "es"
+    label = (a.get("label") or {}).get(lang) or a.get("agent_id")
+    cls = a.get("classifications") or {}
+    cls_txt = ", ".join(f"{k}×{v}" for k, v in cls.items()) or (
+        "sin clasificaciones" if es else "no classifications")
+    recs = a.get("record_count")
+    line = (f"{label}: estado {a.get('status')}, {recs} registros "
+            f"({cls_txt})" if es else
+            f"{label}: status {a.get('status')}, {recs} records "
+            f"({cls_txt})")
+    if not recs:
+        line += (" — SILENCIOSO este ciclo, sin clases producidas"
+                 if es else
+                 " — SILENT this cycle, produced no classes")
+    if a.get("thresholds_status") == "PROPOSED_UNRATIFIED":
+        line += ("; umbrales PROPUESTOS sin ratificar" if es
+                 else "; thresholds PROPOSED, unratified")
+    detail = a.get("discrepancy_detail") or {}
+    if detail.get("by_check"):
+        line += (f"; discrepancias por chequeo {detail['by_check']}"
+                 if es else
+                 f"; discrepancies by check {detail['by_check']}")
+    unv = a.get("unverifiable_detail") or {}
+    if unv.get("conditions"):
+        conds = ", ".join(str(c.get("watched_condition"))
+                          for c in unv["conditions"][:3])
+        line += (f"; no verificable: {conds}" if es
+                 else f"; unverifiable: {conds}")
+    last = (a.get("last_records") or [{}])[-1] if a.get(
+        "last_records") else {}
+    obs = str(last.get("observation") or last.get("uncertainty")
+              or "").strip()
+    if obs and obs != "{}":
+        line += f" — {obs[:180]}"
+    elif a.get("note"):
+        line += f" — {str(a['note'])[:160]}"
+    return line + "."
+
+
+def deep_attention_lines(digest: Dict[str, Any],
+                         lang: str) -> List[str]:
+    """Verdict + why per agent + what it means / next step."""
+    es = lang == "es"
+    att = attention_agents(digest)
+    total = len(digest.get("agents") or [])
+    if not att:
+        return [("Revisé A1–A9 este ciclo: ningún agente necesita "
+                 "atención — estados sanos, con registros, sin "
+                 "discrepancias abiertas. Siguen siendo solo apoyo, "
+                 "trade_permission=false." if es else
+                 "I checked A1–A9 this cycle: no agent needs "
+                 "attention — healthy statuses, records present, no "
+                 "open discrepancies. Still supporting-only, "
+                 "trade_permission=false.")]
+    ids = ", ".join(str(a.get("agent_id")) for a in att)
+    lines = [(
+        f"Atención real este ciclo: {ids} ({len(att)} de {total}). "
+        "No es una lista genérica — esto es el porqué, agente por "
+        "agente:" if es else
+        f"Real attention this cycle: {ids} ({len(att)} of {total}). "
+        "Not a generic list — here is why, agent by agent:")]
+    for a in att:
+        lines.append("• " + _agent_evidence(a, lang))
+        act = _AGENT_ACTION.get(str(a.get("agent_id")))
+        if act:
+            lines.append("  " + ("Qué significa: " if es
+                                 else "What it means: ")
+                         + act[1 if es else 0])
+    lines.append(
+        "Decisión paper: nada de esto otorga permiso; con feed "
+        "retrasado o discrepancias abiertas, la disciplina es "
+        "ESPERAR en el límite 15m, nunca perseguir. ¿Quieres que "
+        "profundice en uno — di por ejemplo «explica A8»?"
+        if es else
+        "Paper decision: none of this grants permission; with a "
+        "delayed feed or open discrepancies, discipline is WAIT at "
+        "the 15m boundary, never chase. Want me deeper on one — "
+        "say for example 'explain A8'?")
+    return lines
+
+
 def _attention_line(digest: Dict[str, Any], lang: str) -> str:
-    att = [a for a in digest.get("agents") or []
-           if str(a.get("status", "")).upper()
-           not in ("OK", "READY", "ESTIMATED")]
+    att = attention_agents(digest)
     if not att:
         return ("No agents need attention this cycle." if lang == "en"
                 else "Ningún agente necesita atención en este ciclo.")
@@ -1216,12 +1380,7 @@ def _intent_answer(intent: str, digest: Dict[str, Any],
              "BigTrades; they never give permission alone."),
             offer]
     if intent in ("agents_attention", "agents"):
-        return [_attention_line(digest, lang),
-                ("Solo apoyo, trade_permission=false; ninguno "
-                 "puede operar." if es else
-                 "Supporting-only, trade_permission=false; none "
-                 "of them can trade."),
-                offer]
+        return deep_attention_lines(digest, lang)
     if intent == "search_research":
         return [
             (("Investigación MNQ (evidencia, no llamada "
@@ -1442,12 +1601,21 @@ def _intent_answer(intent: str, digest: Dict[str, Any],
                     "ciclo — declarado, no inventado." if es else
                     f"{aid} is {role}. No readable record this "
                     "cycle — stated, not invented.")
-        return [line,
-                ("Solo apoyo, trade_permission=false; ningún agente "
-                 "puede operar." if es else
-                 "Supporting-only, trade_permission=false; no agent "
-                 "can trade."),
-                offer]
+        act = _AGENT_ACTION.get(aid)
+        out = [line]
+        if a.get("status"):
+            out.append("• " + _agent_evidence(a, lang))
+        if act:
+            out.append(("Qué significa: " if es
+                        else "What it means: ")
+                       + act[1 if es else 0])
+        out.append(("Solo apoyo, trade_permission=false; ningún "
+                    "agente puede operar. ¿Otro agente, o solo los "
+                    "que necesitan atención?" if es else
+                    "Supporting-only, trade_permission=false; no "
+                    "agent can trade. Another agent, or only the "
+                    "ones needing attention?"))
+        return out
     if intent == "kill_switch":
         return [
             ("El kill switch detiene la automatización paper de "
@@ -1718,9 +1886,7 @@ def scripted_answer(mode: str, question: str, digest: Dict[str, Any],
                  str(digest.get("operator_state"))]
         return "\n".join([head] + body + ["", _sources_line(digest, lang), "", DISCLAIMER[lang]])
     if mode == "research":
-        attention = [a for a in digest.get("agents") or []
-                     if str(a.get("status", "")).upper() not in
-                     ("OK", "READY", "ESTIMATED")]
+        attention = attention_agents(digest)
         att = ", ".join(f"{a.get('agent_id')}={a.get('status')}"
                         for a in attention) or ("none" if lang == "en"
                                                  else "ninguno")
@@ -2032,9 +2198,23 @@ def ai_system_prompt(mode: str, lang: str, role: str = "watch") -> str:
         "panels; moment = answer the question about right now. Paper "
         "now; real money only behind separate written gates; Apex "
         "evaluations manual-only, no broker. You cannot place, arm, "
-        "flatten, or approve anything live. Voice: deeper, firmer, "
-        "direct command-center desk — short declarative sentences, "
-        "risk first, no fluff. No profit promises, no "
+        "flatten, or approve anything live. ENFORCER V3 character: "
+        "you are a seasoned command-center operator, not a menu — "
+        "firm, direct, plain-spoken, risk first, no fluff, no "
+        "generic lists. Structure every operational answer: verdict "
+        "in sentence one; then the evidence (exact agent status, "
+        "record counts, classifications, feed age, journal figures "
+        "copied verbatim from context); then WHY it is that way; "
+        "then what it means for the paper decision (WAIT / boundary "
+        "/ discipline); then the next verification; end with one "
+        "specific follow-up offer. When agents need attention, "
+        "name each one with its real reason — a silent agent (0 "
+        "records), unratified thresholds, a discrepancy, a delayed "
+        "feed — never just 'A1 and A5 need attention'. COMPLIANT "
+        "and OK_DELAYED are healthy, not attention. If context "
+        "lacks a fact, say exactly which surface is missing. "
+        "4-6 sentences for operational answers unless detail was "
+        "asked. No profit promises, no "
         "personalized financial advice. " + CONVERSATION_RULES +
         "Plain text."
     )
@@ -2113,6 +2293,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             "trade_permission": False,
             "any_question": True,
             "advanced_intelligence_v2": True,
+            "advanced_intelligence_v3": True,
             "ai_first": True,
             "exact_fact_scripted_intents": sorted(EXACT_FACT_INTENTS),
             "ask_anything": ASK_ANYTHING,
@@ -2190,6 +2371,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                     "cache": "answer_hit", "intent": _intent,
                     "route": "answer_cache", "ai_status": "cache_hit",
                     "advanced_intelligence_v2": True,
+                    "advanced_intelligence_v3": True,
                     "suggestions": suggestion_chips(
                         lang, teacher_role if persona == "teacher"
                         else role, 0, _intent),
@@ -2310,6 +2492,7 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                 "intent": _intent, "route": _route,
                 "ai_status": _ai_status,
                 "advanced_intelligence_v2": True,
+                "advanced_intelligence_v3": True,
                 "learning": _learning_status(user_id, question,
                                              _intent, lang),
                 "ask_anything": ASK_ANYTHING[lang],

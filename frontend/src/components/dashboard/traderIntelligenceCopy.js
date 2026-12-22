@@ -531,10 +531,56 @@ function sourcesLine(payload, lang) {
  * question) keep their grounded composition, direct line first;
  * speech is always the concise spokenSummary.
  */
+// V3 (Dec 22): COMPLIANT/OK_DELAYED are healthy (v2 listed them);
+// silent agents (0 records) and unratified thresholds DO need
+// attention even when status reads OK (the A5 case).
 function attentionAgents(ctx) {
-  return ((ctx && ctx.agents) || []).filter(
-    (a) => !["OK", "READY", "ESTIMATED"].includes(String(a.status).toUpperCase())
-  );
+  return ((ctx && ctx.agents) || []).filter((a) => {
+    const st = String(a.status).toUpperCase();
+    return !["OK", "READY", "ESTIMATED", "COMPLIANT", "OK_DELAYED"].includes(st)
+      || !a.record_count
+      || a.thresholds_status === "PROPOSED_UNRATIFIED";
+  });
+}
+
+function agentEvidenceLine(a, lang) {
+  const es = lang === "es";
+  const label = (a.label && a.label[lang]) || a.agent_id;
+  const cls = Object.entries(a.classifications || {})
+    .map(([k, v]) => `${k}×${v}`).join(", ")
+    || (es ? "sin clasificaciones" : "no classifications");
+  let line = es
+    ? `• ${label}: estado ${a.status}, ${a.record_count} registros (${cls})`
+    : `• ${label}: status ${a.status}, ${a.record_count} records (${cls})`;
+  if (!a.record_count) line += es ? " — SILENCIOSO este ciclo" : " — SILENT this cycle";
+  if (a.thresholds_status === "PROPOSED_UNRATIFIED") {
+    line += es ? "; umbrales PROPUESTOS sin ratificar" : "; thresholds PROPOSED, unratified";
+  }
+  const detail = a.discrepancy_detail || {};
+  if (detail.by_check) {
+    line += es ? `; discrepancias por chequeo ${JSON.stringify(detail.by_check)}`
+               : `; discrepancies by check ${JSON.stringify(detail.by_check)}`;
+  }
+  if (a.note) line += ` — ${String(a.note).slice(0, 160)}`;
+  return line;
+}
+
+function deepAttentionLines(ctx, lang) {
+  const es = lang === "es";
+  const att = attentionAgents(ctx);
+  if (!att.length) {
+    return [es
+      ? "Revisé A1–A9 este ciclo: ningún agente necesita atención. Solo apoyo, trade_permission=false."
+      : "I checked A1–A9 this cycle: no agent needs attention. Supporting-only, trade_permission=false."];
+  }
+  const ids = att.map((a) => a.agent_id).join(", ");
+  return [
+    es ? `Atención real este ciclo: ${ids}. El porqué, agente por agente:`
+       : `Real attention this cycle: ${ids}. Here is why, agent by agent:`,
+    ...att.map((a) => agentEvidenceLine(a, lang)),
+    es ? "Nada de esto otorga permiso; con discrepancias o silencio, disciplina es ESPERAR en el límite 15m. ¿Profundizo en uno — di «explica A8»?"
+       : "None of this grants permission; with discrepancies or silence, discipline is WAIT at the 15m boundary. Want me deeper on one — say 'explain A8'?",
+  ];
 }
 
 function attentionLine(ctx, lang) {
@@ -611,11 +657,7 @@ function intentAnswer(intent, question, payload, lang) {
         offer,
       ];
     case "agents_attention":
-      return ctx
-        ? [attentionLine(ctx, lang),
-           es ? "Son solo de apoyo, trade_permission=false; ninguno puede operar." : "They are supporting-only, trade_permission=false; none of them can trade.",
-           offer]
-        : [noCtx, offer];
+      return ctx ? deepAttentionLines(ctx, lang) : [noCtx, offer];
     case "agents":
       return ctx
         ? [es
@@ -1115,6 +1157,8 @@ module.exports = {
   offerLine,
   spokenSummary,
   attentionLine,
+  attentionAgents,
+  deepAttentionLines,
   intentAnswer,
   AGENT_ROLES,
   navigationSection,
