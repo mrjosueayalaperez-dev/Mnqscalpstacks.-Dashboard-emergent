@@ -27,10 +27,14 @@ export const TV_CME_URL = "https://www.tradingview.com/chart/?symbol=CME_MINI%3A
 // Three charts (Dec 20, 2026 founder: ES + all three): MNQ / ES / MES.
 // Embeds are CFD proxies (CME futures blocked in anonymous embeds);
 // live CME links open TradingView where founder subscription is real-time.
+// Dec 22, 2026 cash audit: the ONLY cash CFD left is the MNQ card —
+// US100 (Nasdaq-100 cash) is the intentional MNQ structure
+// proxy, NOT ES and NOT MNQ futures. ES + MES cards and the main chart
+// are CAPITALCOM:SPX500 (S&P 500 CFD, ES proxy). No ES chart uses US100.
 export const CHART_SYMBOLS = [
-  { key: "MNQ", name: "MNQ · Micro Nasdaq", cme: "CME_MINI:MNQ1!", proxy: "CAPITALCOM:US100", proxyLabel: "Proxy: US100 CFD (not MNQ futures)" },
-  { key: "ES", name: "ES · E-mini S&P 500", cme: "CME_MINI:ES1!", proxy: "CAPITALCOM:SPX500", proxyLabel: "Proxy: SPX500 CFD (not ES futures)" },
-  { key: "MES", name: "MES · Micro S&P 500", cme: "CME_MINI:MES1!", proxy: "CAPITALCOM:SPX500", proxyLabel: "Proxy: SPX500 CFD (not MES futures)" },
+  { key: "MNQ", name: "MNQ · Micro Nasdaq", cme: "CME_MINI:MNQ1!", proxy: "CAPITALCOM:US100", proxyLabel: "MNQ proxy: US100 CASH CFD — Nasdaq cash, not MNQ futures, not ES" },
+  { key: "ES", name: "ES · E-mini S&P 500", cme: "CME_MINI:ES1!", proxy: "CAPITALCOM:SPX500", proxyLabel: "ES proxy: SPX500 CFD (not ES futures)" },
+  { key: "MES", name: "MES · Micro S&P 500", cme: "CME_MINI:MES1!", proxy: "CAPITALCOM:SPX500", proxyLabel: "MES proxy: SPX500 CFD (not MES futures)" },
 ];
 export const tvCmeUrl = (cme) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(cme)}`;
 export const TV_NQ_URL = tvCmeUrl("CME_MINI:NQ1!");
