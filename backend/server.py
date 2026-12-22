@@ -3849,7 +3849,7 @@ async def evaluate_configured_alerts() -> Dict[str, Any]:
     if not lease_ok:
         logger.info("Configured alert engine: skipped run — another worker holds the lease")
         return {"fired": 0, "strategy_a": "WAIT", "strategy_b": "WAIT", "skipped_reason": "lease_held_by_another_worker"}
-    from market_feed import get_last, get_bars
+    from market_feed import get_history_bars, get_last, get_bars
     snap = get_last() or {}
     if snap.get("source", "").startswith("yahoo") or not snap.get("data_label"):
         snap["data_label"] = "delayed"
@@ -3879,6 +3879,7 @@ async def evaluate_configured_alerts() -> Dict[str, Any]:
         risk_limit_dollars=b_cfg.get("risk_limit_dollars"),
         exit_conditions=b_cfg.get("exit_conditions"),
         snapshot=snap,
+        history_bars=get_history_bars(),
     )
     if b_result.get("fire"):
         await _emit_practice_alert(b_result, snap)

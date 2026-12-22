@@ -887,6 +887,7 @@ class SignalPipeline:
             approved=event.get("approved"),
             snapshot=event.get("snapshot"),
             now=ctx["received_dt"],
+            history_bars=event.get("history_bars"),
         )
         ev = det.get("evaluator") or {}
         rules = ev.get("rules") or {}
@@ -946,6 +947,7 @@ class SignalPipeline:
                 "range_high": rng.get("high"),
                 "range_low": rng.get("low"),
                 "setup_mode": det.get("setup_mode"),
+                "setup_tier": det.get("setup_tier"),
                 "target_price": det.get("target_price"),
                 # For Strategy B the supplied range boundaries ARE the
                 # operative S/R levels (mapping row 27).

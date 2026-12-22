@@ -40,6 +40,9 @@ _last_tick: Dict[str, Any] = {
 
 # Recent candle window for chart-aligned indicators (server-side fallback)
 _minute_bars: List[Dict[str, Any]] = []
+# Previous-day history for outer swing lines (Mark 2); never fed to
+# EMA/VWAP indicator bars.
+_history_bars: List[Dict[str, Any]] = []
 
 # Freshness bookkeeping for the bar cache. _bars_fetched_at is the wall-clock
 # time of the last SUCCESSFUL Yahoo fetch that replaced _minute_bars;
@@ -125,17 +128,15 @@ async def _fetch_yahoo() -> Optional[Dict[str, Any]]:
     """Single network call to Yahoo's chart endpoint. Parsing handled by helpers."""
     try:
         async with httpx.AsyncClient(timeout=8) as client:
-            r = await client.get(YAHOO_URL, params={"range": "1d", "interval": "1m"}, headers=HEADERS)
+            # 5d so previous-day swing lines (outer Mark 2) exist at the
+            # open; indicator bars stay the last 1d window only.
+            r = await client.get(YAHOO_URL, params={"range": "5d", "interval": "1m"}, headers=HEADERS)
             r.raise_for_status()
             data = _parse_yahoo_response(r.json())
-            if data and not data["bars"]:
-                # Non-trading day: 1d comes back empty — pull the last session instead
-                r2 = await client.get(YAHOO_URL, params={"range": "5d", "interval": "1m"}, headers=HEADERS)
-                r2.raise_for_status()
-                d2 = _parse_yahoo_response(r2.json())
-                if d2 and d2["bars"]:
-                    cutoff = d2["bars"][-1]["time"] - 86400
-                    data["bars"] = [b for b in d2["bars"] if b["time"] > cutoff]
+            if data and data["bars"]:
+                cutoff = data["bars"][-1]["time"] - 86400
+                data["history_bars"] = data["bars"]
+                data["bars"] = [b for b in data["bars"] if b["time"] > cutoff]
             return data
     except Exception as e:
         logger.warning(f"yahoo fetch failed: {e}")
@@ -214,6 +215,8 @@ async def refresh_once() -> Dict[str, Any]:
 
     bars = _merge_bars(data["bars"])
     _minute_bars[:] = bars  # bounded cache, OOM guard
+    if data.get("history_bars"):
+        _history_bars[:] = data["history_bars"][-7500:]
     _bars_fetched_at = time.time()
 
     indicators = _compute_indicators(bars)
@@ -401,6 +404,10 @@ def exit_monitor_price(snap: Dict[str, Any],
 
 def get_bars() -> List[Dict[str, Any]]:
     return list(_minute_bars)
+
+
+def get_history_bars() -> List[Dict[str, Any]]:
+    return list(_history_bars)
 
 
 def bars_fetch_age_seconds() -> Optional[float]:
