@@ -9,21 +9,23 @@ describe("TradingView lawful live panel", () => {
   it("prominent panel + layout + CME symbol links", () => {
     assert.match(chart, /tv-live-panel/);
     assert.match(chart, /TRADINGVIEW CME — LIVE FOR YOUR EYES/);
-    assert.match(chart, /OPEN MY MNQ LAYOUT — LIVE CME/);
+    assert.match(chart, /OPEN MY LAYOUT — LIVE CME/);
     assert.match(lib, /tradingview\.com\/chart\/TZAT3lzi\//);
-    assert.match(lib, /CME_MINI%3AMNQ1!/);
+    assert.match(lib, /CME_MINI%3AES1!/);
     assert.match(lib, /CME_MINI:MNQ1!/);
   });
   it("honest delayed/proxy labels EN/ES, no ingestion claim", () => {
     assert.match(chart, /NOT real-time/);
-    assert.match(chart, /US100 CFD proxy, not CME futures/);
+    assert.match(chart, /ES via SPX500 CFD proxy, not ES futures/);
     assert.match(chart, /never feed this dashboard/);
     assert.match(chart, /NO tiempo real/);
     assert.doesNotMatch(chart, /webhook.*live tape|ingest.*TradingView price/i);
   });
-  it("embed stays CFD proxy default", () => {
-    assert.match(lib, /CAPITALCOM:US100/);
-    assert.match(lib, /Proxy: US100 CFD \(not MNQ futures\)/);
+  it("main embed defaults ES SPX500 CFD proxy, MNQ only in three-charts", () => {
+    assert.match(lib, /TV_SYMBOL = process\.env\.REACT_APP_TV_SYMBOL \|\| "CAPITALCOM:SPX500"/);
+    assert.match(lib, /ES · Proxy: SPX500 CFD \(not ES futures\)/);
+    assert.match(chart, /ES CHART · MNQ PAPER/);
+    assert.match(lib, /proxy: "CAPITALCOM:US100"/); // MNQ card intact
   });
   it("three charts MNQ ES MES + NQ link, proxies labeled", () => {
     assert.match(chart, /three-charts-panel/);
