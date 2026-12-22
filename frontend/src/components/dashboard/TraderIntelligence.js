@@ -96,6 +96,12 @@ export default function TraderIntelligence() {
     () => localStorage.getItem("enforcer_hands_free") === "1"
   );
   const [greetingSignal, setGreetingSignal] = useState(0);
+  // Immersive living characters (founder Dec 21, 2026): pressing a
+  // face expands that character large over the dashboard (dashboard
+  // stays visible behind a translucent backdrop) — sitting across
+  // from the AI, not a picture over a chat box. Minimize returns to
+  // the dock panel without ending the conversation.
+  const [immersive, setImmersive] = useState(false);
   const [pendingCommand, setPendingCommand] = useState(null);
   const [commandAccount, setCommandAccount] = useState(null);
   const [commandBusy, setCommandBusy] = useState(false);
@@ -660,6 +666,7 @@ export default function TraderIntelligence() {
     openRef.current = true;
     slotRef.current = "trader";
     setOpen(true);
+    setImmersive(true);
     setSlot("trader");
     const greeting = lang === "es"
       ? "Soy EL EJECUTOR. Te escucho — pregúntame natural, o di muéstrame los indicadores."
@@ -679,8 +686,11 @@ export default function TraderIntelligence() {
     unlockSpeech();
     if (slot === "teacher" && teacherHandsFree) {
       setTeacherStop((n) => n + 1);
+      setImmersive(false);
       return;
     }
+    setOpen(true);
+    setImmersive(true);
     setSlot("teacher");
     setTeacherWake((n) => n + 1);
   };
@@ -793,10 +803,21 @@ export default function TraderIntelligence() {
       className="fixed right-[14px] bottom-[76px] md:bottom-6 z-[10000] flex max-w-[calc(100vw-28px)] flex-col items-end gap-2"
       data-testid="trader-intelligence-dock"
     >
+      {open && immersive && (
+        <div
+          className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-[2px]"
+          data-testid="immersive-character-backdrop"
+          aria-hidden="true"
+          onClick={() => setImmersive(false)}
+        />
+      )}
       {open && (
         <section
-          className="w-[min(370px,92vw)] max-h-[calc(100dvh-170px)] overflow-y-auto rounded-md border border-[#d4af37]/60 bg-[#0D0D0F] p-3 shadow-2xl"
+          className={immersive
+            ? "immersive-character fixed inset-x-3 top-3 bottom-3 z-[10001] overflow-y-auto rounded-xl border border-[#d4af37]/70 bg-[#0D0D0F]/95 p-4 shadow-2xl md:inset-x-auto md:left-1/2 md:top-6 md:bottom-6 md:w-[min(880px,94vw)] md:-translate-x-1/2"
+            : "w-[min(370px,92vw)] max-h-[calc(100dvh-170px)] overflow-y-auto rounded-md border border-[#d4af37]/60 bg-[#0D0D0F] p-3 shadow-2xl"}
           data-testid="trader-intelligence-panel"
+          data-immersive={immersive ? "true" : "false"}
           aria-label={t.title}
         >
           <div className="flex items-start justify-between gap-2">
@@ -863,6 +884,52 @@ export default function TraderIntelligence() {
               ))}
             </div>
           </div>
+
+          {immersive && (
+            <div className="mt-3 flex flex-col items-center gap-2 text-center" data-testid="immersive-character-hero">
+              <span className="relative inline-block">
+                <img
+                  src={slot === "teacher" ? TEACHER_AVATAR_SRC : ENFORCER_AVATAR_SRC}
+                  alt={slot === "teacher" ? TEACHER_AVATAR_ALT : ENFORCER_AVATAR_ALT}
+                  data-testid="immersive-character-portrait"
+                  className={`avatar-alive ${slot === "teacher" ? "avatar-alive--teacher" : `avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}`} h-40 w-40 rounded-full object-cover object-top ring-4 motion-reduce:animate-none md:h-56 md:w-56 ${slot === "teacher" ? "ring-[#d4af37]/80" : speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#34C759]/70"}`}
+                />
+                {slot === "trader" && (
+                  <MouthOverlay testId="immersive-character-mouth"
+                    state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                    viseme={viseme} />
+                )}
+              </span>
+              <p className="text-base font-black tracking-widest text-white">
+                {slot === "teacher" ? t.teacherSlot : t.title}
+              </p>
+              <p className="text-[0.65rem] font-bold tracking-wider text-zinc-400" aria-live="polite">
+                {avatarStatus} · {t.paperOnly}
+              </p>
+              <div className="flex flex-wrap justify-center gap-1.5" data-testid="immersive-character-controls">
+                <button type="button" data-testid="immersive-wake"
+                  onClick={() => { if (slot === "teacher") { unlockSpeech(); setTeacherWake((n) => n + 1); } else wakeEnforcer(); }}
+                  className="rounded-full border border-[#34C759]/70 px-3 py-1.5 text-[0.65rem] font-black tracking-widest text-[#34C759]">
+                  {lang === "es" ? "DESPERTAR / HABLAR" : "WAKE / TALK"}
+                </button>
+                <button type="button" data-testid="immersive-interrupt"
+                  onClick={() => { try { stopCharacterSpeech(); setViseme(REST_VISEME); } catch (e) { /* noop */ } setSpeaking(false); speakingRef.current = false; if (slot === "teacher") setTeacherStop((n) => n + 1); }}
+                  className="rounded-full border border-amber-400/70 px-3 py-1.5 text-[0.65rem] font-black tracking-widest text-amber-300">
+                  {lang === "es" ? "INTERRUMPIR" : "INTERRUPT"}
+                </button>
+                <button type="button" data-testid="immersive-minimize"
+                  onClick={() => setImmersive(false)}
+                  className="rounded-full border border-white/25 px-3 py-1.5 text-[0.65rem] font-black tracking-widest text-zinc-200">
+                  {lang === "es" ? "MINIMIZAR" : "MINIMIZE"}
+                </button>
+                <button type="button" data-testid="immersive-close"
+                  onClick={() => { exitWalkthrough(); stopConversation(false); setTeacherStop((n) => n + 1); setImmersive(false); setOpen(false); }}
+                  className="rounded-full border border-red-400/60 px-3 py-1.5 text-[0.65rem] font-black tracking-widest text-red-300">
+                  {lang === "es" ? "CERRAR" : "CLOSE"}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Two characters side by side — switch without losing
               the conversation (shared history, panels stay mounted) */}
@@ -1367,7 +1434,7 @@ export default function TraderIntelligence() {
 
       <button
         onClick={() => {
-          if (open) { exitWalkthrough(); stopConversation(false); setOpen(false); }
+          if (open) { exitWalkthrough(); stopConversation(false); setImmersive(false); setOpen(false); }
           else wakeEnforcer();
         }}
         data-testid="trader-intelligence-toggle"
