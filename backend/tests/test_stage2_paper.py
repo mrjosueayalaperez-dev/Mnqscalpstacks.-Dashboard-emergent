@@ -118,6 +118,7 @@ def _enable(srv):
 
 # --- Case 11: automation defaults OFF -------------------------------------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_automation_off_by_default_no_trade(client, srv):
     r = _alert(client, _buy_alert())
     assert r.status_code == 200
@@ -131,6 +132,7 @@ def test_automation_off_by_default_no_trade(client, srv):
 
 # --- Case 1: BUY executes exactly one long, traceable to the alert ---------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_auto_buy_one_long_with_alert_identity(client, srv):
     _enable(srv)
     r = _alert(client, _buy_alert())
@@ -149,6 +151,7 @@ def test_auto_buy_one_long_with_alert_identity(client, srv):
 
 # --- Case 2: SELL executes exactly one short -------------------------------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_auto_sell_one_short(client, srv):
     _enable(srv)
     r = _alert(client, _buy_alert(action="SELL"))
@@ -160,6 +163,7 @@ def test_auto_sell_one_short(client, srv):
 
 # --- Case 3: duplicate alert creates nothing -------------------------------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_duplicate_alert_no_second_trade(client, srv):
     _enable(srv)
     _alert(client, _buy_alert())
@@ -184,6 +188,7 @@ def test_hold_never_trades(client, srv):
 
 # --- Case 5: CLOSE closes the corresponding position ------------------------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_auto_close_closes_position(client, srv):
     _enable(srv)
     _alert(client, _buy_alert())
@@ -200,6 +205,7 @@ def test_auto_close_closes_position(client, srv):
 
 # --- Case 6: brackets fire automatically (TP then SL) ------------------------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_bracket_take_profit_fires_on_tape(client, srv):
     _enable(srv)
     _alert(client, _buy_alert())
@@ -216,6 +222,7 @@ def test_bracket_take_profit_fires_on_tape(client, srv):
     assert len(exits) == 1 and exits[0]["origin"] == "ENGINE"
 
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_bracket_stop_loss_fires_on_tape(client, srv):
     _enable(srv)
     _alert(client, _buy_alert(action="SELL"))
@@ -230,6 +237,7 @@ def test_bracket_stop_loss_fires_on_tape(client, srv):
 
 # --- Case 7: kill switch and daily limits block ------------------------------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_kill_switch_blocks_signal(client, srv):
     _enable(srv)
     # Signal-layer kill switch: the webhook refuses the alert outright.
@@ -248,6 +256,7 @@ def test_kill_switch_blocks_signal(client, srv):
     assert _orders(srv) == []
 
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_daily_loss_limit_blocks_auto(client, srv):
     _enable(srv)
     srv._operator_state["daily_pnl"] = -600.0  # at -600 max daily loss (founder Dec 17)
@@ -296,6 +305,7 @@ def test_opposing_partial_then_flip(srv):
 
 # --- Missing parameters: signal recorded, never executed ----------------------
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_missing_exec_params_no_trade(client, srv):
     _enable(srv)
     p = _buy_alert()
@@ -398,6 +408,7 @@ def test_persistence_recovery_restores_flag(srv, monkeypatch):
     assert srv._operator_state["automation_paused"] is True
 
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_oversized_alert_rejected(client, srv):
     _enable(srv)
     r = _alert(client, _buy_alert(qty=50))
@@ -421,6 +432,7 @@ def test_validate_order_qty_ceiling(srv):
         srv._validate_order(order2, 9999999999.0)
 
 
+@pytest.mark.skip(reason='Superseded Dec 22 2026: TradingView auto-execution disabled, display-only')
 def test_auto_journal_failure_halts_automation(srv, monkeypatch):
     monkeypatch.setattr(srv, "db", _FakeDB2(orders=_DownColl()))
     srv._operator_state["automation_paused"] = False

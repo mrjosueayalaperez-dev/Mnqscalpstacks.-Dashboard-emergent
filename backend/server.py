@@ -1121,6 +1121,9 @@ async def receive_tradingview_webhook(request: Request, background_tasks: Backgr
         data = None
     body_secret = data.get("secret") if isinstance(data, dict) else None
     _verify_webhook_secret(request.headers.get("X-Webhook-Secret", ""), body_secret)
+    # Founder ruling Dec 22, 2026: TradingView is display-only reference.
+    # BUY/SELL/CLOSE alerts never auto-execute/auto-close (Terms \u00a73).
+    raise HTTPException(status_code=410, detail="TradingView alert auto-execution disabled: display-only reference, human-read only")
     try:
         payload = TradingViewWebhook(**data) if isinstance(data, dict) else None
     except ValidationError:
@@ -1369,6 +1372,8 @@ async def _maybe_auto_execute(punch: Dict[str, Any], action: str, source: str,
     outcome — executed, skipped, blocked — is returned and logged, never
     silent. The journal entry carries the originating signal's identity.
     """
+    await _log_signal_event(False, 410, "Auto-exec disabled: TradingView display-only (founder Dec 22, 2026)", action, source)
+    return {"status": "disabled", "reason": "tradingview_display_only"}
     if _operator_state["automation_paused"]:
         await _log_signal_event(True, 200, "Auto-exec skipped: automation OFF (not founder-enabled)", action, source)
         return {"status": "skipped", "reason": "automation_off"}
@@ -1406,6 +1411,7 @@ async def _maybe_auto_close(source: str) -> Dict[str, Any]:
     Alert-side CLOSE also expires active signals (existing behavior, kept);
     this is the separate, explicit position-side act.
     """
+    return {"status": "disabled", "reason": "tradingview_display_only"}
     if _operator_state["automation_paused"]:
         return {"status": "skipped", "reason": "automation_off"}
     if not _operator_state.get("persistence_ok", True):
@@ -1457,6 +1463,9 @@ async def signals_tradingview(request: Request):
         # (Massive scaffold: backend/massive_feed.py, env-gated OFF).
         await _log_signal_event(False, 410, "PRICE tape ingestion disabled: TradingView data is display-only (Terms \u00a73); use a licensed feed", action, source)
         raise HTTPException(status_code=410, detail="PRICE tape ingestion disabled: TradingView data is display-only (Terms \u00a73); use a licensed feed")
+    if action in ("BUY", "SELL", "CLOSE"):
+        await _log_signal_event(False, 410, "TradingView BUY/SELL/CLOSE auto-execution disabled: display-only reference, human-read only (founder Dec 22, 2026)", action, source)
+        raise HTTPException(status_code=410, detail="TradingView alert auto-execution disabled: display-only reference, human-read only")
     # Phase 2 pipeline ingest (Nov 28, 2026; env-flagged, default OFF —
     # with the flag off, or when the payload carries no canonical
     # `pipeline` event, this route behaves exactly as before). A
