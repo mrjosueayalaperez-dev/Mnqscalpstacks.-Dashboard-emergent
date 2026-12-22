@@ -182,7 +182,7 @@ const IndicatorPanel = ({ indicators, onToggle }) => (
  * paid plans do not change widget data (delayed only; CME futures not
  * in anonymous embeds), so NO webhook/price ingestion into the tape.
  * Dashboard tape stays Yahoo DELAYED/STALE-labeled; embed is CFD proxy.
- * Buttons open his MNQ.SCALP.STACKS layout / CME_MINI:MNQ1! in TV.
+ * Buttons open his MNQ.SCALP.STACKS layout / CME_MINI:ES1! in TV.
  */
 const TradingViewLivePanel = ({ tick }) => (
   <div className="px-3 py-3 border-b border-[#34C759]/40 bg-[#34C759]/[0.07]" data-testid="tv-live-panel">
@@ -220,7 +220,7 @@ const ThreeChartsPanel = ({ indicators }) => (
   <div className="border-b border-white/10 bg-black/40" data-testid="three-charts-panel">
     <div className="flex flex-wrap items-center gap-2 px-3 py-2">
       <span className="text-xs font-black tracking-[0.2em] text-white">THREE CHARTS · MNQ + ES + MES</span>
-      <span className="text-[0.65rem] font-mono text-zinc-400">EMA8 blue · EMA21 white · VWAP red · embeds = CFD proxy, NOT CME futures · paper = MNQ only</span>
+      <span className="text-[0.65rem] font-mono text-zinc-400">EMA8 blue · EMA21 white · VWAP red · ES/MES = SPX500 CFD proxy · MNQ card = US100 cash CFD proxy (Nasdaq cash, intentional) · NOT CME futures · paper = MNQ only · ES/MES = proxy SPX500 · tarjeta MNQ = proxy US100 cash (Nasdaq)</span>
       <a href={TV_NQ_URL} target="_blank" rel="noopener noreferrer" data-testid="tv-open-nq"
         className="px-2 py-1 rounded-sm border border-white/25 text-zinc-200 text-[0.65rem] font-black tracking-wider hover:bg-white/10">
         NQ LIVE CME ↗
