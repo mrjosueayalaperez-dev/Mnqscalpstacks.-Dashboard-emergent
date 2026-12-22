@@ -821,9 +821,7 @@ export default function TraderIntelligence() {
                   src={ENFORCER_AVATAR_SRC}
                   alt={ENFORCER_AVATAR_ALT}
                   data-testid="enforcer-avatar"
-                  className={`h-14 w-14 rounded-full object-cover ${
-                    speaking ? "animate-pulse" : ""
-                  } motion-reduce:animate-none`}
+                  className={`avatar-alive avatar-alive--enforcer avatar-alive--${pendingCommand ? "thinking" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"} h-14 w-14 rounded-full object-cover motion-reduce:animate-none`}
                 />
                 <MouthOverlay
                   testId="enforcer-avatar-mouth"
@@ -877,7 +875,7 @@ export default function TraderIntelligence() {
               className="flex flex-col items-center gap-0.5"
             >
               <img src={TEACHER_AVATAR_SRC} alt={TEACHER_AVATAR_ALT}
-                className={`h-11 w-11 rounded-full object-cover object-top ring-2 ${slot === "teacher" ? "ring-[#d4af37]" : "ring-[#1e3a5f] opacity-70"}`} />
+                className={`avatar-alive avatar-alive--teacher h-11 w-11 rounded-full object-cover object-top ring-2 motion-reduce:animate-none ${slot === "teacher" ? "ring-[#d4af37]" : "ring-[#1e3a5f] opacity-70"}`} />
               <span className="text-[0.55rem] font-black tracking-widest text-[#f0d27a]">TEACHER</span>
             </button>
             <span className="text-[0.6rem] font-black text-zinc-500">⇄</span>
@@ -890,7 +888,7 @@ export default function TraderIntelligence() {
             >
               <span className="relative inline-block shrink-0">
                 <img src={ENFORCER_AVATAR_SRC} alt={ENFORCER_AVATAR_ALT}
-                  className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
+                  className={`avatar-alive avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"} h-11 w-11 shrink-0 rounded-full object-cover ring-2 motion-reduce:animate-none ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
                 <MouthOverlay small testId="enforcer-duo-mouth"
                   state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                   viseme={viseme} />
@@ -1381,7 +1379,7 @@ export default function TraderIntelligence() {
             src={ENFORCER_AVATAR_SRC}
             alt={ENFORCER_AVATAR_ALT}
             data-testid="enforcer-avatar-toggle"
-            className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 ${
+            className={`avatar-alive avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"} h-11 w-11 shrink-0 rounded-full object-cover ring-2 motion-reduce:animate-none ${
               speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
             }`}
           />
@@ -1394,7 +1392,7 @@ export default function TraderIntelligence() {
           src={TEACHER_AVATAR_SRC}
           alt={TEACHER_AVATAR_ALT}
           data-testid="teacher-avatar-toggle"
-          className="h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80"
+          className="avatar-alive avatar-alive--teacher h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80 motion-reduce:animate-none"
         />
         {t.teacherSlot}
       </button>

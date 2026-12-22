@@ -432,7 +432,7 @@ export default function TeacherIntelligence({
             src={TEACHER_AVATAR_SRC}
             alt={TEACHER_AVATAR_ALT}
             data-testid="teacher-avatar"
-            className={`h-14 w-14 rounded-full object-cover object-top ${speaking ? "animate-pulse" : ""} motion-reduce:animate-none`}
+            className={`avatar-alive avatar-alive--teacher avatar-alive--${faceState} h-14 w-14 rounded-full object-cover object-top motion-reduce:animate-none`}
           />
           <MouthOverlay testId="teacher-avatar-mouth" state={faceState} viseme={viseme} />
           <span aria-hidden="true" data-testid="teacher-avatar-dot"

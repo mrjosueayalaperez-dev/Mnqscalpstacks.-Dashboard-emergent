@@ -260,18 +260,19 @@ export function MouthOverlay({ state, viseme, testId, small }) {
       data-testid={testId}
       data-mouth-state={state}
       data-viseme={v.label}
-      className="pointer-events-none absolute overflow-hidden rounded-full"
+      className="avatar-alive-mouth pointer-events-none absolute overflow-hidden rounded-full"
       style={{
         left: "50%",
         bottom: small ? "9px" : "11px",
         width: `${width}px`,
         height: `${height}px`,
-        transform: "translateX(-50%)",
+        /* avatar-alive jaw: viseme drops + stretches the mouth as it speaks */
+        transform: `translateX(-50%) translateY(${(v.open * 1.6).toFixed(2)}px) scaleY(${(0.78 + v.open * 0.5).toFixed(3)})`,
         background:
           "radial-gradient(ellipse at 50% 35%, #7a2e2e 0%, #4a1414 55%, #1a0505 100%)",
         boxShadow:
           "inset 0 1px 1px rgba(255,255,255,0.55), 0 0 0 1px rgba(0,0,0,0.35)",
-        transition: "width 70ms ease-out, height 70ms ease-out",
+        transition: "width 70ms ease-out, height 70ms ease-out, transform 70ms ease-out",
       }}
     >
       {/* upper teeth strip, visible as the mouth opens */}
