@@ -426,3 +426,23 @@ input:focus, select:focus, textarea:focus {
     transition: none !important;
   }
 }
+
+/* immersive-character (founder Dec 21, 2026): press a face and the
+   character expands large over the dashboard, which stays visible
+   behind the translucent backdrop. Entrance = wake-up rise/glow;
+   portrait movement itself is avatar-alive (character-matched). */
+@keyframes immersive-character-wake {
+  0% { opacity: 0; transform: translateY(18px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.immersive-character { animation: immersive-character-wake 0.45s ease-out; }
+@media (min-width: 768px) {
+  @keyframes immersive-character-wake-md {
+    0% { opacity: 0; transform: translate(-50%, 18px) scale(0.97); }
+    100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  }
+  .immersive-character { animation-name: immersive-character-wake-md; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .immersive-character { animation: none; }
+}
