@@ -13,7 +13,7 @@ import {
   buildTeacherFallbackAnswer,
 } from "./teacherRoles";
 import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel, aiRouteLabel } from "./characterVoice";
-import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
+import { MouthOverlay, FaceOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
 import { recordFeedback } from "./learningLoop";
 import { classifyIntent } from "./conversationFocus";
 
@@ -434,6 +434,7 @@ export default function TeacherIntelligence({
             data-testid="teacher-avatar"
             className={`avatar-alive avatar-alive--teacher avatar-alive--${faceState} h-14 w-14 rounded-full object-cover object-top motion-reduce:animate-none`}
           />
+          <FaceOverlay testId="teacher-face-v4" state={faceState} character="teacher" viseme={viseme} />
           <MouthOverlay testId="teacher-avatar-mouth" state={faceState} viseme={viseme} />
           <span aria-hidden="true" data-testid="teacher-avatar-dot"
             className={`absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-[#0a1628] ${listening ? "bg-amber-400" : speaking ? "bg-[#d4af37]" : handsFree ? "bg-emerald-400" : "bg-zinc-500"}`} />

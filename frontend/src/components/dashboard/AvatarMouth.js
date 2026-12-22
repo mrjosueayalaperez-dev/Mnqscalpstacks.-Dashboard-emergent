@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { expressionFor } from "./facialIntelligence";
 import {
   voiceProfile,
   adjustedRate,
@@ -280,6 +281,51 @@ export function MouthOverlay({ state, viseme, testId, small }) {
         className="absolute left-[12%] right-[12%] top-0 rounded-b-full bg-white/85"
         style={{ height: `${Math.min(3, height * 0.32)}px` }}
       />
+    </span>
+  );
+}
+
+/**
+ * V4 face overlay: blink lids, gaze pupils, brows, head cue over
+ * the portrait. Sits beside MouthOverlay inside the same
+ * relative avatar wrapper; pointer-events none; reduced-motion
+ * respected. Positions are percentages so dock + immersive
+ * sizes share one component.
+ */
+export function FaceOverlay({ state, character, viseme, testId }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 120);
+    return () => window.clearInterval(id);
+  }, []);
+  const reduced = typeof window !== "undefined" && window.matchMedia
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const ex = expressionFor({ state, character, viseme, nowMs: now, reducedMotion: reduced });
+  const lid = Math.round(ex.blink * 100);
+  const eye = (left) => (
+    <span key={left} aria-hidden="true" className="absolute overflow-hidden rounded-full"
+      style={{ left, top: "34%", width: "13%", height: "7%",
+               background: "rgba(255,255,255,0.16)" }}>
+      <span className="absolute rounded-full bg-black/80"
+        style={{ left: `${38 + ex.gaze.x * 22}%`, top: `${30 + ex.gaze.y * 25}%`,
+                 width: "34%", height: "62%", transition: "left 140ms, top 140ms" }} />
+      <span className="absolute inset-x-0 top-0 bg-black/55"
+        style={{ height: `${lid}%` }} />
+    </span>
+  );
+  const brow = (left, flip) => (
+    <span key={left} aria-hidden="true" className="absolute rounded-full bg-black/60"
+      style={{ left, top: `${27 - ex.brow.lift * 2.2}%`, width: "16%", height: "2.4%",
+               transform: `rotate(${(flip ? -1 : 1) * ex.brow.angle}deg)`,
+               transition: "top 160ms, transform 160ms" }} />
+  );
+  return (
+    <span aria-hidden="true" data-testid={testId || "face-overlay-v4"}
+      data-face-state={ex.state} data-character={ex.character}
+      className="pointer-events-none absolute inset-0"
+      style={{ transform: `rotate(${ex.head.tilt}deg) translateY(${ex.head.nod}px)`,
+               transition: "transform 120ms ease-out" }}>
+      {brow("24%", false)}{brow("60%", true)}{eye("27%")}{eye("62%")}
     </span>
   );
 }

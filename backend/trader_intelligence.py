@@ -2294,6 +2294,20 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
             "any_question": True,
             "advanced_intelligence_v2": True,
             "advanced_intelligence_v3": True,
+            "intelligence_v4": True,
+            "gateway_evidence": {
+                "gateway_enabled": gateway_enabled(),
+                "ai_configured": ai_configured,
+                "route_labels": ["ai_first", "answer_cache",
+                                 "scripted_exact_fact",
+                                 "scripted_fallback_ai_unavailable",
+                                 "scripted_fallback_budget_*",
+                                 "scripted_fallback_queue"],
+                "fallback_labeled": True,
+                "claim_rule": "AI-first only when route=ai_first "
+                              "in the chat response; otherwise the "
+                              "labeled scripted fallback is shown.",
+            },
             "ai_first": True,
             "exact_fact_scripted_intents": sorted(EXACT_FACT_INTENTS),
             "ask_anything": ASK_ANYTHING,
@@ -2501,6 +2515,22 @@ def build_trader_router(db: Any, get_current_user, context_fn: ContextFn,
                     else role, 0, _intent),
                 "scale": budget_status(user_id)}
 
+
+    @router.get("/cross-device")
+    async def cross_device_get(request: Request):
+        """Own cross-device memory only — per-user isolation."""
+        user = await get_current_user(request, db)
+        import cross_device_memory as _cd
+        return _cd.get_cross_device(str(user.get("user_id") or "unknown"))
+
+    @router.put("/cross-device")
+    async def cross_device_put(body: Dict[str, Any], request: Request):
+        """Store own preferences/history; strategy/risk keys are
+        stripped server-side and can never be set from here."""
+        user = await get_current_user(request, db)
+        import cross_device_memory as _cd
+        return _cd.put_cross_device(
+            str(user.get("user_id") or "unknown"), body)
 
     @router.post("/feedback")
     async def trader_feedback(body: Dict[str, Any], request: Request):

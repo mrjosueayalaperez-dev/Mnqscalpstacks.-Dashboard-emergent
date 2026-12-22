@@ -26,7 +26,8 @@ import {
 import TeacherIntelligence from "./TeacherIntelligence";
 import { TEACHER_AVATAR_SRC, TEACHER_AVATAR_ALT } from "./teacherRoles";
 import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel, aiRouteLabel } from "./characterVoice";
-import { MouthOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
+import { MouthOverlay, FaceOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
+import { mergeMemory } from "./crossDeviceMemory";
 import { recordFeedback, learnFromTurn, loadPreferences, savePreferences } from "./learningLoop";
 import { classifyIntent, isOpenQuestion } from "./conversationFocus";
 
@@ -134,6 +135,39 @@ export default function TraderIntelligence() {
   useEffect(() => {
     try { localStorage.setItem("enforcer_history", JSON.stringify(history.slice(-12))); }
     catch (e) { /* storage full/blocked: thread still lives in memory */ }
+  }, [history]);
+
+  // V4 cross-device: merge authenticated server memory once on
+  // mount (phone <-> desktop continuity), then push merged
+  // preferences/history back. Preferences/history only — the
+  // merge strips strategy/risk/permission keys both sides.
+  const crossDeviceLoadedRef = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    axios.get(`${API}/trader-intelligence/cross-device`,
+      { withCredentials: true, timeout: 7000 })
+      .then((res) => {
+        if (!alive || crossDeviceLoadedRef.current) return;
+        crossDeviceLoadedRef.current = true;
+        const merged = mergeMemory(
+          { preferences: loadPreferences(), history },
+          res.data || {});
+        savePreferences(merged.preferences);
+        if (merged.history.length) setHistory(merged.history);
+      })
+      .catch(() => { crossDeviceLoadedRef.current = true; });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!crossDeviceLoadedRef.current || !history.length) return undefined;
+    const id = window.setTimeout(() => {
+      axios.put(`${API}/trader-intelligence/cross-device`,
+        { preferences: { ...loadPreferences(), updated_at: new Date().toISOString() },
+          history: history.slice(-12) },
+        { withCredentials: true, timeout: 7000 }).catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(id);
   }, [history]);
 
   const pickLang = useCallback((code) => {
@@ -852,6 +886,9 @@ export default function TraderIntelligence() {
                   data-testid="enforcer-avatar"
                   className={`avatar-alive avatar-alive--enforcer avatar-alive--${pendingCommand ? "thinking" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"} h-14 w-14 rounded-full object-cover motion-reduce:animate-none`}
                 />
+                <FaceOverlay testId="enforcer-face-v4" character="enforcer"
+                  state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                  viseme={viseme} />
                 <MouthOverlay
                   testId="enforcer-avatar-mouth"
                   state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
@@ -914,6 +951,10 @@ export default function TraderIntelligence() {
                   data-testid="immersive-character-portrait"
                   className={`avatar-alive ${slot === "teacher" ? "avatar-alive--teacher" : `avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}`} h-40 w-40 rounded-full object-cover object-top ring-4 motion-reduce:animate-none md:h-56 md:w-56 ${slot === "teacher" ? "ring-[#d4af37]/80" : speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#34C759]/70"}`}
                 />
+                <FaceOverlay testId="immersive-face-v4"
+                  character={slot === "teacher" ? "teacher" : "enforcer"}
+                  state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                  viseme={viseme} />
                 {slot === "trader" && (
                   <MouthOverlay testId="immersive-character-mouth"
                     state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}

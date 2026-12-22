@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { STATUS_COPY } from "@/lib/statusCopy";
+import { explainAgent } from "./agentExplain";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -14,6 +15,7 @@ export default function AgentContextPanel() {
   const [lang, setLang] = useState("en");
   const [ctx, setCtx] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState(null);
   const t = STATUS_COPY[lang];
 
   useEffect(() => {
@@ -81,9 +83,12 @@ export default function AgentContextPanel() {
               <li key={agent.agent_id}
                   className="flex items-center justify-between gap-3 py-2"
                   data-testid={`agent-row-${agent.agent_id}`}>
-                <span className="min-w-0 truncate text-xs text-zinc-200">
+                <button type="button" data-testid={`agent-explain-${agent.agent_id}`}
+                  aria-expanded={selected === agent.agent_id}
+                  onClick={() => setSelected(selected === agent.agent_id ? null : agent.agent_id)}
+                  className="min-w-0 truncate text-left text-xs text-zinc-200 underline-offset-2 hover:underline">
                   {(agent.label && agent.label[lang]) || agent.agent_id}
-                </span>
+                </button>
                 <span className="flex shrink-0 items-center gap-2">
                   <span className="text-[0.65rem] font-mono text-zinc-500">
                     {agent.record_count} {t.records}
@@ -114,6 +119,35 @@ export default function AgentContextPanel() {
                 : ""}
             </p>
           )}
+          {selected && (() => {
+            const ex = explainAgent(
+              (ctx.agents || []).find((a) => a.agent_id === selected), ctx, lang);
+            return (
+              <div data-testid="agent-explain-detail"
+                className="mt-3 rounded-md border border-[#34C759]/30 bg-black/40 p-3 text-xs leading-relaxed text-zinc-300">
+                <p className="font-black text-white">{ex.title} · {ex.status}</p>
+                <p>{ex.identity}</p>
+                <p className={ex.healthy ? "text-[#34C759]" : "text-amber-400"}>{ex.verdict}</p>
+                <p>{lang === "es" ? "Registros" : "Records"}: {ex.record_count}
+                  {" · "}{Object.entries(ex.classifications).map(([k, v]) => `${k}×${v}`).join(", ") || "—"}</p>
+                {ex.evidence_available ? ex.evidence.map((e, i) => (
+                  <p key={i} className="font-mono text-[0.65rem] text-zinc-400">
+                    {e.classification} · {e.at || "—"}{e.refs.length ? ` · ${e.refs.join("; ")}` : ""}
+                    {e.note ? ` — ${e.note}` : ""}
+                  </p>)) : (
+                  <p className="text-amber-400">{lang === "es"
+                    ? "Evidencia no disponible en este ciclo — no es validación."
+                    : "Evidence unavailable this cycle — that is not validation."}</p>)}
+                {ex.missing.length > 0 && <p>{lang === "es" ? "Falta" : "Missing"}: {ex.missing.join("; ")}</p>}
+                <p>{lang === "es" ? "Depende de" : "Depends on"}: {ex.dependencies.join(", ") || "—"}
+                  {ex.discrepancies.length ? ` · ${lang === "es" ? "Discrepancias" : "Discrepancies"}: ${ex.discrepancies.join(", ")}` : ""}</p>
+                <p>{ex.consequence}</p>
+                <p>{lang === "es" ? "Próxima verificación" : "Next verification"}: {ex.next_verification}</p>
+                <p className="text-[0.65rem] text-zinc-500">
+                  {ctx.generated_at} · trade_permission=false · supporting-only</p>
+              </div>
+            );
+          })()}
           <p className="mt-2 border-t border-white/5 pt-2 text-[0.65rem] leading-relaxed text-zinc-500">
             {t.riskLine}
           </p>
