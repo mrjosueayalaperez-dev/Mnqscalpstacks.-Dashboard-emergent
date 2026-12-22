@@ -868,7 +868,18 @@ export default function TraderIntelligence() {
               </p>
               </div>
             </div>
-            <div className="flex shrink-0 overflow-hidden rounded-sm border border-white/15">
+            <div className="flex shrink-0 flex-col items-end gap-2">
+              <button
+                type="button"
+                data-testid="character-close-x"
+                aria-label={lang === "es" ? "Cerrar ventana del personaje" : "Close character window"}
+                title={lang === "es" ? "Cerrar" : "Close"}
+                onClick={() => { exitWalkthrough(); stopConversation(false); setTeacherStop((n) => n + 1); setImmersive(false); setOpen(false); }}
+                className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-red-400/80 bg-red-500/15 text-3xl font-black leading-none text-red-200 shadow-lg transition hover:bg-red-500/30 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+              >
+                ×
+              </button>
+            <div className="flex overflow-hidden rounded-sm border border-white/15">
               {["en", "es"].map((code) => (
                 <button
                   key={code}
@@ -882,6 +893,7 @@ export default function TraderIntelligence() {
                   {code.toUpperCase()}
                 </button>
               ))}
+            </div>
             </div>
           </div>
 
