@@ -144,6 +144,11 @@ function visemeForChar(ch) {
 function visemeForWord(word) {
   const w = String(word || "").toLowerCase().replace(/[^a-záéíóúñü]/g, "");
   if (!w) return REST_VISEME;
+  // V4 phoneme digraphs: shape follows sound, not just letters.
+  if (/^(sh|ch|j|g[eéií])/.test(w)) return VISEMES.round;
+  if (/^th/.test(w)) return VISEMES.teeth;
+  if (/^(oo|ou|ow)/.test(w)) return VISEMES.round;
+  if (/^(ee|ea)/.test(w)) return VISEMES.wide;
   if (/^[bp]/.test(w)) return VISEMES.closed;
   let best = null;
   for (const ch of w) {
@@ -314,4 +319,16 @@ function gatewayErrorLabel(err, lang) {
   return "gateway: unreachable";
 }
 
-module.exports = { VOICE_PROFILES, voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten, REST_VISEME, VISEMES, visemeForChar, visemeForWord, visemeAtChar, visemeTimeline, chunkForSpeech, pickVoice, rankedVoices, aiRouteLabel, gatewayErrorLabel };
+/** V4: classify speech/mic failures so UI copy is honest and
+ * specific (denied vs unsupported vs blocked vs interrupted). */
+function classifySpeechError(kind) {
+  const k = String(kind || "").toLowerCase();
+  if (["interrupted", "canceled", "cancelled"].includes(k)) return "interrupted";
+  if (k === "not-allowed" || k === "service-not-allowed") return "mic_denied";
+  if (k === "unsupported" || k === "audio-capture") return "unsupported";
+  if (k === "blocked" || k === "synthesis-unavailable") return "blocked";
+  if (k === "no-speech") return "no_speech";
+  return "error";
+}
+
+module.exports = { VOICE_PROFILES, classifySpeechError, voiceProfile, parseVoiceMetaCommand, adjustedRate, VOICE_COPY, shouldRelisten, REST_VISEME, VISEMES, visemeForChar, visemeForWord, visemeAtChar, visemeTimeline, chunkForSpeech, pickVoice, rankedVoices, aiRouteLabel, gatewayErrorLabel };

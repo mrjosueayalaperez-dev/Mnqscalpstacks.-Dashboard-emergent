@@ -1,0 +1,75 @@
+/**
+ * Facial intelligence V4 (founder Dec 22, 2026): pure expression
+ * logic layered over the existing portrait + MouthOverlay.
+ * Blink/gaze/brow/head cues per state and character. Teacher is
+ * warmer (brows up, gaze toward student); Enforcer is firmer
+ * (brows level/down in watch, gaze steady). No paid service, no
+ * camera, no facial recognition — deterministic animation only.
+ * CommonJS for node --test.
+ */
+const STATES = ["idle", "listening", "thinking", "speaking", "confirm"];
+
+function normalizeState(state) {
+  return STATES.includes(state) ? state : "idle";
+}
+
+/** Deterministic blink: closed for ~140ms every 2.4–4.8s.
+ * `nowMs` + `seed` (per character) so the pair never blink in
+ * lockstep. Reduced-motion callers pass reduced=true. */
+function blinkAt(nowMs, seed, reduced) {
+  if (reduced) return 0;
+  const t = Math.max(0, Number(nowMs) || 0) + (Number(seed) || 0) * 977;
+  const cycle = 2400 + ((Number(seed) || 0) % 5) * 600; // 2.4–4.8s
+  const phase = t % cycle;
+  if (phase < 70) return phase / 70; // closing
+  if (phase < 140) return 1 - (phase - 70) / 70; // opening
+  return 0;
+}
+
+/** Gaze direction -1..1. Listening locks on the speaker,
+ * thinking looks up-aside, speaking holds eye contact with
+ * small natural drift, idle wanders slowly. */
+function gazeFor(state, nowMs, seed) {
+  const s = normalizeState(state);
+  const t = (Number(nowMs) || 0) / 1000 + (Number(seed) || 0);
+  if (s === "listening") return { x: 0.08 * Math.sin(t * 0.9), y: 0.05 };
+  if (s === "thinking" || s === "confirm") return { x: 0.45, y: -0.4 };
+  if (s === "speaking") return { x: 0.18 * Math.sin(t * 0.7), y: 0.1 * Math.sin(t * 0.5 + 1) };
+  return { x: 0.35 * Math.sin(t * 0.23), y: 0.15 * Math.sin(t * 0.31 + 2) };
+}
+
+/** Brow pose: lift -1..1 (up positive), angle deg (inner-down
+ * positive = firmer). Character identity preserved. */
+function browFor(state, character) {
+  const s = normalizeState(state);
+  const enforcer = character === "enforcer";
+  if (s === "listening") return { lift: enforcer ? 0.25 : 0.55, angle: enforcer ? 4 : -3 };
+  if (s === "thinking" || s === "confirm") return { lift: enforcer ? -0.35 : -0.1, angle: enforcer ? 10 : 5 };
+  if (s === "speaking") return { lift: enforcer ? 0.1 : 0.4, angle: enforcer ? 6 : -2 };
+  return { lift: enforcer ? 0 : 0.2, angle: enforcer ? 5 : 0 };
+}
+
+/** Head cue layered on avatar-alive sway: tilt/turn deg. */
+function headFor(state, character, visemeOpen) {
+  const s = normalizeState(state);
+  const open = Math.max(0, Math.min(1, Number(visemeOpen) || 0));
+  const firm = character === "enforcer" ? 0.6 : 1;
+  if (s === "listening") return { tilt: 3 * firm, turn: 0, nod: 0 };
+  if (s === "thinking" || s === "confirm") return { tilt: -4 * firm, turn: 5 * firm, nod: 0 };
+  if (s === "speaking") return { tilt: 1.5 * firm, turn: 0, nod: open * 2.2 * firm };
+  return { tilt: 0, turn: 0, nod: 0 };
+}
+
+function expressionFor({ state, character, viseme, nowMs, reducedMotion }) {
+  const seed = character === "teacher" ? 3 : 7;
+  return {
+    state: normalizeState(state),
+    character: character === "teacher" ? "teacher" : "enforcer",
+    blink: blinkAt(nowMs, seed, reducedMotion),
+    gaze: gazeFor(state, nowMs, seed),
+    brow: browFor(state, character),
+    head: headFor(state, character, viseme && viseme.open),
+  };
+}
+
+module.exports = { STATES, normalizeState, blinkAt, gazeFor, browFor, headFor, expressionFor };
