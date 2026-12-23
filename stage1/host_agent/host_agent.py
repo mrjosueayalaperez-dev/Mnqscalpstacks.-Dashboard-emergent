@@ -69,7 +69,7 @@ class Limits:
     symbol: str = "MNQ"
     qty: int = 1
     planned_risk_cap_dollars: float = 369.00
-    daily_loss_limit_dollars: float = 300.00
+    daily_loss_limit_dollars: float = 600.00  # founder Dec17: -$600/day, $369/trade
     max_trades_per_day: int = 6
     entries_close: dt_time = dt_time(15, 15)
     flatten_deadline: dt_time = dt_time(15, 30)
@@ -90,6 +90,10 @@ class Limits:
             flatten_deadline=_parse_hhmm(lim["flatten_deadline_et"]),
             host_hard_flatten=_parse_hhmm(lim["host_hard_flatten_et"]),
         )
+        if out.daily_loss_limit_dollars != 600.00:
+            raise ValueError("daily loss limit must be exactly 600 (founder ruling); refusing Sim101 arm")
+        if out.planned_risk_cap_dollars != 369.00:
+            raise ValueError("planned risk cap must be exactly 369")
         if out.target_account != SIM_ACCOUNT:
             raise ValueError(
                 "engine limits name a non-simulator account "
