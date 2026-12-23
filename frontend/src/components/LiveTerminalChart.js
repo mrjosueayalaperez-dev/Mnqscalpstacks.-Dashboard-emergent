@@ -4,6 +4,7 @@ import { Activity, Wifi, WifiOff, TrendingUp, TrendingDown, Minus } from "lucide
 import useMnqLive from "@/components/operator/useMnqLive";
 import { buildTvEmbedUrl, PROXY_LABEL, IS_PROXY, TV_LAYOUT_URL, TV_CME_URL, TV_CME_SYMBOL, CHART_SYMBOLS, tvCmeUrl, TV_NQ_URL, TV_MNQ_CME_URL } from "@/lib/tvEmbedUrl";
 import SignalChart from "@/components/dashboard/SignalChart";
+import ChartTeachPanel from "@/components/dashboard/ChartTeachPanel";
 import { INDICATOR_DEFS, normalizeIndicators } from "@/components/dashboard/chartMatch";
 
 const INTERVALS = [
@@ -366,6 +367,7 @@ export default function LiveTerminalChart() {
       </div>
 
       <IndicatorPanel indicators={indicators} onToggle={toggleIndicator} />
+      <ChartTeachPanel tick={tick} />
 
       {/* Chart — SIGNAL (native candles + signal level lines), stacked 1m/5m/15m TV, or single TV timeframe */}
       {interval === "signal" ? (
