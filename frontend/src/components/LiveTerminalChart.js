@@ -5,6 +5,7 @@ import useMnqLive from "@/components/operator/useMnqLive";
 import { buildTvEmbedUrl, PROXY_LABEL, IS_PROXY, TV_LAYOUT_URL, TV_CME_URL, TV_CME_SYMBOL, CHART_SYMBOLS, tvCmeUrl, TV_NQ_URL, TV_MNQ_CME_URL } from "@/lib/tvEmbedUrl";
 import SignalChart from "@/components/dashboard/SignalChart";
 import ChartTeachPanel from "@/components/dashboard/ChartTeachPanel";
+import SixChartGrid from "@/components/dashboard/SixChartGrid";
 import { INDICATOR_DEFS, normalizeIndicators } from "@/components/dashboard/chartMatch";
 
 const INTERVALS = [
@@ -371,16 +372,7 @@ export default function LiveTerminalChart() {
 
       {/* Chart — SIGNAL (native candles + signal level lines), stacked 1m/5m/15m TV, or single TV timeframe */}
       {interval === "signal" ? (
-        <div data-testid="terminal-signal-stack">
-          {[{ tf: "1m", label: "1m · ENTRY" }, { tf: "5m", label: "5m · BIAS" }, { tf: "15m", label: "15m · RANGE" }].map((p) => (
-            <div key={p.tf} className="relative w-full h-[300px] md:h-[360px] bg-[#0A0A0A] border-b border-white/10 last:border-b-0">
-              <SignalChart interval={p.tf} indicators={indicators} />
-              <div className="absolute bottom-8 left-2 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10">
-                <span className="text-[0.55rem] font-black tracking-widest text-[#007AFF]">MNQ · {p.label}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+<SixChartGrid indicators={indicators} />
       ) : interval === "stack" ? (
         <div data-testid="terminal-chart-stack">
           {[{ tv: "1", label: "1m · ENTRY" }, { tv: "5", label: "5m · BIAS" }, { tv: "15", label: "15m · RANGE" }].map((p) => (
