@@ -1,4 +1,4 @@
-import { normalizeTicker, toggleTicker, tickerDisplay } from "../tickerSwitch";
+import { normalizeTicker, toggleTicker, tickerDisplay } from "../tickerSwitchLogic";
 test("ticker switch MNQ ES honest display", () => {
   expect(normalizeTicker("ES")).toBe("ES");
   expect(normalizeTicker("NQ")).toBe("MNQ");

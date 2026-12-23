@@ -658,7 +658,7 @@ export default function TraderIntelligence() {
         speakText(cleanForSpeech(text, lang));
       }
     },
-    [busy, fallback, history, lang, speakText, t.roleNotes, t.sourceScripted, pendingCommand, confirmCommand, cancelCommand, prepareCommand, showSection, startWalkthrough, exitWalkthrough, intelligenceRole, pickRole, pickLang]
+    [busy, fallback, history, lang, speakText, t.roleNotes, t.sourceScripted, t.thinking, pendingCommand, confirmCommand, cancelCommand, prepareCommand, showSection, startWalkthrough, exitWalkthrough, intelligenceRole, pickRole, pickLang]
   );
 
   const speak = () => {
