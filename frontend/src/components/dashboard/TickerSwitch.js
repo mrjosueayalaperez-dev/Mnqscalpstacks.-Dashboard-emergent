@@ -1,5 +1,5 @@
 import React from "react";
-import { TICKERS, normalizeTicker } from "./tickerSwitch";
+import { TICKERS, normalizeTicker } from "./tickerSwitchLogic";
 
 /** MNQ | ES ticker pill — placed right next to the blue Delta/Volume
  *  chart-mode button in the execution strip (founder Dec 23, 2026).

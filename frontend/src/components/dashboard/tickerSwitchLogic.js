@@ -1,3 +1,6 @@
+// Phase XIX repair (Dec 23, 2026): renamed from tickerSwitch.js — its
+// capitalization conflicted with TickerSwitch.js (component) and broke
+// the Vercel production build on case-insensitive resolution.
 // ES ticker switch (founder Dec 23, 2026): MNQ display at top of dashboard
 // (below FREE banner) gets an ES ticker right next to the blue
 // Delta/Volume chart-mode button, switchable MNQ <-> ES.

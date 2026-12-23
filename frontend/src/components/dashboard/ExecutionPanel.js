@@ -7,7 +7,7 @@ import { shareTradeCard } from "@/lib/shareCard";
 import { playSignalSound } from "@/lib/signalSound";
 import { ChartModeSwitcher } from "@/components/dashboard/ChartModeSwitcher";
 import { TickerSwitch } from "@/components/dashboard/TickerSwitch";
-import { normalizeTicker, tickerDisplay, TICKER_STORAGE_KEY } from "@/components/dashboard/tickerSwitch";
+import { normalizeTicker, tickerDisplay, TICKER_STORAGE_KEY } from "@/components/dashboard/tickerSwitchLogic";
 import { DISPLAY_LABEL, displaySignalMeta } from "@/components/dashboard/displaySignal";
 import { useAuth } from "@/context/AuthContext";
 import { canSeeOperatorControls, trainingCopy } from "@/components/dashboard/studentTrainingLogic";
