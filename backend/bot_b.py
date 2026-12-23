@@ -148,6 +148,7 @@ def evaluate_bot_b(
     snapshot: Optional[Dict[str, Any]] = None,
     now: Optional[datetime] = None,
     history_bars: Optional[Sequence[Dict[str, Any]]] = None,
+    es_aligned: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Evaluate one Bot B classification from 1m bars. Pure; no I/O."""
     now = now or datetime.now(timezone.utc)
@@ -227,6 +228,7 @@ def evaluate_bot_b(
         snapshot=snapshot,
         exit_conditions=exit_conditions,
         history_bars=history_bars,
+        es_aligned=es_aligned,
     )
     rec["evaluator"] = ev
     rec["range_state"] = ev.get("range_state")
@@ -243,6 +245,8 @@ def evaluate_bot_b(
     rec["setup_tier"] = (ev.get("range_state") or {}).get("setup_tier")
     rec["boundary_agents"] = (ev.get("range_state") or {}).get("agents")
     rec["target_price"] = ev.get("target_price")
+    rec["target_basis"] = ev.get("target_basis")
+    rec["es_confirmation"] = ev.get("es_confirmation")
 
     tfs = ev.get("timeframes") or {}
     if "5m" in tfs:
