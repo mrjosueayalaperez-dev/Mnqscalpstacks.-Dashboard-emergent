@@ -1,22 +1,35 @@
-// Six-chart vision (founder Dec 23, 2026): MNQ top / ES bottom, switchable.
-// Top row = indicators, bottom row = entry/stop/TP1/TP2. Honest feeds:
-// MNQ native = delayed supplied tape; ES embed = SPX500 CFD proxy, never
-// labeled real-time CME. Entry levels only from a supplied signal for that
-// instrument — never invented, never copied across instruments.
+// Six-chart vision (founder Dec 23, 2026): THREE top / THREE bottom,
+// always side-by-side. Default ES top (indicators) / MNQ bottom
+// (entry/stop/TP1/TP2) — the "vice versa" orientation — because the
+// bottom row must be fully operational and paper execution is MNQ:
+// MNQ bottom charts are native, polling, and draw live paper journal /
+// signal levels. ES charts are native too (delayed Yahoo ES=F via
+// /operator/candles?symbol=ES), not a display-only proxy iframe.
+// Honest feeds: both delayed, neither is live CME. ES entry levels are
+// never copied from MNQ; ES paper execution is not approved.
 export const SIX_TIMEFRAMES = [
   { tf: "1m", tv: "1", label: "1m · ENTRY" },
   { tf: "5m", tv: "5", label: "5m · BIAS" },
   { tf: "15m", tv: "15", label: "15m · RANGE" },
 ];
-export function sixChartLayout(top = "MNQ") {
-  const topInst = top === "ES" ? "ES" : "MNQ";
+export function sixChartLayout(top = "ES") {
+  const topInst = top === "MNQ" ? "MNQ" : "ES";
   const bottomInst = topInst === "MNQ" ? "ES" : "MNQ";
   const row = (instrument, role) => SIX_TIMEFRAMES.map((t) => ({
-    instrument, role, ...t,
-    feed: instrument === "MNQ" ? "MNQ · delayed supplied tape · not live CME" : "ES · SPX500 CFD proxy · not ES futures",
-    native: instrument === "MNQ",
+    instrument, ...t,
+    // Both 1m charts are TRIGGER charts (entry/stop/TP1/TP2 row logic);
+    // 5m/15m keep indicators (top) / entry context (bottom).
+    role: t.tf === "1m" ? "trigger" : role,
+    feed: instrument === "MNQ"
+      ? "MNQ · delayed supplied tape · not live CME"
+      : "ES · delayed Yahoo ES=F · not live CME",
+    native: true,
+    operational: true,
+    showLevels: role === "entry" || t.tf === "1m",
   }));
-  return { top: topInst, bottom: bottomInst, cells: [...row(topInst, "indicators"), ...row(bottomInst, "entry")] };
+  const topCells = row(topInst, "indicators");
+  const bottomCells = row(bottomInst, "entry");
+  return { top: topInst, bottom: bottomInst, topCells, bottomCells, cells: [...topCells, ...bottomCells] };
 }
 export function entryLevelsFor(instrument, signals = {}) {
   const s = signals[instrument];
