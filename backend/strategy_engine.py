@@ -494,7 +494,11 @@ def evaluate_strategy_b(
     snapshot: Optional[Dict[str, Any]] = None,
     exit_conditions: Optional[str] = None,
     history_bars: Optional[Sequence[Dict[str, Any]]] = None,
+    es_aligned: Optional[bool] = None,
 ) -> StrategyResult:
+    # ES is confirmation context only (founder Dec 23: find trigger from
+    # both MNQ+ES; both route to NinjaTrader Sim101 paper only, never
+    # TradingView/live). Divergence warns, never blocks alone.
     approved = strategy_b_approved() if approved is None else approved
     snap = snapshot or {}
     instrument = snap.get("symbol") or "MNQ"
@@ -667,6 +671,17 @@ def evaluate_strategy_b(
             "timeframes": {"5m": a5, "1m": a1},
         }
 
+    if setup_mode == "BREAKOUT":
+        _outer_line = (_outer["high"] if direction == "LONG" else _outer["low"]) if _outer else None
+        _beyond_price = _outer_line is not None and ((_outer_line > price) if direction == "LONG" else (_outer_line < price))
+        if _beyond_price and abs(_outer_line - price) <= 2 * range_width:
+            _target_price, _target_basis = _outer_line, "outer swing line (within 2x operative width)"
+        else:
+            _target_price = (range_high + range_width) if direction == "LONG" else (range_low - range_width)
+            _target_basis = "measured move off operative tier width (outer absent/too far; stale supplied never used)"
+    else:
+        _target_price = range_high if direction == "LONG" else range_low
+        _target_basis = "opposite operative boundary"
     trigger = (
         f"R1 {range_meta.get('setup_tier')} lines {range_low}–{range_high} (inner 15m close / outer prev-day swing); R2 {direction} at extreme; R3 engulfing; "
         f"R4 15m/5m/1m aligned (EMA 21 + VWAP supporting); R5 indicators not used alone; "
@@ -689,10 +704,18 @@ def evaluate_strategy_b(
         "setup_tier": range_meta.get("setup_tier"),
         "direction": direction,
         "range_state": range_meta,
-        # Breakout target: outer line when it sits beyond price, else
-        # measured move off the wider supplied/tier width. Reversal
-        # target: opposite line of the governing tier.
-        "target_price": ((_outer["high"] if _outer and _outer["high"] > price else _supplied[0] + (_supplied[0] - _supplied[1])) if setup_mode == "BREAKOUT" and direction == "LONG" else (_outer["low"] if _outer and _outer["low"] < price else _supplied[1] - (_supplied[0] - _supplied[1])) if setup_mode == "BREAKOUT" else (range_high if direction == "LONG" else range_low)),
+        # Target (fixed Dec 23): reversal = opposite operative line.
+        # Breakout = outer line only when beyond price AND within a
+        # realistic scalp distance (<=2x operative width); otherwise
+        # measured move off the OPERATIVE tier width. Never the stale
+        # supplied range: supplied 26818.75-27333 produced target
+        # 26304.50 (26818.75-514.25) for a 27778.25 short.
+        "target_price": _target_price,
+        "target_basis": _target_basis,
+        "es_confirmation": {"aligned": es_aligned, "role": "confirmation_only",
+                            "execution_symbols": ["MNQ", "ES"], "venue": "NinjaTrader Sim101 paper only",
+                            "warning": ("ES divergence — warning only, not a block"
+                                        if es_aligned is False else None)},
     }
 
 
