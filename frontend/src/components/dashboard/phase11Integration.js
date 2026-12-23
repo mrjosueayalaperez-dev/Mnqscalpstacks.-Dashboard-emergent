@@ -69,10 +69,12 @@ function agentReportsFrom(payload) {
     : (raw && typeof raw === 'object') ? Object.entries(raw).map(([agent, r]) =>
         ({ agent, ...(r && typeof r === 'object' ? r : { status: r }) }))
     : [];
-  return list.filter((r) => r && (r.agent || r.id)).map((r) => ({
-    agent: r.agent || r.id, status: r.status || 'UNKNOWN',
-    signed: r.signed === true, timestamp: r.timestamp || r.generated_at || null,
-    records: num(r.records ?? r.record_count) }));
+  return list.filter((r) => r && (r.agent_id || r.agent || r.id)).map((r) => ({
+    agent: r.agent_id || r.agent || r.id,
+    status: r.report?.status || r.status || 'UNKNOWN',
+    signed: r.signed === true,
+    timestamp: r.report?.generated_at || r.timestamp || r.generated_at || null,
+    records: num(r.report?.record_count ?? r.records ?? r.record_count) }));
 }
 
 // Feed descriptor panels label from: deployment payload wins; never CME-live

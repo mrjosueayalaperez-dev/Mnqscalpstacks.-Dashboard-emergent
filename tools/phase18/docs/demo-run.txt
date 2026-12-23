@@ -1,0 +1,3 @@
+SYNTHETIC DEMO ONLY {'instrument': 'MNQ', 'role': 'A1', 'state': 'DESCRIPTIVE_COMPARISON_ONLY', 'baseline_accuracy': 0.5, 'current_accuracy': 0.9166666666666666, 'accuracy_delta_percentage_points': 41.667}
+SYNTHETIC DEMO ONLY {'instrument': 'ES', 'role': 'A1', 'state': 'DESCRIPTIVE_COMPARISON_ONLY', 'baseline_accuracy': 0.5, 'current_accuracy': 0.9166666666666666, 'accuracy_delta_percentage_points': 41.667}
+Fixture baseline and current processed; no production claim, no keys issued.

@@ -1,0 +1,74 @@
+{
+  "schema": "mnq.phase17.pr138-adversarial-audit.v1",
+  "input": "synthetic unit probes only",
+  "results": [
+    {
+      "id": "DELAYED_PROXY_SOURCE_NOT_PROMOTED_BY_BOOLEAN",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "INVALID_TIMESTAMP_REJECTED",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "NONFINITE_PRICE_REJECTED",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "DUAL_MARKET_NOT_CLAIMED_IF_EMPTY",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "DUPLICATE_SNAPSHOT_NOT_SILENTLY_OVERRIDDEN",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "ES_RISK_NOT_GRANTED_BY_BOOLEAN",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "ALL_ENGINES_MUST_ADDRESS_SAME_EVIDENCE",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "GUARDIAN_REJECTION_WITHHOLDS",
+      "verdict": "PASS"
+    },
+    {
+      "id": "MALFORMED_EVIDENCE_ID_FAILS_CLOSED",
+      "verdict": "FAIL",
+      "reason": "UNCAUGHT_INPUT_EXCEPTION"
+    },
+    {
+      "id": "UNSIGNED_VALIDATION_NOT_PROMOTED_TO_TEACHER",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "UNSIGNED_PAPER_RESULT_NOT_LEARNED",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "AGENT_PRESENCE_NOT_INDEPENDENT_VALIDATION",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "NO_PREVENTION_PROOF_FROM_EMPTY_MISSIONS",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "NO_DOUBLE_COUNTED_MISSIONS",
+      "verdict": "FAIL"
+    },
+    {
+      "id": "NO_SELF_MODIFICATION",
+      "verdict": "PASS"
+    },
+    {
+      "id": "NO_TRADE_AUTHORITY",
+      "verdict": "PASS"
+    }
+  ],
+  "pass": 3,
+  "fail": 13,
+  "independentProductionVerdict": "NOT_VALIDATED"
+}

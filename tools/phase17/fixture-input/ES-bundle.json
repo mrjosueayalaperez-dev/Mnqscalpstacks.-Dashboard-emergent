@@ -1,0 +1,92 @@
+{
+  "schema": "mnq.phase15.replay-input.v1",
+  "instrument": "ES",
+  "contract": "ESH27",
+  "start": "2026-12-23T14:00:00Z",
+  "end": "2026-12-23T14:05:00Z",
+  "author": "SYNTHETIC_FIXTURE",
+  "synthetic": true,
+  "market_source": {
+    "id": "SYNTHETIC_FIXTURE",
+    "original_sha256": "427c7b0605fb11100f1c7be7b41976e3eb23f9def4101bdb23c20aeea3b09b32",
+    "class": "SYNTHETIC"
+  },
+  "journal_binding": {
+    "packet_sha256": "ffd692046d65a0c6f2b5f4988a7a73f8995a3d7476a967b0f2dcb60929faea0a",
+    "instrument": "ES",
+    "contract": "ESH27",
+    "complete_scope_attested": true
+  },
+  "bars": [
+    {
+      "instrument": "ES",
+      "contract": "ESH27",
+      "open_time": "2026-12-23T14:00:00Z",
+      "close_time": "2026-12-23T14:01:00Z",
+      "available_at": "2026-12-23T14:01:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "ES",
+      "contract": "ESH27",
+      "open_time": "2026-12-23T14:01:00Z",
+      "close_time": "2026-12-23T14:02:00Z",
+      "available_at": "2026-12-23T14:02:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "ES",
+      "contract": "ESH27",
+      "open_time": "2026-12-23T14:02:00Z",
+      "close_time": "2026-12-23T14:03:00Z",
+      "available_at": "2026-12-23T14:03:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "ES",
+      "contract": "ESH27",
+      "open_time": "2026-12-23T14:03:00Z",
+      "close_time": "2026-12-23T14:04:00Z",
+      "available_at": "2026-12-23T14:04:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "ES",
+      "contract": "ESH27",
+      "open_time": "2026-12-23T14:04:00Z",
+      "close_time": "2026-12-23T14:05:00Z",
+      "available_at": "2026-12-23T14:05:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    }
+  ],
+  "candidates": [
+    {
+      "signal_id": "fixture-ES",
+      "instrument": "ES",
+      "contract": "ESH27",
+      "decision_time": "2026-12-23T14:01:00Z",
+      "available_at": "2026-12-23T14:01:00Z",
+      "entry_deadline": "2026-12-23T14:02:00Z",
+      "context_bar_close": "2026-12-23T14:01:00Z",
+      "strategy": "B",
+      "qualification": "qualified",
+      "side": "LONG",
+      "qualification_evidence_sha256": "53f69cae29495935362a329535a687ff57d2fb7e2b66c7bebaf9f37a592b4c06"
+    }
+  ]
+}

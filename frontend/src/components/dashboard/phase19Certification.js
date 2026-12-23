@@ -26,7 +26,19 @@ const COMPONENTS = [
 ];
 
 const PHASE_PACKAGES = ["XIII", "XIV", "XV", "XVI", "XVII", "XVIII"];
-const VALIDATORS = ["zelator", "founder"];
+// Fixed audit inventory from the original XVII-B independent audit. A
+// missing row does not mean resolved; duplicated or unknown rows cannot
+// shrink the denominator. Browser props are never a verification source.
+const AUDIT_IDS = Object.freeze([
+  "DELAYED_PROXY_SOURCE_NOT_PROMOTED_BY_BOOLEAN", "INVALID_TIMESTAMP_REJECTED",
+  "NONFINITE_PRICE_REJECTED", "DUAL_MARKET_NOT_CLAIMED_IF_EMPTY",
+  "DUPLICATE_SNAPSHOT_NOT_SILENTLY_OVERRIDDEN", "ES_RISK_NOT_GRANTED_BY_BOOLEAN",
+  "ALL_ENGINES_MUST_ADDRESS_SAME_EVIDENCE", "MALFORMED_EVIDENCE_ID_FAILS_CLOSED",
+  "UNSIGNED_VALIDATION_NOT_PROMOTED_TO_TEACHER", "UNSIGNED_PAPER_RESULT_NOT_LEARNED",
+  "AGENT_PRESENCE_NOT_INDEPENDENT_VALIDATION", "NO_PREVENTION_PROOF_FROM_EMPTY_MISSIONS",
+  "NO_DOUBLE_COUNTED_MISSIONS",
+]);
+const digest = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
 
 // The two Vercel blockers Zelator identified Dec 23, 2026, and their fix.
 function buildRepairs() {
@@ -40,69 +52,43 @@ function buildRepairs() {
   ];
 }
 
-// evidence: { [componentId]: { verified, validator, source, timestamp } }
+// This UI is an informational observer, not a trust root. A claimed
+// validator name, signature-looking string, or verified=true is not proof.
+// The signed offline tools remain separate and must not be bypassed.
 function certification(evidence) {
   const ev = evidence && typeof evidence === "object" ? evidence : {};
-  const rows = COMPONENTS.map(([id, label]) => {
-    const e = ev[id];
-    if (!e || e.verified !== true || !e.source || !e.timestamp)
-      return { id, label, status: "UNVERIFIABLE", pass: false };
-    if (!VALIDATORS.includes(e.validator))
-      return { id, label, status: "PENDING_INDEPENDENT_VALIDATION", pass: false };
-    return { id, label, status: "PASS", pass: true, validator: e.validator };
-  });
-  const passCount = rows.filter((r) => r.pass).length;
-  return {
-    rows, passCount, total: rows.length,
-    certified: passCount === rows.length,
-    verdict: passCount === rows.length ? "CERTIFIED" : "NOT_CERTIFIED",
-    boundaries: BOUNDARIES,
-  };
+  const rows = COMPONENTS.map(([id,label]) => ({
+    id,label,status: Object.hasOwn(ev,id) && ev[id] ?
+      "REPORTED_PENDING_AUTHENTICATED_REVIEW" : "UNVERIFIABLE",pass:false,
+  }));
+  return {rows,passCount:0,total:rows.length,certified:false,verdict:"NOT_CERTIFIED",boundaries:BOUNDARIES};
 }
-
-// Phases XIII-XVIII packages: supplied with hash+tests, else NOT_FOUND.
-// Zelator's 186-test / Phase XVIII 30-test claims stay unverified until
-// the packages are delivered with SHA-256 and test logs.
 function phasePackages(supplied) {
   const s = supplied && typeof supplied === "object" ? supplied : {};
-  return PHASE_PACKAGES.map((phase) => {
-    const p = s[phase];
-    if (!p || !p.sha256 || !p.testLog)
-      return { phase, status: "NOT_FOUND_OR_UNVERIFIED", integrated: false };
-    return { phase, status: p.merged ? "MERGED" : "DELIVERED_UNMERGED",
-      integrated: p.merged === true, sha256: p.sha256 };
+  return PHASE_PACKAGES.map(phase => {
+    const p = Object.hasOwn(s,phase) ? s[phase] : null;
+    const described = p && digest(p.sha256) && typeof p.testLog === "string" && p.testLog.trim();
+    return {phase,status:described?"REPORTED_PACKAGE_UNVERIFIED":"NOT_FOUND_OR_UNVERIFIED",
+      integrated:false, ...(described?{sha256:p.sha256}:{})};
   });
 }
-
-// The 13 Phase XVII-B audit gaps close only with evidence + validator.
 function auditGaps(gaps) {
-  const list = Array.isArray(gaps) ? gaps : [];
-  if (!list.length)
-    return { status: "NO_GAPS_SUPPLIED", total: 0, closed: 0, open: [] };
-  const rows = list.map((g) => {
-    const closed = Boolean(g && g.evidence && VALIDATORS.includes(g.validator));
-    return { id: (g && g.id) || "unknown", closed,
-      status: closed ? "CLOSED" : "OPEN" };
-  });
-  return { status: rows.every((r) => r.closed) ? "ALL_CLOSED" : "OPEN_GAPS",
-    total: rows.length, closed: rows.filter((r) => r.closed).length,
-    open: rows.filter((r) => !r.closed).map((r) => r.id) };
+  const list = Array.isArray(gaps)?gaps:[];
+  const rows=AUDIT_IDS.map(id=>({
+    id,reported:list.some(g=>g?.id===id),status:"INDEPENDENT_REVIEW_PENDING",closed:false,
+  }));
+  return {status:"OPEN_GAPS_PENDING_INDEPENDENT_REVIEW",total:AUDIT_IDS.length,closed:0,
+    open:[...AUDIT_IDS],rows,unknown: list.filter(g=>!AUDIT_IDS.includes(g?.id)).length};
 }
-
-// Sim101: connection alone never enables order submission.
 function sim101State(sim) {
-  if (!sim || sim.compiled !== true)
-    return { status: "UNCOMPILED", reconciled: false, orderSubmission: false };
-  if (sim.connected !== true)
-    return { status: "COMPILED_NOT_CONNECTED", reconciled: false, orderSubmission: false };
-  return { status: sim.reconciled === true ? "RECONCILED" : "CONNECTED_UNRECONCILED",
-    reconciled: sim.reconciled === true, orderSubmission: false };
+  if (!sim||sim.compiled!==true) return {status:"UNCOMPILED_OR_UNVERIFIED",reconciled:false,orderSubmission:false};
+  return {status:sim.connected===true?"REPORTED_CONNECTED_UNVERIFIED":"REPORTED_COMPILED_UNVERIFIED",
+    reconciled:false,orderSubmission:false};
 }
-
 function apply() {
   return { applied: false, reason: "NO_SELF_MODIFICATION",
     detail: "Certification is evidence + independent PASS; founder approval required." };
 }
 
-module.exports = { BOUNDARIES, COMPONENTS, PHASE_PACKAGES, buildRepairs,
+module.exports = { BOUNDARIES, COMPONENTS, PHASE_PACKAGES, AUDIT_IDS, buildRepairs,
   certification, phasePackages, auditGaps, sim101State, apply };

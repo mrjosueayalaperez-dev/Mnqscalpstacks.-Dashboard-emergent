@@ -1,0 +1,35 @@
+test_abstention_not_in_accuracy_denominator (test_phase18_benchmark.TestBenchmark.test_abstention_not_in_accuracy_denominator) ... ok
+test_answer_predates_open (test_phase18_benchmark.TestBenchmark.test_answer_predates_open) ... ok
+test_comparison_full_matched_cohorts (test_phase18_benchmark.TestBenchmark.test_comparison_full_matched_cohorts) ... ok
+test_comparison_incomplete_coverage_refused_rate (test_phase18_benchmark.TestBenchmark.test_comparison_incomplete_coverage_refused_rate) ... ok
+test_comparison_same_cohort_refused (test_phase18_benchmark.TestBenchmark.test_comparison_same_cohort_refused) ... ok
+test_complete_challenge_uses_24_cases (test_phase18_benchmark.TestBenchmark.test_complete_challenge_uses_24_cases) ... ok
+test_disagreement_no_majority (test_phase18_benchmark.TestBenchmark.test_disagreement_no_majority) ... ok
+test_duplicate_answer_refused (test_phase18_benchmark.TestBenchmark.test_duplicate_answer_refused) ... ok
+test_duplicate_session_refused (test_phase18_benchmark.TestBenchmark.test_duplicate_session_refused) ... ok
+test_extra_free_text_refused (test_phase18_benchmark.TestBenchmark.test_extra_free_text_refused) ... ok
+test_future_review_refused (test_phase18_benchmark.TestBenchmark.test_future_review_refused) ... ok
+test_key_alias_different_roles_refused (test_phase18_benchmark.TestBenchmark.test_key_alias_different_roles_refused) ... ok
+test_missing_acceptance_refused (test_phase18_benchmark.TestBenchmark.test_missing_acceptance_refused) ... ok
+test_modified_evidence_packet_refused (test_phase18_benchmark.TestBenchmark.test_modified_evidence_packet_refused) ... ok
+test_modified_replay_report_refused (test_phase18_benchmark.TestBenchmark.test_modified_replay_report_refused) ... ok
+test_no_live_or_learning_claim (test_phase18_benchmark.TestBenchmark.test_no_live_or_learning_claim) ... ok
+test_per_market_scores_only_after_threshold (test_phase18_benchmark.TestBenchmark.test_per_market_scores_only_after_threshold) ... ok
+test_recurring_errors_are_investigations_only (test_phase18_benchmark.TestBenchmark.test_recurring_errors_are_investigations_only) ... ok
+test_response_signature_tamper (test_phase18_benchmark.TestBenchmark.test_response_signature_tamper) ... ok
+test_review_exactly_binds_answers (test_phase18_benchmark.TestBenchmark.test_review_exactly_binds_answers) ... ok
+test_review_predates_answer (test_phase18_benchmark.TestBenchmark.test_review_predates_answer) ... ok
+test_review_scope_does_not_promote_synthetic (test_phase18_benchmark.TestBenchmark.test_review_scope_does_not_promote_synthetic) ... ok
+test_reviewer_key_must_be_distinct (test_phase18_benchmark.TestBenchmark.test_reviewer_key_must_be_distinct) ... ok
+test_scores_absent_without_review (test_phase18_benchmark.TestBenchmark.test_scores_absent_without_review) ... ok
+test_signed_responses_without_review_refused (test_phase18_benchmark.TestBenchmark.test_signed_responses_without_review_refused) ... ok
+test_signed_sample_under_minimum (test_phase18_benchmark.TestBenchmark.test_signed_sample_under_minimum) ... ok
+test_unmapped_role_claim_refused (test_phase18_benchmark.TestBenchmark.test_unmapped_role_claim_refused) ... ok
+test_views_unmapped_roles_cannot_score (test_phase18_benchmark.TestBenchmark.test_views_unmapped_roles_cannot_score) ... ok
+test_wrong_challenge_id_refused (test_phase18_benchmark.TestBenchmark.test_wrong_challenge_id_refused) ... ok
+test_wrong_reviewer_signature (test_phase18_benchmark.TestBenchmark.test_wrong_reviewer_signature) ... ok
+
+----------------------------------------------------------------------
+Ran 30 tests in 0.078s
+
+OK

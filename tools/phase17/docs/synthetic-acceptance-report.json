@@ -1,0 +1,65 @@
+{
+  "schema": "mnq.phase17.acceptance-report.v1",
+  "mode": "SYNTHETIC_FIXTURE",
+  "state": "FIXTURE_PIPELINE_EXECUTED",
+  "snapshot_sha256": "1aea933e2c03fff5f8df2f21b40b0ee0c640f9d9c0c7bd8fbcb78f5ec21562ef",
+  "packet_sha256": "ffd692046d65a0c6f2b5f4988a7a73f8995a3d7476a967b0f2dcb60929faea0a",
+  "capture_at": "2026-12-23T14:10:00Z",
+  "historical_diagnostics": {
+    "pass": 19,
+    "fail": 1,
+    "unknown": 3
+  },
+  "market_reports": [
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "bundle_file_sha256": "993596f453ee876db6dcd6e9dcd72bff085d7c08241643a7b75e49bf931d1204",
+      "original_file_sha256": "431b7d8ed56a1a4de8785b6a4de3fa412667011480cfcc1106775d517c756521",
+      "report_id": "cda83f566cc0a22200cb8cc9db79d920a4db3442283335ae8bbe6853007b7f7a",
+      "bars": 5,
+      "candidates": 1,
+      "observed_counts": {
+        "RECORDED_AFTER_CANDIDATE_DEADLINE": 1,
+        "NO_LEVEL_TOUCH_IN_OBSERVED_WINDOW": 1
+      },
+      "coverage_as_attested": true,
+      "complete_market_minutes": true
+    },
+    {
+      "instrument": "ES",
+      "contract": "ESH27",
+      "bundle_file_sha256": "ebc93064f74dad44eea39d187397b0b043e525dfef557192a4cbab79aa17f414",
+      "original_file_sha256": "427c7b0605fb11100f1c7be7b41976e3eb23f9def4101bdb23c20aeea3b09b32",
+      "report_id": "bf460ce9af4c11fc2d293d06349ad961998262b05cff59d627ec53fc3fa8ddb9",
+      "bars": 5,
+      "candidates": 1,
+      "observed_counts": {
+        "REJECTION_OR_HOLD_RECORDED_NOT_MISSED": 1
+      },
+      "coverage_as_attested": true,
+      "complete_market_minutes": true
+    }
+  ],
+  "source_files_hash_matched": true,
+  "source_origin_independently_verified": false,
+  "restart_duplicate_replay_verified": true,
+  "chain_tip": "3d83545a4c869de12a1724b13b7ffa3856ad65f19aeb662a36810db9ee49ba9b",
+  "reviewed_proposal_count": 0,
+  "knowledge_release_created": false,
+  "production_acceptance": "BLOCKED",
+  "live_connection_verified": false,
+  "sim101_verified": false,
+  "paperOnly": true,
+  "tradePermission": false,
+  "canPlaceOrders": false,
+  "canModifyRisk": false,
+  "canModifyStrategy": false,
+  "autoApply": false,
+  "blockers": [
+    "Independent source/origin and original export content reconciliation",
+    "Full repository and device build acceptance",
+    "Independent Sim101 and runtime integration evidence",
+    "Founder signed release and authorized Connect transport as applicable"
+  ]
+}

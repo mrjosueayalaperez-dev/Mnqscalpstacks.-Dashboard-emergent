@@ -1,0 +1,367 @@
+{
+  "agentContext": {
+    "generated_at": "2026-12-23T14:09:59Z",
+    "agents": [
+      {
+        "agent_id": "A1",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A2",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A3",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A4",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A5",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A6",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A7",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A8",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      },
+      {
+        "agent_id": "A9",
+        "status": "OK",
+        "record_count": 1,
+        "classifications": {},
+        "trade_permission": false,
+        "supporting_only": true,
+        "records": [
+          {}
+        ]
+      }
+    ],
+    "paper_only": true,
+    "supporting_only": true,
+    "trade_permission": false
+  },
+  "agentReports": {
+    "generated_at": "2026-12-23T14:09:59Z",
+    "paper_only": true,
+    "trade_permission": false,
+    "reports": [
+      {
+        "agent_id": "A1",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A1",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A2",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A2",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A3",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A3",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A4",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A4",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A5",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A5",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A6",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A6",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A7",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A7",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A8",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A8",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      },
+      {
+        "agent_id": "A9",
+        "role": "fixture-role",
+        "trade_permission": false,
+        "signed": false,
+        "report": {
+          "agent_id": "A9",
+          "status": "OK",
+          "record_count": 1,
+          "classifications": {},
+          "trade_permission": false,
+          "supporting_only": true,
+          "records": [
+            {}
+          ],
+          "generated_at": "2026-12-23T14:09:59Z",
+          "paper_only": true
+        }
+      }
+    ]
+  },
+  "bridge": {
+    "environment": "PAPER",
+    "paper": {
+      "position": {
+        "qty": 0
+      },
+      "fills_source": "SIMULATED"
+    },
+    "connectivity": {
+      "provider": "NOT_CONNECTED",
+      "feed": {
+        "price_age_seconds": 1,
+        "price_source_ts": "2026-12-23T14:09:59Z",
+        "checked_at_et": "2026-12-23T14:09:59Z",
+        "age_basis": "source_ts",
+        "stale": false,
+        "live_feed": false
+      }
+    },
+    "risk": {
+      "daily_pnl": 0,
+      "max_daily_loss": -600,
+      "strategy_b_paper_profile": {
+        "risk_cap_dollars": 369
+      },
+      "recovery_block": null,
+      "consistency_block": null
+    }
+  },
+  "operator": {
+    "persistence_ok": true,
+    "journal_failures": 0,
+    "daily_pnl": 0,
+    "position": {
+      "qty": 0
+    }
+  },
+  "deployment": {
+    "live_cme": false,
+    "feed_label": "SYNTHETIC_FIXTURE"
+  },
+  "journal": {
+    "journal": {
+      "total": 2,
+      "entries": [
+        {
+          "seq": 1,
+          "ts": "2026-12-23T14:02:10Z",
+          "kind": "EXECUTION",
+          "signal_id": "fixture-MNQ",
+          "entry": {
+            "id": "fixture-row-MNQ",
+            "symbol": "MNQ",
+            "action": "BUY",
+            "fill_price": 100,
+            "sl_price": 95,
+            "tp_price": 105,
+            "fill_price_source": "SIMULATED"
+          }
+        },
+        {
+          "seq": 2,
+          "ts": "2026-12-23T14:01:30Z",
+          "kind": "REJECTION",
+          "signal_id": "fixture-ES",
+          "entry": {
+            "id": "fixture-row-ES",
+            "symbol": "ES",
+            "action": "BUY",
+            "reason": "FIXTURE_HOLD"
+          }
+        }
+      ]
+    }
+  },
+  "evidenceCapture": {
+    "startedAt": "2026-12-23T14:09:50Z",
+    "completedAt": "2026-12-23T14:10:00Z",
+    "timings": []
+  }
+}

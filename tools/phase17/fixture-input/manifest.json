@@ -1,0 +1,23 @@
+{
+  "schema": "mnq.phase17.acceptance-input.v1",
+  "mode": "SYNTHETIC_FIXTURE",
+  "snapshot": "snapshot.json",
+  "markets": [
+    {
+      "instrument": "MNQ",
+      "bundle": "MNQ-bundle.json",
+      "market_export": "MNQ-FAKE-market.json",
+      "qualification_files": {
+        "fixture-MNQ": "MNQ-FAKE-qualification.json"
+      }
+    },
+    {
+      "instrument": "ES",
+      "bundle": "ES-bundle.json",
+      "market_export": "ES-FAKE-market.json",
+      "qualification_files": {
+        "fixture-ES": "ES-FAKE-qualification.json"
+      }
+    }
+  ]
+}

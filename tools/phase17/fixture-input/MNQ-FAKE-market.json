@@ -1,0 +1,61 @@
+{
+  "synthetic": true,
+  "instrument": "MNQ",
+  "bars": [
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:00:00Z",
+      "close_time": "2026-12-23T14:01:00Z",
+      "available_at": "2026-12-23T14:01:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:01:00Z",
+      "close_time": "2026-12-23T14:02:00Z",
+      "available_at": "2026-12-23T14:02:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:02:00Z",
+      "close_time": "2026-12-23T14:03:00Z",
+      "available_at": "2026-12-23T14:03:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:03:00Z",
+      "close_time": "2026-12-23T14:04:00Z",
+      "available_at": "2026-12-23T14:04:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:04:00Z",
+      "close_time": "2026-12-23T14:05:00Z",
+      "available_at": "2026-12-23T14:05:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    }
+  ]
+}

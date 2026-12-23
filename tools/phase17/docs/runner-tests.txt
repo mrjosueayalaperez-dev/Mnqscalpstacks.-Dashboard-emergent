@@ -1,0 +1,21 @@
+test_agent_trade_permission_refused (test_phase17_acceptance.AcceptanceTest.test_agent_trade_permission_refused) ... ok
+test_bad_public_pin_refused (test_phase17_acceptance.AcceptanceTest.test_bad_public_pin_refused) ... ok
+test_candidate_file_mutated (test_phase17_acceptance.AcceptanceTest.test_candidate_file_mutated) ... ok
+test_cannot_use_synthetic_as_historical (test_phase17_acceptance.AcceptanceTest.test_cannot_use_synthetic_as_historical) ... ok
+test_dual_market_full_run (test_phase17_acceptance.AcceptanceTest.test_dual_market_full_run) ... ok
+test_duplicate_json_rejected (test_phase17_acceptance.AcceptanceTest.test_duplicate_json_rejected) ... ok
+test_instrument_duplicate (test_phase17_acceptance.AcceptanceTest.test_instrument_duplicate) ... ok
+test_live_bridge_refused (test_phase17_acceptance.AcceptanceTest.test_live_bridge_refused) ... ok
+test_missing_market (test_phase17_acceptance.AcceptanceTest.test_missing_market) ... ok
+test_output_not_overwritten (test_phase17_acceptance.AcceptanceTest.test_output_not_overwritten) ... ok
+test_outside_input_directory_refused (test_phase17_acceptance.AcceptanceTest.test_outside_input_directory_refused) ... ok
+test_packet_hash_mismatch (test_phase17_acceptance.AcceptanceTest.test_packet_hash_mismatch) ... ok
+test_source_file_mutated (test_phase17_acceptance.AcceptanceTest.test_source_file_mutated) ... ok
+test_synthetic_label_removed (test_phase17_acceptance.AcceptanceTest.test_synthetic_label_removed) ... ok
+test_untrusted_review_fixture (test_phase17_acceptance.AcceptanceTest.test_untrusted_review_fixture) ... ok
+test_wrong_contract (test_phase17_acceptance.AcceptanceTest.test_wrong_contract) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.977s
+
+OK
