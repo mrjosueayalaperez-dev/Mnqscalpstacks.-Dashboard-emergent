@@ -9,6 +9,7 @@ import MissionControlPanel from "./MissionControlPanel";
 import ScenarioEnginePanel from "./ScenarioEnginePanel";
 import ChartTeachPanel from "./ChartTeachPanel";
 import LivingIntelligencePanel from "./LivingIntelligencePanel";
+import Phase12OptimizationPanel from "./Phase12OptimizationPanel";
 
 const { journalEntries, overnightFromJournal, agentReportsFrom, feedFrom,
   decisionCenter, acceptanceStatus } = require("./phase11Integration");
@@ -133,6 +134,7 @@ export default function Phase11CommandCenter() {
           overnight={overnight} feed={feed} date={date} lang={lang} />
         <ResearchLabPanel feed={feed} lang={lang} />
         <ChartTeachPanel agents={reports} connected={Boolean(payload && payload.agentContext)} />
+        <Phase12OptimizationPanel feed={feed} lang={lang} agentReports={reports} />
       </div>
 
       {/* Founder Decision Center */}
