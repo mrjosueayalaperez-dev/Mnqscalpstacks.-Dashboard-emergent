@@ -719,6 +719,18 @@ async def public_health() -> Dict[str, Any]:
         "position_flat": position.get("side") is None and qty == 0,
     }
 
+@api_router.get("/deployment", tags=["public"])
+async def deployment_info() -> Dict[str, Any]:
+    """Version visibility: commit from Render env, never secrets."""
+    import os as _os
+    return {"service":"mnq-scalp-stacks-backend","environment":"PAPER","paper_only":True,
+      "git_commit":_os.environ.get("RENDER_GIT_COMMIT") or _os.environ.get("GIT_COMMIT") or "unknown",
+      "git_branch":_os.environ.get("RENDER_GIT_BRANCH") or "unknown",
+      "app_version":"1.5.0","data_source":"supplied:paper-bridge","data_label":"DELAYED ~1m",
+      "live_cme":False,"proxy_label":"SPX500 CFD proxy - not ES/MES futures",
+      "risk":{"qty":1,"symbol":"MNQ","per_trade_cap":369,"daily_max_loss":-600},
+      "ninjatrader":{"account":"Sim101","compiled":False,"connected":False,"live_orders":False}}
+
 
 # Watchlist Routes
 @api_router.get("/watchlist", response_model=List[WatchlistItem])
