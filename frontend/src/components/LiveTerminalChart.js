@@ -273,7 +273,7 @@ export default function LiveTerminalChart() {
   // EMA8 study — and the founder reported EMA8 + Enforcer avatar not
   // showing on the old bundle. v3 starts on SIGNAL with EMA8 forced ON
   // once (other v2 toggles carry over); later choices persist in v3.
-  const [interval, setInterval_] = useState(() => localStorage.getItem("terminal_tf_v3") || "signal");
+  const [interval, setInterval_] = useState(() => localStorage.getItem("terminal_tf_v4") || "signal");
   const [indicators, setIndicators] = useState(() => {
     try {
       const savedV3 = JSON.parse(localStorage.getItem("mnq_indicators_v3") || "null");
@@ -292,14 +292,14 @@ export default function LiveTerminalChart() {
     });
   const pickInterval = (tv) => {
     setInterval_(tv);
-    localStorage.setItem("terminal_tf_v3", tv);
+    localStorage.setItem("terminal_tf_v4", tv);
   };
 
   // Auto-flip to SIGNAL view the moment a new LIVE punch fires (event from ExecutionPanel)
   useEffect(() => {
     const flip = () => {
       setInterval_("signal");
-      localStorage.setItem("terminal_tf_v3", "signal");
+      localStorage.setItem("terminal_tf_v4", "signal");
     };
     window.addEventListener("mnq:new-live-signal", flip);
     return () => window.removeEventListener("mnq:new-live-signal", flip);
@@ -352,24 +352,6 @@ export default function LiveTerminalChart() {
         </div>
       </div>
 
-      <TradingViewLivePanel tick={tick} />
-      <EsMesChartsPanel indicators={indicators} />
-
-      {/* Live tape: price + session levels + indicators */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 border-b border-white/10">
-        <LivePrice tick={tick} />
-        <div className="flex flex-1 flex-wrap items-center justify-end overflow-x-auto">
-          <StatCell label="Session High" value={fmt(tick?.day_high)} color="text-[#34C759]" testId="terminal-session-high" />
-          <StatCell label="Session Low" value={fmt(tick?.day_low)} color="text-[#FF3B30]" testId="terminal-session-low" />
-          <StatCell label="VWAP" value={fmt(tick?.vwap)} color="text-[#FF3B30]" testId="terminal-vwap" />
-          <StatCell label="EMA 21" value={fmt(tick?.ema21)} testId="terminal-ema21" />
-          <StatCell label="EMA 8" value={fmt(tick?.ema8)} color="text-[#0091FF]" testId="terminal-ema8" />
-        </div>
-      </div>
-
-      <IndicatorPanel indicators={indicators} onToggle={toggleIndicator} />
-      <ChartTeachPanel tick={tick} />
-
       {/* Chart — SIGNAL (native candles + signal level lines), stacked 1m/5m/15m TV, or single TV timeframe */}
       {interval === "signal" ? (
 <SixChartGrid indicators={indicators} />
@@ -392,6 +374,24 @@ export default function LiveTerminalChart() {
           </div>
         </div>
       )}
+
+      <TradingViewLivePanel tick={tick} />
+      <EsMesChartsPanel indicators={indicators} />
+
+      {/* Live tape: price + session levels + indicators */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 border-b border-white/10">
+        <LivePrice tick={tick} />
+        <div className="flex flex-1 flex-wrap items-center justify-end overflow-x-auto">
+          <StatCell label="Session High" value={fmt(tick?.day_high)} color="text-[#34C759]" testId="terminal-session-high" />
+          <StatCell label="Session Low" value={fmt(tick?.day_low)} color="text-[#FF3B30]" testId="terminal-session-low" />
+          <StatCell label="VWAP" value={fmt(tick?.vwap)} color="text-[#FF3B30]" testId="terminal-vwap" />
+          <StatCell label="EMA 21" value={fmt(tick?.ema21)} testId="terminal-ema21" />
+          <StatCell label="EMA 8" value={fmt(tick?.ema8)} color="text-[#0091FF]" testId="terminal-ema8" />
+        </div>
+      </div>
+
+      <IndicatorPanel indicators={indicators} onToggle={toggleIndicator} />
+      <ChartTeachPanel tick={tick} />
 
       <SignalBar tick={tick} />
     </div>

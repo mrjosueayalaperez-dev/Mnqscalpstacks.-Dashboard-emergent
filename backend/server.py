@@ -3051,22 +3051,37 @@ def _line_points(agg: List[Dict[str, Any]], series: List[Optional[float]]) -> Li
 
 
 @api_router.get("/operator/candles", tags=["operator"])
-async def operator_candles(timeframe: str = "1m", count: int = 120) -> Dict[str, Any]:
-    """Real intraday candles from the live MNQ feed (Yahoo NQ=F)."""
-    from market_feed import bars_display_stale, get_bars, refresh_bars_if_stale
-    # Refresh on staleness, not just on an empty cache — a non-empty cache of
-    # Friday bars must never be served through a Sunday reopen (2026-12-06).
-    await refresh_bars_if_stale()
-    bars = get_bars()
-    if not bars:
-        return {**_EMPTY_CANDLE_RESPONSE, "timeframe": timeframe, "stale": True}
+async def operator_candles(timeframe: str = "1m", count: int = 120, symbol: str = "MNQ") -> Dict[str, Any]:
+    """Intraday candles: MNQ = supplied/Yahoo NQ=F tape; ES/MES = delayed
+    Yahoo ES=F (same price ES/MES). Unknown symbols fail closed — MNQ bars
+    are NEVER returned for an ES request (Dec 23 six-chart fix)."""
+    from market_feed import (bars_display_stale, es_bars_display_stale, get_bars,
+                             get_es_bars, refresh_bars_if_stale,
+                             refresh_es_bars_if_stale)
+    sym = str(symbol or "MNQ").strip().upper()
+    if sym in ("ES", "MES"):
+        await refresh_es_bars_if_stale()
+        bars = get_es_bars()
+        if not bars:
+            return {**_EMPTY_CANDLE_RESPONSE, "symbol": "ES", "timeframe": timeframe,
+                    "stale": True, "source": "yahoo:ES=F", "data_label": "DELAYED (Yahoo ES=F)"}
+    elif sym == "MNQ":
+        # Refresh on staleness, not just on an empty cache — a non-empty cache of
+        # Friday bars must never be served through a Sunday reopen (2026-12-06).
+        await refresh_bars_if_stale()
+        bars = get_bars()
+        if not bars:
+            return {**_EMPTY_CANDLE_RESPONSE, "timeframe": timeframe, "stale": True}
+    else:
+        raise HTTPException(status_code=400, detail=f"unsupported candle symbol: {sym}")
 
     tf_seconds = {"1m": 60, "5m": 300, "15m": 900}.get(timeframe, 60)
     agg = _aggregate_bars(bars, tf_seconds, count)
     closes = [k["close"] for k in agg]
 
+    is_es = sym in ("ES", "MES")
     return {
-        "symbol": "MNQ",
+        "symbol": "ES" if is_es else "MNQ",
         "timeframe": timeframe,
         "candles": agg,
         "ema8": _line_points(agg, _series_ema(closes, 8)),
@@ -3075,14 +3090,15 @@ async def operator_candles(timeframe: str = "1m", count: int = 120) -> Dict[str,
         "vwap": _line_points(agg, _series_vwap(agg)),
         "last_close": agg[-1]["close"] if agg else None,
         "last_bar_time": agg[-1]["time"] if agg else None,
-        "stale": bars_display_stale(),
+        "stale": es_bars_display_stale() if is_es else bars_display_stale(),
         # Bars may include fresher licensed/supplied bars merged over
         # the delayed Yahoo window; say so instead of always Yahoo.
-        "source": (get_last_mnq().get("source")
+        "source": "yahoo:ES=F" if is_es else (get_last_mnq().get("source")
                    if get_last_mnq().get("source") not in (None, "yahoo:NQ=F")
                    else "yahoo:NQ=F"),
-        "delay_seconds": get_last_mnq().get("delay_seconds"),
-        "data_label": get_last_mnq().get("data_label"),
+        "delay_seconds": (round(__import__("time").time() - agg[-1]["time"], 1)
+                          if is_es and agg else get_last_mnq().get("delay_seconds")),
+        "data_label": "DELAYED (Yahoo ES=F)" if is_es else get_last_mnq().get("data_label"),
     }
 
 

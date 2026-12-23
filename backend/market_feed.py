@@ -23,6 +23,8 @@ import httpx
 logger = logging.getLogger(__name__)
 
 YAHOO_URL: str = "https://query1.finance.yahoo.com/v8/finance/chart/NQ=F"
+# ES (E-mini S&P 500) delayed Yahoo front month; MES trades at same price.
+ES_YAHOO_URL: str = "https://query1.finance.yahoo.com/v8/finance/chart/ES=F"
 HEADERS: Dict[str, str] = {"User-Agent": "Mozilla/5.0 (MNQScalpStacks/1.0)"}
 
 # Last known good tick (warm cache so first connect is instant)
@@ -43,6 +45,10 @@ _minute_bars: List[Dict[str, Any]] = []
 # Previous-day history for outer swing lines (Mark 2); never fed to
 # EMA/VWAP indicator bars.
 _history_bars: List[Dict[str, Any]] = []
+# ES delayed bars (separate cache; never mixed with MNQ tape)
+_es_minute_bars: List[Dict[str, Any]] = []
+_es_bars_fetched_at: float = 0.0
+_es_last_fetch_attempt: float = 0.0
 
 # Freshness bookkeeping for the bar cache. _bars_fetched_at is the wall-clock
 # time of the last SUCCESSFUL Yahoo fetch that replaced _minute_bars;
@@ -124,13 +130,13 @@ def _parse_yahoo_response(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-async def _fetch_yahoo() -> Optional[Dict[str, Any]]:
+async def _fetch_yahoo(url: str = YAHOO_URL) -> Optional[Dict[str, Any]]:
     """Single network call to Yahoo's chart endpoint. Parsing handled by helpers."""
     try:
         async with httpx.AsyncClient(timeout=8) as client:
             # 5d so previous-day swing lines (outer Mark 2) exist at the
             # open; indicator bars stay the last 1d window only.
-            r = await client.get(YAHOO_URL, params={"range": "5d", "interval": "1m"}, headers=HEADERS)
+            r = await client.get(url, params={"range": "5d", "interval": "1m"}, headers=HEADERS)
             r.raise_for_status()
             data = _parse_yahoo_response(r.json())
             if data and data["bars"]:
@@ -448,6 +454,39 @@ async def refresh_bars_if_stale() -> bool:
         return False
     _last_fetch_attempt = now
     await refresh_once()
+    return True
+
+async def refresh_es_once() -> bool:
+    """Pull delayed ES=F bars into the separate ES cache. Never touches MNQ."""
+    global _es_bars_fetched_at
+    data = await _fetch_yahoo(ES_YAHOO_URL)
+    if not data or not data.get("bars"):
+        return False
+    _es_minute_bars[:] = data["bars"][-1500:]
+    _es_bars_fetched_at = time.time()
+    return True
+
+
+def get_es_bars() -> List[Dict[str, Any]]:
+    return list(_es_minute_bars)
+
+
+def es_bars_display_stale() -> bool:
+    if not _es_minute_bars:
+        return True
+    return (time.time() - _es_minute_bars[-1]["time"]) > BARS_DISPLAY_STALE_SECONDS
+
+
+async def refresh_es_bars_if_stale() -> bool:
+    global _es_last_fetch_attempt
+    age = (time.time() - _es_bars_fetched_at) if _es_bars_fetched_at else None
+    if age is not None and age <= BARS_FRESH_SECONDS:
+        return False
+    now = time.time()
+    if now - _es_last_fetch_attempt < BARS_REFRESH_MIN_INTERVAL_SECONDS:
+        return False
+    _es_last_fetch_attempt = now
+    await refresh_es_once()
     return True
 
 
