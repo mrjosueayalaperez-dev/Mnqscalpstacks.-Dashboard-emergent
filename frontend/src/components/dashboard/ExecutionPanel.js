@@ -6,6 +6,8 @@ import useMnqLive from "@/components/operator/useMnqLive";
 import { shareTradeCard } from "@/lib/shareCard";
 import { playSignalSound } from "@/lib/signalSound";
 import { ChartModeSwitcher } from "@/components/dashboard/ChartModeSwitcher";
+import { TickerSwitch } from "@/components/dashboard/TickerSwitch";
+import { normalizeTicker, tickerDisplay, TICKER_STORAGE_KEY } from "@/components/dashboard/tickerSwitch";
 import { DISPLAY_LABEL, displaySignalMeta } from "@/components/dashboard/displaySignal";
 import { useAuth } from "@/context/AuthContext";
 import { canSeeOperatorControls, trainingCopy } from "@/components/dashboard/studentTrainingLogic";
@@ -72,6 +74,9 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
   const [signal, setSignal] = useState(null);
   const [busy, setBusy] = useState(false);
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem("signal_sound") !== "off");
+  // ES ticker switch (founder Dec 23): display MNQ<->ES, paper stays MNQ.
+  const [ticker, setTicker] = useState(() => normalizeTicker(localStorage.getItem(TICKER_STORAGE_KEY)));
+  const pickTicker = (t) => { const n = normalizeTicker(t); setTicker(n); localStorage.setItem(TICKER_STORAGE_KEY, n); };
   const cooldownRef = useRef(0);
   const lastSignalIdRef = useRef(null);
 
@@ -174,7 +179,8 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
     );
   }
 
-  const up = (tick?.change ?? 0) >= 0;
+  const disp = tickerDisplay(ticker, tick);
+  const up = (disp.change ?? 0) >= 0;
   const pnl = state?.daily_pnl ?? 0;
   const risky = state?.kill_switch || pnl <= (state?.max_daily_loss ?? -600) * 0.8;
   const pos = state?.position;
@@ -185,20 +191,21 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-[0.55rem] uppercase tracking-[0.2em] text-zinc-500">MNQ</span>
+            <span className="text-[0.55rem] uppercase tracking-[0.2em] text-zinc-500" data-testid="exec-ticker-label">{disp.ticker} · {disp.status}</span>
             <span className={`w-1.5 h-1.5 rounded-full ${connected ? "bg-[#34C759] animate-pulse" : "bg-[#FF3B30]"}`} />
           </div>
           <div className="flex items-baseline gap-2">
             <span className={`font-mono font-black text-3xl md:text-4xl ${up ? "text-[#34C759]" : "text-[#FF3B30]"}`} data-testid="exec-live-price">
-              {fmt(tick?.price)}
+              {fmt(disp.price)}
             </span>
             <span className={`font-mono text-xs font-bold ${up ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-              {up ? "+" : ""}{fmt(tick?.change)} ({tick?.change_percent ?? 0}%)
+              {disp.change === null ? disp.feed : `${up ? "+" : ""}${fmt(disp.change)} (${disp.changePercent ?? 0}%)`}
             </span>
           </div>
           <div className="flex gap-3 text-[0.6rem] font-mono text-zinc-500 mt-0.5">
-            <span>H <span className="text-[#34C759]">{fmt(tick?.day_high)}</span></span>
-            <span>L <span className="text-[#FF3B30]">{fmt(tick?.day_low)}</span></span>
+            <span>H <span className="text-[#34C759]">{fmt(disp.dayHigh)}</span></span>
+            <span>L <span className="text-[#FF3B30]">{fmt(disp.dayLow)}</span></span>
+            {disp.displayOnly && <span data-testid="exec-es-display-only">ES display only · paper execution MNQ · {disp.feedEs}</span>}
           </div>
         </div>
 
@@ -215,6 +222,7 @@ export default function ExecutionPanel({ checklistDone = 0, checklistTotal = 0, 
               {state?.kill_switch ? "LOCKED" : risky ? "AT RISK" : "SAFE"} · ${Math.abs(state?.max_daily_loss ?? 600).toLocaleString()} limit · {state?.daily_trades ?? 0}/{state?.max_daily_trades ?? 20}
             </span>
             {onChartMode && <ChartModeSwitcher mode={chartMode} onChange={onChartMode} />}
+            <TickerSwitch ticker={ticker} onChange={pickTicker} />
             <button
               onClick={toggleSound}
               aria-label="Toggle signal sound"
