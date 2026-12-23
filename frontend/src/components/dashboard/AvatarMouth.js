@@ -10,6 +10,12 @@ import {
   REST_VISEME,
   VISEMES,
 } from "./characterVoice";
+import {
+  classifySyncSource,
+  frameMsForRate,
+  smoothViseme,
+  syncLabel,
+} from "./dualAvatarMimic";
 
 /**
  * Realistic no-cost lip-sync + audible TTS for TEACHER and THE
@@ -91,13 +97,26 @@ export function speakCharacter({
   onViseme,
   onError,
   onEnd,
+  onSyncSource,
 }) {
   const token = ++activeToken;
-  const emit = (v) => {
-    if (token === activeToken && onViseme) onViseme(v);
+  // Honest lip-sync source (Dec 23, 2026): browser TTS supplies no
+  // phoneme timing, so this starts ESTIMATED_TEXT_TIMELINE and only
+  // upgrades to BOUNDARY_ANCHORED_ESTIMATE if word-boundary events
+  // actually fire. AUDIO_TIMING is never claimed from TTS.
+  let syncSource = classifySyncSource({});
+  const reportSync = () => {
+    if (token === activeToken && onSyncSource) onSyncSource(syncSource);
+  };
+  reportSync();
+  let lastViseme = null;
+  const emit = (v, instant) => {
+    if (token !== activeToken || !onViseme) return;
+    lastViseme = instant ? v : smoothViseme(lastViseme, v);
+    onViseme(lastViseme);
   };
   const finish = () => {
-    emit(REST_VISEME);
+    emit(REST_VISEME, true);
     if (token === activeToken && onEnd) onEnd();
   };
   let synth = null;
@@ -163,7 +182,7 @@ export function speakCharacter({
           if (token !== activeToken) return stopTimers();
           emit(frames[Math.min(frame, frames.length - 1)] || REST_VISEME);
           frame += 1;
-        }, 85);
+        }, frameMsForRate(rate)); // scaled to actual speech rate
         // Chrome can pause long speech; nudge it back to life.
         resumeTimer = window.setInterval(() => {
           try {
@@ -179,8 +198,13 @@ export function speakCharacter({
         startMouth();
       };
       utter.onboundary = (event) => {
-        // Real sync: mouth shape of the exact word being spoken,
-        // and re-anchor the fallback timeline to that word.
+        // Word-anchored estimate: mouth shape of the word being
+        // spoken, timeline re-anchored to it. Still not phoneme
+        // timing — the sync label says so (Dec 23, 2026).
+        if (syncSource === "ESTIMATED_TEXT_TIMELINE") {
+          syncSource = classifySyncSource({ boundaryEventsSeen: true });
+          reportSync();
+        }
         started = true;
         startMouth();
         emit(visemeAtChar(chunk, event.charIndex || 0));
@@ -243,7 +267,7 @@ export function speakCharacter({
  * idle | listening | thinking | speaking | confirm; `viseme`
  * drives the speaking shape frame by frame.
  */
-export function MouthOverlay({ state, viseme, testId, small }) {
+export function MouthOverlay({ state, viseme, testId, small, syncSource, lang }) {
   const v =
     state === "speaking"
       ? viseme || REST_VISEME
@@ -261,6 +285,8 @@ export function MouthOverlay({ state, viseme, testId, small }) {
       data-testid={testId}
       data-mouth-state={state}
       data-viseme={v.label}
+      data-sync-source={syncSource || "ESTIMATED_TEXT_TIMELINE"}
+      title={syncLabel(syncSource || "ESTIMATED_TEXT_TIMELINE", lang)}
       className="avatar-alive-mouth pointer-events-none absolute overflow-hidden rounded-full"
       style={{
         left: "50%",

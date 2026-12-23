@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Query
 
 import paper_bridge as pb
+from pnl_sessions import pnl_session_summary
 from signal_pipeline import default_store_path
 
 #: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
@@ -166,5 +167,45 @@ def build_paper_bridge_router() -> APIRouter:
         is an optional exact-match filter."""
         clamped = max(1, min(int(limit), JOURNAL_MAX_LIMIT))
         return read_journal_rows(get_bridge().db_path, clamped, kind)
+
+    @router.get("/pnl-sessions")
+    def paper_bridge_pnl_sessions(
+            date: Optional[str] = Query(None)) -> Dict[str, Any]:
+        """Day / overnight / calendar P&L counters derived from the
+        execution journal's EXIT rows at read time (founder Dec 23,
+        2026). STRICTLY READ-ONLY: SELECTs on a mode=ro connection;
+        no counter is stored, so deploys/restarts cannot lose,
+        duplicate, or reset one. ``date`` is an ET calendar date
+        (YYYY-MM-DD); default today ET."""
+        from datetime import date as _date
+        on_date = None
+        if date:
+            try:
+                on_date = _date.fromisoformat(date)
+            except ValueError:
+                on_date = None
+        rows: List[Dict[str, Any]] = []
+        db_path = get_bridge().db_path
+        if db_path and Path(db_path).exists():
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            try:
+                for r in conn.execute(
+                        "SELECT seq, ts, signal_id, kind, entry"
+                        " FROM bridge_journal WHERE kind = 'EXIT'"
+                        " ORDER BY seq"):
+                    try:
+                        entry = json.loads(r["entry"])
+                    except (TypeError, ValueError):
+                        continue
+                    rows.append({"seq": int(r["seq"]), "ts": r["ts"],
+                                 "signal_id": r["signal_id"],
+                                 "kind": r["kind"],
+                                 "entry": _redact(entry)})
+            except sqlite3.DatabaseError:
+                rows = []
+            finally:
+                conn.close()
+        return pnl_session_summary(rows, on_date)
 
     return router
