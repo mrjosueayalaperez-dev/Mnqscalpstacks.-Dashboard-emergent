@@ -26,3 +26,14 @@ test('feed labels never fake CME', () => {
   assert.match(p.feedLabel({ source: 'Yahoo delayed' }), /not real-time CME/); });
 test('limits unchanged', () => { assert.strictEqual(p.LIMITS.maxPlannedRiskPerTrade, 369);
   assert.strictEqual(p.LIMITS.dailyMaxLoss, -600); assert.strictEqual(p.LIMITS.tradePermission, false); });
+test('learning memory sanitizes, proposes, never self-modifies', () => {
+  let stored = []; const store = { read: () => stored, write: r => { stored = r; } };
+  const mem = p.createLearningMemory(store);
+  assert.strictEqual(mem.durable, true);
+  mem.record({ date: '2026-12-23', findings: ['missedEntries'], strategy: 'HACK', dailyMaxLoss: -9999 });
+  assert.strictEqual(stored[0].strategy, undefined); assert.strictEqual(stored[0].dailyMaxLoss, undefined);
+  const props = mem.propose(); assert.strictEqual(props[0].autoApply, false);
+  assert.strictEqual(mem.apply().applied, false);
+  assert.match(mem.apply().reason, /NO_SELF_MODIFICATION/);
+  assert.strictEqual(p.weeklyReview(mem).selfModification, false); });
+test('in-memory labeled non-durable', () => assert.strictEqual(p.createLearningMemory().durable, false));

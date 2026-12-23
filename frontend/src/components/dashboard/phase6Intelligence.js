@@ -94,3 +94,40 @@ function morningBriefing({ date = null, overnight = {}, agentReports = [], feed 
 }
 module.exports = { LIMITS, ROADMAP, RESPONSIBILITIES, feedLabel,
   sharedEvidencePacket, a8PerformanceReview, recommendationsFrom, morningBriefing };
+// 6.5 Continuous learning: persistent memory + proposals, NO self-modification.
+const FORBIDDEN_KEYS = /strategy|risk|permission|secret|password|api[_-]?key|dailyMaxLoss|maxPlannedRisk/i;
+function sanitizeMemoryRecord(rec) {
+  if (!rec || typeof rec !== 'object') return null;
+  const out = {};
+  Object.entries(rec).forEach(([k, v]) => { if (!FORBIDDEN_KEYS.test(k)) out[k] = v; });
+  return out;
+}
+// Storage adapter: caller supplies durable store {read():array, write(records)}.
+// In-memory default is labeled non-durable; never claim persistence without store.
+function createLearningMemory(store) {
+  const durable = !!(store && typeof store.read === 'function' && typeof store.write === 'function');
+  let records = durable ? (store.read() || []) : [];
+  return { durable,
+    record(entry) { const clean = sanitizeMemoryRecord(entry);
+      if (!clean || !clean.date) return { recorded: false, reason: 'date required / forbidden-only record' };
+      records.push({ ...clean, recordedAt: clean.recordedAt || null });
+      if (durable) store.write(records);
+      return { recorded: true, durable, count: records.length }; },
+    all() { return records.slice(); },
+    // Learning = measure + propose only. Applying is structurally impossible here.
+    propose() { const byKind = {};
+      records.forEach(r => { (r.findings || []).forEach(f => { byKind[f] = (byKind[f] || 0) + 1; }); });
+      return Object.entries(byKind).map(([finding, count]) => ({
+        proposal: 'Review recurring finding: ' + finding, evidence: count + ' recorded session(s)',
+        requiresFounderApproval: true, autoApply: false, selfModification: false })); },
+    apply() { return { applied: false, reason: 'NO_SELF_MODIFICATION — founder approval + separate PR required' }; } };
+}
+function weeklyReview(memory) {
+  const records = memory && memory.all ? memory.all() : [];
+  return { sessions: records.length, durable: !!(memory && memory.durable),
+    proposals: memory && memory.propose ? memory.propose() : [],
+    autoApply: false, selfModification: false, requiresFounderApproval: true };
+}
+module.exports.createLearningMemory = createLearningMemory;
+module.exports.sanitizeMemoryRecord = sanitizeMemoryRecord;
+module.exports.weeklyReview = weeklyReview;
