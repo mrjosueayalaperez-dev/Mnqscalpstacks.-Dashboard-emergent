@@ -1,0 +1,258 @@
+{
+  "schema": "mnq.phase18.comparison.v1",
+  "mode": "SYNTHETIC_FIXTURE",
+  "baseline_score_id": "c9e79f22b71134b2fecade4f30908e17851a1674d3c0a15729492446efa09cea",
+  "current_score_id": "d42a0f112c45331811658e423bd2e61eea18d25d1cfd2fc76e8857c7c854872a",
+  "rows": [
+    {
+      "instrument": "MNQ",
+      "role": "A1",
+      "state": "DESCRIPTIVE_COMPARISON_ONLY",
+      "baseline_accuracy": 0.5,
+      "current_accuracy": 0.9166666666666666,
+      "accuracy_delta_percentage_points": 41.667
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A2",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A3",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A4",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A5",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A6",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A7",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A8",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "A9",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "SCOUT",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "ANALYST",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "GUARDIAN",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "ENFORCER",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "TEACHER",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "MNQ",
+      "role": "CONNECT",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A1",
+      "state": "DESCRIPTIVE_COMPARISON_ONLY",
+      "baseline_accuracy": 0.5,
+      "current_accuracy": 0.9166666666666666,
+      "accuracy_delta_percentage_points": 41.667
+    },
+    {
+      "instrument": "ES",
+      "role": "A2",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A3",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A4",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A5",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A6",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A7",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A8",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "A9",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "SCOUT",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "ANALYST",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "GUARDIAN",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "ENFORCER",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "TEACHER",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    },
+    {
+      "instrument": "ES",
+      "role": "CONNECT",
+      "state": "NOT_COMPARABLE",
+      "baseline_accuracy": null,
+      "current_accuracy": null,
+      "accuracy_delta_percentage_points": null
+    }
+  ],
+  "causal_improvement_verified": false,
+  "production_acceptance": "BLOCKED",
+  "paperOnly": true,
+  "tradePermission": false,
+  "canPlaceOrders": false,
+  "canModifyRisk": false,
+  "canModifyStrategy": false,
+  "autoApply": false,
+  "liveRegistrationAuthorized": false,
+  "requiresFounderApproval": true
+}

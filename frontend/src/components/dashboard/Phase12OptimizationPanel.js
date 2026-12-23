@@ -15,24 +15,26 @@ const { phase12Section } = require("./phase12Optimization");
 export default function Phase12OptimizationPanel(props) {
   const { lang, feed, agentReports, benchmarkRecords, mistakes,
     regimeObservations, chartMarkers, ninjaTraderRecords, findings,
-    timings } = props || {};
+    timings, timingScope } = props || {};
   const es = lang === "es";
   // Collective participation from live agent reports when explicit
   // findings are not supplied: presence only, no invented conclusions.
   const derivedFindings = findings || (agentReports || []).map((r) => ({
-    participant: r.agent, time: r.timestamp || "supplied",
-    source: "agent-reports", verified: r.signed === true,
+    participant: r.agent, time: r.timestamp || null,
+    source: "agent-reports", verified: false,
   }));
   const s = phase12Section({ lang, feed, records: benchmarkRecords,
     mistakes, observations: regimeObservations, chartMarkers,
     ninjaTraderRecords, findings: derivedFindings, timings });
+  const requestTimings = timingScope === "CLIENT_GET_ROUND_TRIP";
   const rows = [
     [es ? "Benchmarking" : "Benchmarking", s.statuses.benchmarking],
     [es ? "Aprendizaje continuo" : "Continuous learning", s.statuses.learning],
     [es ? "Adaptación de mercado" : "Market adaptation", s.statuses.adaptation],
     [es ? "Reconciliación NT" : "NT reconciliation", s.statuses.reconciliation],
     [es ? "Inteligencia colectiva" : "Collective intelligence", s.statuses.collective],
-    [es ? "Rendimiento" : "Performance", s.statuses.performance],
+    [requestTimings ? (es ? "Latencia GET del cliente" : "Client GET performance")
+      : (es ? "Rendimiento" : "Performance"), s.statuses.performance],
   ];
   return (
     <div data-testid="phase12-optimization-panel"
@@ -48,6 +50,10 @@ export default function Phase12OptimizationPanel(props) {
           </li>
         ))}
       </ul>
+      {requestTimings && <p className="text-[11px] text-white/50 mt-1">
+        {es ? "Solo solicitudes exitosas; fallos en el registro de evidencia."
+            : "Successful requests only; failures listed in Evidence Ledger."}
+      </p>}
       {s.collective.missing.length > 0 && (
         <p className="text-[11px] text-white/40 mt-2">
           {es ? "Sin evidencia suministrada: " : "No supplied evidence: "}

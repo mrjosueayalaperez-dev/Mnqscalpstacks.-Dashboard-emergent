@@ -1,0 +1,92 @@
+{
+  "schema": "mnq.phase15.replay-input.v1",
+  "instrument": "MNQ",
+  "contract": "MNQH27",
+  "start": "2026-12-23T14:00:00Z",
+  "end": "2026-12-23T14:05:00Z",
+  "author": "SYNTHETIC_FIXTURE",
+  "synthetic": true,
+  "market_source": {
+    "id": "SYNTHETIC_FIXTURE",
+    "original_sha256": "431b7d8ed56a1a4de8785b6a4de3fa412667011480cfcc1106775d517c756521",
+    "class": "SYNTHETIC"
+  },
+  "journal_binding": {
+    "packet_sha256": "ffd692046d65a0c6f2b5f4988a7a73f8995a3d7476a967b0f2dcb60929faea0a",
+    "instrument": "MNQ",
+    "contract": "MNQH27",
+    "complete_scope_attested": true
+  },
+  "bars": [
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:00:00Z",
+      "close_time": "2026-12-23T14:01:00Z",
+      "available_at": "2026-12-23T14:01:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:01:00Z",
+      "close_time": "2026-12-23T14:02:00Z",
+      "available_at": "2026-12-23T14:02:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:02:00Z",
+      "close_time": "2026-12-23T14:03:00Z",
+      "available_at": "2026-12-23T14:03:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:03:00Z",
+      "close_time": "2026-12-23T14:04:00Z",
+      "available_at": "2026-12-23T14:04:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    },
+    {
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "open_time": "2026-12-23T14:04:00Z",
+      "close_time": "2026-12-23T14:05:00Z",
+      "available_at": "2026-12-23T14:05:00Z",
+      "open": 100,
+      "high": 101,
+      "low": 99,
+      "close": 100
+    }
+  ],
+  "candidates": [
+    {
+      "signal_id": "fixture-MNQ",
+      "instrument": "MNQ",
+      "contract": "MNQH27",
+      "decision_time": "2026-12-23T14:01:00Z",
+      "available_at": "2026-12-23T14:01:00Z",
+      "entry_deadline": "2026-12-23T14:02:00Z",
+      "context_bar_close": "2026-12-23T14:01:00Z",
+      "strategy": "B",
+      "qualification": "qualified",
+      "side": "LONG",
+      "qualification_evidence_sha256": "a80fa3f7ea3e8de402a89185fb9b8717aa55a5376b7612551c553c5ac7e1230f"
+    }
+  ]
+}

@@ -1,88 +1,65 @@
 "use strict";
-const test = require("node:test");
-const assert = require("node:assert");
-const m = require("../src/components/dashboard/phase17UnifiedOps");
-const P = { source: "journal", timestamp: "2026-12-23T15:00:00Z" };
-
-test("boundaries paper $369/-$600 no authority", () => {
-  assert.equal(m.BOUNDARIES.maxPlannedRiskPerTrade, 369);
-  assert.equal(m.BOUNDARIES.dailyMaxLoss, -600);
-  assert.equal(m.BOUNDARIES.canPlaceOrders, false);
-  assert.equal(m.BOUNDARIES.canModifyRisk, false);
-  assert.equal(m.BOUNDARIES.canModifyStrategy, false);
+const test=require("node:test"),assert=require("node:assert/strict");
+const m=require("../src/components/dashboard/phase17UnifiedOps");
+const P={source:"fixture-only",timestamp:"2026-12-23T15:00:00Z"};
+const now=Date.parse(P.timestamp)+1000, D="a".repeat(64), O={now};
+const snap=(symbol,more={})=>({symbol,contract:symbol+"H27",price:100,sourceSha256:D,...P,...more});
+const engine=(engine,more={})=>({engine,evidenceId:D,cycleId:"cycle-a",conclusion:"WAIT",...P,...more});
+test("boundaries paper 369/-600 no order risk strategy authority",()=>{
+ assert.equal(m.BOUNDARIES.maxPlannedRiskPerTrade,369); assert.equal(m.BOUNDARIES.dailyMaxLoss,-600);
+ for(const k of ["canPlaceOrders","canModifyRisk","canModifyStrategy","autoApply"])assert.equal(m.BOUNDARIES[k],false);
 });
-
-test("monitoring: awaiting without snapshots, ES monitor-only", () => {
-  const none = m.monitorInstruments([]);
-  assert.equal(none.status, "NO_SNAPSHOTS_SUPPLIED");
-  assert.equal(none.mnq.price, null);
-  const r = m.monitorInstruments([
-    { symbol: "MNQ", price: 27789, ...P },
-    { symbol: "ES", price: 7345.5, ...P },
-  ]);
-  assert.equal(r.mnq.status, "DELAYED_LABELED");
-  assert.match(r.mnq.label, /never real-time CME/);
-  assert.equal(r.es.role, "MONITOR_TEACH_ONLY");
-  const approved = m.monitorInstruments(
-    [{ symbol: "ES", price: 1, ...P }], { esRiskApproved: true });
-  assert.equal(approved.es.role, "PAPER_ELIGIBLE");
+test("two distinct fresh explicit-contract observations never trusted live",()=>{
+ const r=m.monitorInstruments([snap("MNQ",{liveCme:true}),snap("ES")],{now,esRiskApproved:true});
+ assert.equal(r.simultaneous,true);assert.equal(r.mnq.status,"UNVERIFIED_OBSERVATION");
+ assert.equal(r.es.role,"MONITOR_TEACH_ONLY");assert.equal(r.mnq.contract,"MNQH27");
 });
-
-test("engines: missing named, disagreement withheld, guardian blocks", () => {
-  assert.equal(m.threeEngines([]).status, "NO_FINDINGS_SUPPLIED");
-  const all = ["SCOUT", "ANALYST", "GUARDIAN"].map((engine) => ({
-    engine, evidenceId: "e1", conclusion: "WAIT", ...P }));
-  assert.equal(m.threeEngines(all).consolidated, "PROPOSAL_FOR_FOUNDER");
-  const clash = [...all.slice(0, 2),
-    { engine: "GUARDIAN", evidenceId: "e1", conclusion: "REJECT", ...P }];
-  const r = m.threeEngines(clash);
-  assert.equal(r.disagreements.length, 1);
-  assert.equal(r.consolidated, "WITHHELD_PENDING_INVESTIGATION");
+test("snapshot missing, malformed, mismatched, duplicated, nonfinite, future fail closed",()=>{
+ const cases=[[],[snap("MNQ",{timestamp:"supplied"})],[snap("MNQ",{contract:"ESH27"})],
+ [snap("MNQ"),snap("MNQ",{price:101})],[snap("MNQ",{price:Infinity})],[snap("MNQ",{sourceSha256:"fake"})],
+ [snap("MNQ",{timestamp:"2026-12-23T15:01:00Z"})]];
+ for(const c of cases){const r=m.monitorInstruments(c,O);assert.equal(r.mnq.status,"AWAITING_FEED");assert.equal(r.simultaneous,false);}
 });
-
-test("agents: partial named, no trade permission", () => {
-  const r = m.nineAgents([{ agent: "A8", ...P }, { agent: "A9", ...P }]);
-  assert.equal(r.status, "PARTIAL_AGENTS");
-  assert.equal(r.missing.length, 7);
-  assert.equal(r.tradePermission, false);
+test("stale and skewed observations not simultaneous",()=>{
+ let r=m.monitorInstruments([snap("MNQ"),snap("ES",{timestamp:"2026-12-23T14:59:15Z"})],O);
+ assert.equal(r.simultaneous,false);r=m.monitorInstruments([snap("MNQ"),snap("ES")],{now:now+121000});
+ assert.equal(r.mnq.status,"STALE_UNVERIFIED_OBSERVATION");assert.equal(r.simultaneous,false);
 });
-
-test("characters: validated shared evidence only, one speaker", () => {
-  assert.equal(m.characters({}).status, "NO_VALIDATED_EVIDENCE_SUPPLIED");
-  const r = m.characters({ validationStatus: "VALIDATED", evidenceId: "e1", ...P });
-  assert.equal(r.status, "SHARED_VALIDATED_EVIDENCE");
-  assert.equal(r.oneSpeakerAtATime, true);
+test("three same-cycle findings remain unverified, disagreement and Guardian rejection withheld",()=>{
+ const all=["SCOUT","ANALYST","GUARDIAN"].map(e=>engine(e));
+ assert.equal(m.threeEngines(all,O).consolidated,"AWAITING_AUTHENTICATED_REVIEW");
+ const clash=[...all.slice(0,2),engine("GUARDIAN",{conclusion:"REJECT"})];
+ assert.equal(m.threeEngines(clash,O).disagreements.length,1);
+ assert.equal(m.threeEngines(clash,O).consolidated,"WITHHELD_PENDING_INVESTIGATION");
 });
-
-test("oversight counts traceable missions only", () => {
-  const r = m.connectOversight([
-    { id: "1", state: "PROPOSED", ...P },
-    { id: "2", state: "VALIDATED", ...P },
-    { id: "3", state: "REJECTED", ...P },
-    { id: "4", state: "PROPOSED" },
-  ]);
-  assert.deepEqual([r.proposed, r.validated, r.rejected, r.untraceable],
-    [1, 1, 1, 1]);
+test("mismatched digest, cycle, malformed identifier, duplicate cannot consolidate",()=>{
+ const all=["SCOUT","ANALYST","GUARDIAN"].map(e=>engine(e));
+ for (const rows of [[...all.slice(0,2),engine("GUARDIAN",{evidenceId:"b".repeat(64)})],
+ [...all.slice(0,2),engine("GUARDIAN",{cycleId:"other"})],
+ [engine("SCOUT",{evidenceId:"__proto__"})],[...all,engine("SCOUT")]]) {
+  assert.notEqual(m.threeEngines(rows,O).consolidated,"AWAITING_AUTHENTICATED_REVIEW");
+ }
 });
-
-test("learning: verified paper + validated only, no self-modify", () => {
-  const r = m.continuousLearning([
-    { verified: true, paper: true, validatedBy: "A8",
-      finding: "late entry", outcome: "missed", riskLimit: 999, ...P },
-    { verified: false, paper: true, validatedBy: "A8", ...P },
-    { verified: true, paper: false, validatedBy: "A8", ...P },
-  ]);
-  assert.equal(r.accepted, 1);
-  assert.equal(r.rejectedUnverified, 2);
-  assert.equal(r.knowledge[0].riskLimit, undefined);
-  assert.equal(r.apply().ok, false);
+test("agent presence never proves A8 or A9 validation, names duplicates/stale",()=>{
+ const r=m.nineAgents([{agent:"A8",...P},{agent:"A9",...P},{agent:"A9",...P},{agent:"A1",...P,timestamp:"2026-12-23T14:00:00Z"}],O);
+ assert.deepEqual(r.present,["A8"]);assert.deepEqual(r.duplicate,["A9"]);assert.deepEqual(r.stale,["A1"]);
+ assert.equal(r.a8Validates,false);assert.equal(r.a9Protects,false);assert.equal(r.tradePermission,false);
 });
-
-test("section EN/ES honest defaults", () => {
-  const en = m.phase17Section({});
-  assert.match(en.title, /Phase XVII/);
-  assert.equal(en.statuses.monitoring, "NO_SNAPSHOTS_SUPPLIED");
-  const es = m.phase17Section({ lang: "es" });
-  assert.match(es.title, /Fase XVII/);
-  assert.match(es.feed, /nunca CME/);
+test("characters and learning refuse asserted validation and arbitrary risk text",()=>{
+ assert.equal(m.characters({validationStatus:"VALIDATED",evidenceId:D,...P}).status,"NO_VALIDATED_EVIDENCE_SUPPLIED");
+ assert.equal(m.characters({}).oneSpeakerAtATime,true);
+ const r=m.continuousLearning([{verified:true,paper:true,validatedBy:"A8",finding:"untrusted risk text",...P}]);
+ assert.equal(r.accepted,0);assert.deepEqual(r.knowledge,[]);assert.equal(r.apply().ok,false);
+});
+test("missions do not claim prevention or authenticated validation; duplicates excluded",()=>{
+ const r=m.connectOversight([{id:"1",state:"PROPOSED",...P},{id:"2",state:"VALIDATED",...P},
+ {id:"2",state:"REJECTED",...P},{id:"3",state:"REJECTED",...P},{id:"4",state:"PROPOSED"}]);
+ assert.equal(r.proposed,1);assert.equal(r.validated,0);assert.equal(r.rejected,0);
+ assert.equal(r.reportedRejected,1);assert.equal(r.conflicts,1);assert.equal(r.untraceable,1);
+ assert.equal(r.unauthorizedActionsPrevented,null);assert.equal(m.connectOversight([]).unauthorizedActionsPrevented,null);
+});
+test("section EN/ES no unverified source promoted",()=>{
+ assert.match(m.phase17Section({}).title,/Phase XVII/);
+ const r=m.phase17Section({lang:"es",feed:{label:"FAKE LIVE"}});
+ assert.match(r.title,/Fase XVII/);assert.match(r.feed,/nunca CME/);
 });

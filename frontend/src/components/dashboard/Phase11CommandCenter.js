@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import OpportunityCenterV5 from "./OpportunityCenterV5";
 import CoordinatedIntelligencePanel from "./CoordinatedIntelligencePanel";
@@ -12,6 +12,12 @@ import LivingIntelligencePanel from "./LivingIntelligencePanel";
 import Phase12OptimizationPanel from "./Phase12OptimizationPanel";
 import Phase17UnifiedOpsPanel from "./Phase17UnifiedOpsPanel";
 import Phase19CertificationPanel from "./Phase19CertificationPanel";
+import Phase15ReplayPanel from "./Phase15ReplayPanel";
+import Phase16KnowledgePanel from "./Phase16KnowledgePanel";
+import Phase13ReliabilityPanel from "./Phase13ReliabilityPanel";
+import Phase14EvidencePanel from "./Phase14EvidencePanel";
+const { diagnosticReport } = require("./phase13Reliability");
+const { captureEvidenceCycle, evidencePacket } = require("./phase14Evidence");
 
 const { journalEntries, overnightFromJournal, agentReportsFrom, feedFrom,
   decisionCenter, acceptanceStatus } = require("./phase11Integration");
@@ -37,27 +43,34 @@ export default function Phase11CommandCenter() {
     () => localStorage.getItem("phase11_lang") || "en"
   );
   const [payload, setPayload] = useState(null);
+  const latestRequest = useRef(0);
+  const [diagnosticClock, setDiagnosticClock] = useState(Date.now);
   const [living, setLiving] = useState(null); // 'enforcer' | 'teacher' | null
   const es = lang === "es";
 
   const load = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     const get = (path) =>
       axios.get(`${API}${path}`, { withCredentials: true, timeout: 20000 })
-        .then((r) => r.data)
-        .catch(() => null);
-    const [operator, agentContext, agentReports, journal, deployment, bridge] =
-      await Promise.all([
-        get("/operator/state"),
-        get("/agent-context"),
-        get("/agent-reports"),
-        get("/paper-bridge/journal?limit=200"),
-        get("/deployment"),
-        get("/paper-bridge/status"),
-      ]);
-    setPayload({ operator, agentContext, agentReports, journal, deployment, bridge });
+        .then((r) => r.data);
+    const next = await captureEvidenceCycle(get);
+    if (requestId === latestRequest.current) {
+      setDiagnosticClock(Date.now());
+      setPayload(next);
+    }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    // A previous request must not update a newer refresh or an unmounted panel.
+    return () => { latestRequest.current += 1; };
+  }, [load]);
+
+  // Re-evaluate the age of cached evidence without another network request.
+  useEffect(() => {
+    const timer = setInterval(() => setDiagnosticClock(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
 
   const pickLang = (code) => {
     setLang(code);
@@ -69,6 +82,8 @@ export default function Phase11CommandCenter() {
   const reports = agentReportsFrom(payload);
   const feed = feedFrom(payload);
   const center = decisionCenter(payload);
+  const evidence = evidencePacket(payload);
+  const diagnostic = diagnosticReport(payload, { now: diagnosticClock });
   const date = new Date().toISOString().slice(0, 10);
 
   return (
@@ -129,16 +144,25 @@ export default function Phase11CommandCenter() {
         <ScenarioEnginePanel feed={feed} lang={lang} />
         <CoordinatedIntelligencePanel
           journalEvents={entries} agentReports={reports} feed={feed} lang={lang} />
-        <MissionControlPanel feed={feed} lang={lang} />
+        <MissionControlPanel feed={feed} lang={lang} diagnostic={diagnostic} />
+        <Phase13ReliabilityPanel report={diagnostic} lang={lang} />
         <Phase6BriefingPanel
           overnight={overnight} agentReports={reports} feed={feed} date={date} lang={lang} />
         <IntelligenceCorePanel
           overnight={overnight} feed={feed} date={date} lang={lang} />
         <ResearchLabPanel feed={feed} lang={lang} />
         <ChartTeachPanel agents={reports} connected={Boolean(payload && payload.agentContext)} />
-        <Phase12OptimizationPanel feed={feed} lang={lang} agentReports={reports} />
+        <Phase12OptimizationPanel feed={feed} lang={lang} agentReports={reports}
+          findings={evidence.participants} timings={evidence.successfulTimings}
+          timingScope="CLIENT_GET_ROUND_TRIP" />
+        <Phase14EvidencePanel packet={evidence} lang={lang} />
         <Phase17UnifiedOpsPanel feed={feed} lang={lang} agentReports={reports} />
         <Phase19CertificationPanel lang={lang} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+        <Phase15ReplayPanel lang={lang} />
+        <Phase16KnowledgePanel lang={lang} />
       </div>
 
       {/* Founder Decision Center */}

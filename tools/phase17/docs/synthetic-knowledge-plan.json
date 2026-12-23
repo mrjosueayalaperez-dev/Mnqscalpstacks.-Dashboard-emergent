@@ -1,0 +1,33 @@
+{
+  "schema": "mnq.phase16.plan.v1",
+  "scope": "MNQ_ENGINEERING_PAPER_ONLY",
+  "route_policy": "PHASE16_FIXED_ROLE_ROUTING_V1",
+  "source_chain_tip": "3d83545a4c869de12a1724b13b7ffa3856ad65f19aeb662a36810db9ee49ba9b",
+  "items": [],
+  "recipients": [
+    "A1",
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "A7",
+    "A8",
+    "A9",
+    "SCOUT",
+    "ANALYST",
+    "GUARDIAN",
+    "ENFORCER",
+    "TEACHER",
+    "CONNECT"
+  ],
+  "paperOnly": true,
+  "tradePermission": false,
+  "canPlaceOrders": false,
+  "canModifyRisk": false,
+  "canModifyStrategy": false,
+  "autoApply": false,
+  "liveRegistrationAuthorized": false,
+  "requiresFounderApproval": true,
+  "plan_id": "8dfd4bde966ca1a5304ace2e76d1e12258d2b5ee836397b085b4efa56cbc8a9c"
+}

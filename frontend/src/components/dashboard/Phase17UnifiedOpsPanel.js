@@ -15,9 +15,9 @@ export default function Phase17UnifiedOpsPanel(props) {
   const { lang, feed, agentReports, snapshots, engineFindings,
     sharedEvidence, missions, paperResults } = props || {};
   const es = lang === "es";
-  const derivedReports = (agentReports || []).map((r) => ({
+  const derivedReports = (Array.isArray(agentReports) ? agentReports : []).filter(Boolean).map((r) => ({
     agent: r.agent, source: "agent-reports",
-    timestamp: r.timestamp || "supplied",
+    timestamp: r.timestamp || null,
   }));
   const s = phase17Section({ lang, feed, snapshots, engineFindings,
     agentReports: derivedReports, sharedEvidence, missions, paperResults });
