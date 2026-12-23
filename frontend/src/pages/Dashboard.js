@@ -34,6 +34,7 @@ import AgentContextPanel from "@/components/dashboard/AgentContextPanel";
 import TraderIntelligence from "@/components/dashboard/TraderIntelligence";
 import ConnectOversight from "@/components/dashboard/ConnectOversight";
 import ExternalAiIntegration from "@/components/dashboard/ExternalAiIntegration";
+import Phase11CommandCenter from "@/components/dashboard/Phase11CommandCenter";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -279,6 +280,17 @@ export default function Dashboard() {
               dashboard/paper/simulator continue if Connect is unavailable. */}
           <div id="connect-oversight-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <ConnectOversight />
+          </div>
+
+          {/* PHASE XI — INTEGRATED SUPER INTELLIGENCE COMMAND CENTER
+              (Dec 23, 2026): wires V5 Opportunity, Coordinated
+              Intelligence, Phase VI Briefing, Intelligence Core,
+              Research Lab, Mission Control, Scenario Engine, Chart
+              TEACH and click-to-open Living Intelligence to live
+              backend evidence. Failure-isolated, read-only, paper
+              only $369/-$600, no order/risk authority. */}
+          <div id="phase11-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <Phase11CommandCenter />
           </div>
 
           {/* AI COPILOT — streaming GPT chat with live desk context */}
