@@ -70,7 +70,16 @@ def build_e2e_proof(status=None, journal=None, env=None, temporal_proof=None):
                "note": "PROVEN only with fresh (<24h) worker heartbeat proof in Mongo."}),
     ]
     proven = sum(1 for c in checklist if c["status"] == "PROVEN")
+    try:
+        from temporal_correlation import correlation_from_journal
+        temporal_correlation = correlation_from_journal(journal)
+    except Exception:
+        temporal_correlation = {"surface": "temporal_correlation",
+                                "status": "OPEN", "correlated_in_window": 0,
+                                "note": "Correlation module unavailable; "
+                                        "not claimed."}
     return {"status": "OK", "paper_only": True, "trade_permission": False,
+            "temporal_correlation": temporal_correlation,
             "broker_disabled": conn.get("provider") == "NOT_CONNECTED",
             "checklist": checklist, "proven": proven,
             "total": len(checklist),
