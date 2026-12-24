@@ -297,8 +297,8 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang, c
   // Width/height as % of the square wrapper so dock (44px) and
   // immersive (160-224px) share the measured mouth anchor. The old
   // fixed bottom:11px put the mouth on the chest at large sizes.
-  const widthPct = Math.max(4, anchors.mouthW * (0.45 + v.width * 0.65) * (1 - v.round * 0.35));
-  const heightPct = Math.max(1.2, 1.4 + v.open * 4.2);
+  const widthPct = Math.max(5, anchors.mouthW * (0.55 + v.width * 0.75) * (1 - v.round * 0.3));
+  const heightPct = Math.max(1.6, 1.8 + v.open * 6.2); // visible jaw movement on Android
   return (
     <span
       aria-hidden="true"
@@ -339,7 +339,7 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang, c
 export function FaceOverlay({ state, character, viseme, testId, crop }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 120);
+    const id = window.setInterval(() => setNow(Date.now()), 50); // 20fps face tick: blink/sway visible
     return () => window.clearInterval(id);
   }, []);
   const reduced = typeof window !== "undefined" && window.matchMedia
@@ -355,14 +355,14 @@ export function FaceOverlay({ state, character, viseme, testId, crop }) {
     <span key={cx} aria-hidden="true" className="absolute overflow-hidden rounded-full"
       style={{ left: `${cx}%`, top: `${anchors.eyeY}%`, width: "9%", height: "4.5%",
                transform: "translate(-50%, -50%)" }}>
-      <span className="absolute inset-x-0 top-0 bg-black/45"
-        style={{ height: `${lid}%`, transition: "height 60ms linear" }} />
+      <span className="absolute inset-x-0 top-0 bg-black/55"
+        style={{ height: `${lid}%`, transition: "height 40ms linear" }} />
     </span>
   );
   const brow = (left, flip) => (
-    <span key={left} aria-hidden="true" className="absolute rounded-full bg-black/35"
+    <span key={left} aria-hidden="true" className="absolute rounded-full bg-black/45"
       style={{ left: `${left}%`, top: `${anchors.browY - ex.brow.lift * 1.1}%`,
-               width: `${anchors.browW}%`, height: "1.6%",
+               width: `${anchors.browW}%`, height: "2.1%",
                transform: `rotate(${(flip ? -1 : 1) * ex.brow.angle * 0.6}deg)`,
                transition: "top 160ms, transform 160ms" }} />
   );
@@ -370,8 +370,8 @@ export function FaceOverlay({ state, character, viseme, testId, crop }) {
     <span aria-hidden="true" data-testid={testId || "face-overlay-v4"}
       data-face-state={ex.state} data-character={ex.character}
       className="pointer-events-none absolute inset-0"
-      style={{ transform: reduced ? "none" : `rotate(${ex.head.tilt * 0.5}deg) translateY(${ex.head.nod * 0.5}px)`,
-               transition: "transform 120ms ease-out" }}>
+      style={{ transform: reduced ? "none" : `rotate(${(ex.head.tilt * 0.7).toFixed(2)}deg) translate(${(ex.head.turn * 0.9).toFixed(2)}px, ${(ex.head.nod * 0.9).toFixed(2)}px) scale(1.012)`,
+               transition: "transform 60ms linear" }}>
       {brow(anchors.browLX, false)}{brow(anchors.browRX, true)}
       {eye(anchors.eyeLX)}{eye(anchors.eyeRX)}
     </span>

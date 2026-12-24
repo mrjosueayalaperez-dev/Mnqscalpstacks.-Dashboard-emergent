@@ -19,12 +19,13 @@ const VOICE_PROFILES = {
   // Warmer, classroom pace — matches the University teacher widget.
   teacher: { pitch: 1.02, rate: 0.95, recognitionLang: { en: "en-US", es: "es-MX" },
              synthesisLang: { en: "en-US", es: "es-MX" } },
-  // V3 (Dec 22, founder: "no much character"): markedly deeper,
-  // slower, deliberate command voice — clearly not the Teacher.
-  // Pitch 0.72 (raised Dec 24: 0.64 could fail/sound broken on
-  // Android TTS) stays deep + intelligible; rate 0.88
-  // gives weight to each sentence.
-  enforcer: { pitch: 0.72, rate: 0.88, recognitionLang: { en: "en-US", es: "es-MX" },
+  // Founder Dec 24 device test: Enforcer sounded SAME as Teacher
+  // (Teacher voice approved, leave it). Enforcer now markedly
+  // deeper + slower: pitch 0.58 / rate 0.84 vs Teacher 1.02/0.95.
+  // Android Chrome TTS honors pitch 0.5-2; 0.58 stays intelligible.
+  // Distinct voice selection below also forces a different device
+  // voice than the Teacher whenever one exists.
+  enforcer: { pitch: 0.58, rate: 0.84, recognitionLang: { en: "en-US", es: "es-MX" },
               synthesisLang: { en: "en-US", es: "es-MX" } },
 };
 
@@ -221,8 +222,8 @@ function chunkForSpeech(text, maxLen) {
   return chunks;
 }
 
-const MALE_VOICE_RE = /\b(male|david|daniel|christopher|eric|guy|george|james|john|mark|paul|richard|alex|fred|tom|andrew|brian|roger|steffan|ryan|brandon|jason|matthew|jorge|diego|carlos|miguel|ra[uú]l|pablo|juan|enrique|andrés|andres|álvaro|alvaro|héctor|hector|fernando|roberto)\b/i;
-const FEMALE_VOICE_RE = /\b(female|zira|samantha|victoria|karen|moira|fiona|aria|jenny|ana|michelle|emma|joanna|salli|amy|luc[ií]a|paulina|m[oó]nica|elena|sof[ií]a|isabela|francisca|mar[ií]a|dalia|renata|camila)\b/i;
+const MALE_VOICE_RE = /(?:\bmale\b|#male|male[_-]\d|\b(david|daniel|christopher|eric|guy|george|james|john|mark|paul|richard|alex|fred|tom|andrew|brian|roger|steffan|ryan|brandon|jason|matthew|jorge|diego|carlos|miguel|ra[uú]l|pablo|juan|enrique|andrés|andres|álvaro|alvaro|héctor|hector|fernando|roberto)\b)/i;
+const FEMALE_VOICE_RE = /(?:\bfemale\b|#female|female[_-]\d|\b(zira|samantha|victoria|karen|moira|fiona|aria|jenny|ana|michelle|emma|joanna|salli|amy|luc[ií]a|paulina|m[oó]nica|elena|sof[ií]a|isabela|francisca|mar[ií]a|dalia|renata|camila)\b)/i;
 // Character flavor within male natural voices: Teacher warmer,
 // Enforcer deeper/firmer. Advanced v2 bug fix: v1 pickVoice took
 // no character, so BOTH avatars got the identical device voice and
@@ -262,29 +263,32 @@ function rankedVoices(voices, lang, character) {
 }
 
 /** Pick a male natural voice in-language for THIS character.
- * Distinctness: the Enforcer keeps his deeper top pick and the
- * Teacher takes the best acceptable distinct voice (both rankings
- * are deterministic on the same list), so the two
- * characters do not share one device voice when the device offers
- * a second male/right-language option. With only one acceptable
- * voice both share it and pitch/rate still separate them
- * (Teacher 0.90/0.92 warm vs Enforcer 0.72/0.96 deeper/firmer). */
+ * Founder Dec 24: Enforcer must NOT sound like the Teacher.
+ * Android Chrome often lists unnamed voices ("Google US English",
+ * en-us-x-...#female_1-local) where name scoring ties and both
+ * characters got the identical voice. Rule now: Teacher keeps
+ * his approved top pick; the Enforcer takes the best acceptable
+ * voice that is NOT the Teacher's pick whenever another
+ * in-language, non-female-tagged voice exists (male-named first).
+ * Only a device with a single acceptable voice shares it, and
+ * pitch/rate (0.58/0.84 vs 1.02/0.95) still separate them.
+ * Honest limit: browser TTS only, no paid voice. */
 function pickVoice(voices, lang, character) {
   const ranked = rankedVoices(voices, lang, character);
   if (!ranked.length) return null;
-  if (character === "enforcer" || character === "teacher") {
-    const other = character === "enforcer" ? "teacher" : "enforcer";
-    const otherTop = rankedVoices(voices, lang, other)[0];
-    const want = lang === "es" ? "es" : "en";
-    const acceptable = (v) =>
-      String(v.lang || "").toLowerCase().replace("_", "-").startsWith(want) &&
-      !FEMALE_VOICE_RE.test(v.name || "");
-    if (otherTop && ranked[0] === otherTop) {
-      const distinct = ranked.find((v) => v !== otherTop && acceptable(v));
-      // Only the Teacher moves to the distinct voice; the Enforcer
-      // keeps the deeper top pick, pair stable in either order.
-      if (distinct && character === "teacher") return distinct;
-    }
+  if (character !== "enforcer" && character !== "teacher") return ranked[0];
+  const want = lang === "es" ? "es" : "en";
+  const acceptable = (v) =>
+    String(v.lang || "").toLowerCase().replace("_", "-").startsWith(want) &&
+    !FEMALE_VOICE_RE.test(v.name || "") &&
+    !FEMALE_VOICE_RE.test(v.voiceURI || "");
+  const teacherTop = rankedVoices(voices, lang, "teacher")[0];
+  if (character === "teacher") return teacherTop;
+  // Enforcer: distinct from Teacher first, quality second.
+  const distinct = ranked.filter((v) => v !== teacherTop && acceptable(v));
+  if (distinct.length) {
+    return distinct.find((v) => MALE_VOICE_RE.test(v.name || "") ||
+      MALE_VOICE_RE.test(v.voiceURI || "")) || distinct[0];
   }
   return ranked[0];
 }
