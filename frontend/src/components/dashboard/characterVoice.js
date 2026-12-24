@@ -17,13 +17,14 @@
 
 const VOICE_PROFILES = {
   // Warmer, classroom pace — matches the University teacher widget.
-  teacher: { pitch: 0.94, rate: 0.93, recognitionLang: { en: "en-US", es: "es-MX" },
+  teacher: { pitch: 1.02, rate: 0.95, recognitionLang: { en: "en-US", es: "es-MX" },
              synthesisLang: { en: "en-US", es: "es-MX" } },
   // V3 (Dec 22, founder: "no much character"): markedly deeper,
   // slower, deliberate command voice — clearly not the Teacher.
-  // Pitch 0.64 stays intelligible on phone speakers; rate 0.92
+  // Pitch 0.72 (raised Dec 24: 0.64 could fail/sound broken on
+  // Android TTS) stays deep + intelligible; rate 0.88
   // gives weight to each sentence.
-  enforcer: { pitch: 0.64, rate: 0.92, recognitionLang: { en: "en-US", es: "es-MX" },
+  enforcer: { pitch: 0.72, rate: 0.88, recognitionLang: { en: "en-US", es: "es-MX" },
               synthesisLang: { en: "en-US", es: "es-MX" } },
 };
 

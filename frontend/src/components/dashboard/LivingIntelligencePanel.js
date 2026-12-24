@@ -42,8 +42,8 @@ export default function LivingIntelligencePanel({ character, portraitSrc, lang, 
               : <div aria-label={c.name} style={{ width: '100%', height: '100%' }} />}
             {budget.mode === 'ANIMATED' && expr.animated && (
               <span>
-                <FaceOverlay character={c.id} state="idle" testId="living-face" />
-                <MouthOverlay state="idle" testId="living-mouth" />
+                <FaceOverlay character={c.id} crop="center" state="idle" testId="living-face" />
+                <MouthOverlay character={c.id} crop="center" state="idle" testId="living-mouth" />
               </span>)}
           </div>
           <p>{expr.status === 'STATIC_FALLBACK'

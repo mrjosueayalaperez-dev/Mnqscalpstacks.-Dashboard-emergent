@@ -490,8 +490,8 @@ function liveNowLine(payload, lang) {
 /** Spoken answer: concise direct-first summary (~2-4 sentences),
  * labels/sources/disclaimer stripped — never the whole dump aloud
  * (founder Dec 20). Kept name for existing callers/tests. */
-function cleanForSpeech(text, lang) {
-  return spokenSummary(text, lang);
+function cleanForSpeech(text, lang, question) {
+  return spokenSummary(text, lang, { question });
 }
 
 const EXECUTION_RE =

@@ -95,15 +95,16 @@ export default function TeacherIntelligence({
     (text, opts = {}) => {
       if (!text) return;
       if (!opts.keepLast) lastSpokenRef.current = text;
-      setSpeaking(true);
-      speakingRef.current = true;
+      setVoiceMsg(lang === "es" ? "Preparando voz…" : "Preparing voice…");
       speakCharacter({
         character: "teacher",
         lang,
         text,
         rateFactor: rateFactorRef.current,
         onViseme: setViseme,
+        onStart: () => { setSpeaking(true); speakingRef.current = true; setVoiceMsg(""); },
         onError: (kind) => {
+          setSpeaking(false); speakingRef.current = false;
           setVoiceMsg(kind === "blocked" || kind === "unsupported"
             ? VOICE_COPY[lang].voiceBlocked
             : VOICE_COPY[lang].voiceError);
@@ -224,6 +225,7 @@ export default function TeacherIntelligence({
             persona: "teacher",
             teacher_role: r,
             intelligence_role: "teach",
+            answer_style: "direct_first_concise_evidence_labeled_no_status_preamble",
             language: lang,
             history: (sharedHistory || []).slice(-6),
           },
@@ -258,7 +260,7 @@ export default function TeacherIntelligence({
       if (autoSpeakRef.current || handsFreeRef.current) {
         // Dec 20: concise spoken summary only — direct answer
         // first, details on request, no appended chip.
-        speakText(cleanForSpeech(text, lang));
+        speakText(cleanForSpeech(text, lang, spoken));
       }
     },
     [busy, role, lang, sharedHistory, onHistory, pickRole, speakText, stopSpeaking,
@@ -435,7 +437,7 @@ export default function TeacherIntelligence({
             className={`avatar-alive avatar-alive--teacher avatar-alive--${faceState} h-14 w-14 rounded-full object-cover object-top motion-reduce:animate-none`}
           />
           <FaceOverlay testId="teacher-face-v4" state={faceState} character="teacher" viseme={viseme} />
-          <MouthOverlay testId="teacher-avatar-mouth" state={faceState} viseme={viseme} />
+          <MouthOverlay character="teacher" testId="teacher-avatar-mouth" state={faceState} viseme={viseme} />
           <span aria-hidden="true" data-testid="teacher-avatar-dot"
             className={`absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-[#0a1628] ${listening ? "bg-amber-400" : speaking ? "bg-[#d4af37]" : handsFree ? "bg-emerald-400" : "bg-zinc-500"}`} />
         </button>

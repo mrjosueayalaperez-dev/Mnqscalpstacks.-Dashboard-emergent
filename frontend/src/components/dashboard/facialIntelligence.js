@@ -72,4 +72,37 @@ function expressionFor({ state, character, viseme, nowMs, reducedMotion }) {
   };
 }
 
-module.exports = { STATES, normalizeState, blinkAt, gazeFor, browFor, headFor, expressionFor };
+/**
+ * Portrait face anchors (founder device test Dec 24, 2026).
+ * Percentages of the square avatar wrapper, measured per portrait
+ * + crop. The old shared guess (eyes 27%/62% x, 34% y; brows 27% y;
+ * mouth pinned to the wrapper bottom) put black pupil dots on the
+ * Enforcer's cheeks, brow bars across his forehead and the mouth
+ * on his chest. Teacher source is 768x1152: object-top square crop
+ * shows y 0-768, center crop shows y 192-960, so anchors differ.
+ * Enforcer source is square 384x384: crop does not move anchors.
+ * If a future portrait has no measured anchors, callers must hide
+ * the overlay rather than draw a wrong face (see AvatarMouth).
+ */
+const FACE_ANCHORS = {
+  enforcer: {
+    top:    { eyeY: 37.5, eyeLX: 41, eyeRX: 57, browY: 32, browLX: 35, browRX: 56, browW: 12,
+              mouthX: 49.5, mouthY: 55, mouthW: 11 },
+    center: { eyeY: 37.5, eyeLX: 41, eyeRX: 57, browY: 32, browLX: 35, browRX: 56, browW: 12,
+              mouthX: 49.5, mouthY: 55, mouthW: 11 },
+  },
+  teacher: {
+    top:    { eyeY: 43.8, eyeLX: 33, eyeRX: 56, browY: 39.6, browLX: 28, browRX: 49, browW: 12,
+              mouthX: 46.5, mouthY: 61.1, mouthW: 15 },
+    center: { eyeY: 18.8, eyeLX: 33, eyeRX: 56, browY: 14.6, browLX: 28, browRX: 49, browW: 12,
+              mouthX: 46.5, mouthY: 36.1, mouthW: 15 },
+  },
+};
+
+function faceAnchors(character, crop) {
+  const byCrop = FACE_ANCHORS[character];
+  if (!byCrop) return null;
+  return byCrop[crop === "center" ? "center" : "top"] || null;
+}
+
+module.exports = { STATES, normalizeState, blinkAt, gazeFor, browFor, headFor, expressionFor, FACE_ANCHORS, faceAnchors };
