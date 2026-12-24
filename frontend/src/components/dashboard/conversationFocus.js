@@ -285,6 +285,12 @@ function firstSentence(text) {
  */
 const STATUS_PREAMBLE_RE = /^(director|(five |two |no )?agents?( a1| need| needing)|a1[\u2013-]a9 reporting|teach|watch|command|research read|lectura de investigaci|guided walkthrough|recorrido guiado)\b/i;
 const STATUS_QUESTION_RE = /\b(status|agents?|director|summary|happening|estado|agentes|resumen|pasando)\b/i;
+// Founder Dec 24: no evidence-label recitation, no menu instead of
+// an answer. Strip those sentences from SPEECH unless labels were
+// actually asked about; display text keeps its labels/sources.
+const LABEL_RECITATION_RE = /^(good question|buena pregunta|honest label|etiqueta honesta|labels?:|etiquetas?:|evidence:|evidencia:|search returns evidence|buscar devuelve evidencia|.*\bAI INTERPRETATION\b.*\b(UNVERIFIABLE|DELAYED|ESTIMATED)\b|.*\btrade_permission\b)/i;
+const LABEL_QUESTION_RE = /\b(labels?|verified|estimated|unverifiable|evidence|etiquetas?|verificado|estimado|evidencia)\b/i;
+const MENU_OFFER_RE = /^(want (me to|the|only|full|an|a|more)|want agents|what shall we|¿(quieres|seguimos|investigo|te muestro|la lista|solo|un ejemplo|más detalle|profundizo|qué miramos))/i;
 
 function spokenSummary(text, lang, options) {
   const maxSentences = (options && options.maxSentences) || 3;
@@ -309,11 +315,17 @@ function spokenSummary(text, lang, options) {
     const direct = sentences.filter((s) => !STATUS_PREAMBLE_RE.test(s.trim()));
     if (direct.length) sentences = direct;
   }
+  if (!LABEL_QUESTION_RE.test(q)) {
+    const plain = sentences.filter((s) => !LABEL_RECITATION_RE.test(s.trim()));
+    if (plain.length) sentences = plain;
+  }
+  // Never end speech with a menu question instead of the answer.
+  sentences = sentences.filter((s, i) =>
+    !(i === sentences.length - 1 && sentences.length > 1 && MENU_OFFER_RE.test(s.trim())));
   if (sentences.length > maxSentences) {
     const last = sentences[sentences.length - 1];
     const keep = sentences.slice(0, maxSentences - 1);
-    if (/\?\s*$/.test(last) && !keep.includes(last)) keep.push(last);
-    else keep.push(sentences[maxSentences - 1]);
+    keep.push(sentences[maxSentences - 1]);
     sentences = keep;
   }
   let out = sentences.join(" ");

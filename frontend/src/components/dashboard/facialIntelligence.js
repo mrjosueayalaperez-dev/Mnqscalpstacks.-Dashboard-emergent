@@ -19,10 +19,12 @@ function normalizeState(state) {
 function blinkAt(nowMs, seed, reduced) {
   if (reduced) return 0;
   const t = Math.max(0, Number(nowMs) || 0) + (Number(seed) || 0) * 977;
-  const cycle = 2400 + ((Number(seed) || 0) % 5) * 600; // 2.4–4.8s
+  const cycle = 2600 + ((Number(seed) || 0) % 3) * 500; // 2.6–3.6s
   const phase = t % cycle;
-  if (phase < 70) return phase / 70; // closing
-  if (phase < 140) return 1 - (phase - 70) / 70; // opening
+  // 220ms window: visible on Android at a 50ms render tick
+  // (founder Dec 24: face looked frozen — 140ms blink was missed).
+  if (phase < 110) return phase / 110; // closing
+  if (phase < 220) return 1 - (phase - 110) / 110; // opening
   return 0;
 }
 
@@ -50,14 +52,19 @@ function browFor(state, character) {
 }
 
 /** Head cue layered on avatar-alive sway: tilt/turn deg. */
-function headFor(state, character, visemeOpen) {
+function headFor(state, character, visemeOpen, nowMs) {
   const s = normalizeState(state);
   const open = Math.max(0, Math.min(1, Number(visemeOpen) || 0));
-  const firm = character === "enforcer" ? 0.6 : 1;
-  if (s === "listening") return { tilt: 3 * firm, turn: 0, nod: 0 };
-  if (s === "thinking" || s === "confirm") return { tilt: -4 * firm, turn: 5 * firm, nod: 0 };
-  if (s === "speaking") return { tilt: 1.5 * firm, turn: 0, nod: open * 2.2 * firm };
-  return { tilt: 0, turn: 0, nod: 0 };
+  const firm = character === "enforcer" ? 0.75 : 1;
+  const t = (Number(nowMs) || 0) / 1000;
+  // Continuous natural sway (founder Dec 24: face must visibly
+  // move, not frozen) — gentle, never cartoonish.
+  const sway = Math.sin(t * 0.9) * 1.6 * firm;
+  const bob = Math.sin(t * 1.7) * 0.7 * firm;
+  if (s === "listening") return { tilt: 3 * firm + sway, turn: Math.sin(t * 0.6) * 1.2, nod: bob };
+  if (s === "thinking" || s === "confirm") return { tilt: -4 * firm + sway * 0.6, turn: 5 * firm, nod: bob * 0.5 };
+  if (s === "speaking") return { tilt: 1.5 * firm + sway, turn: Math.sin(t * 1.3) * 1.4 * firm, nod: open * 3 * firm + bob };
+  return { tilt: sway, turn: Math.sin(t * 0.5) * 1.1 * firm, nod: bob * 0.6 };
 }
 
 function expressionFor({ state, character, viseme, nowMs, reducedMotion }) {
@@ -67,8 +74,13 @@ function expressionFor({ state, character, viseme, nowMs, reducedMotion }) {
     character: character === "teacher" ? "teacher" : "enforcer",
     blink: blinkAt(nowMs, seed, reducedMotion),
     gaze: gazeFor(state, nowMs, seed),
-    brow: browFor(state, character),
-    head: headFor(state, character, viseme && viseme.open),
+    brow: (() => { const b = browFor(state, character);
+      if (reducedMotion) return b;
+      const t = (Number(nowMs) || 0) / 1000;
+      const pulse = normalizeState(state) === "speaking" ? Math.sin(t * 3.1) * 0.22
+        : normalizeState(state) === "listening" ? Math.sin(t * 1.8) * 0.18 : Math.sin(t * 0.8) * 0.08;
+      return { lift: b.lift + pulse, angle: b.angle + pulse * 4 }; })(),
+    head: headFor(state, character, viseme && viseme.open, reducedMotion ? 0 : nowMs),
   };
 }
 

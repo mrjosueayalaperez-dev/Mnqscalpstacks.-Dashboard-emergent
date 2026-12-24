@@ -73,16 +73,21 @@ function answerFromEvidence(question, packet, lang, nowMs) {
   const es = lang === "es";
   const q = String(question || "").toLowerCase();
   const fresh = freshness(packet, nowMs);
-  const src = es
-    ? `Evidencia: ${fresh}, generado ${label(packet.generatedAt, lang)}, solo lectura.`
-    : `Evidence: ${fresh}, generated ${label(packet.generatedAt, lang)}, read-only.`;
-  const done = (body) => `${body} ${src}`;
-  if (/p&l|pnl|profit|ganancia|perdida|pérdida/.test(q)) {
+  // Founder Dec 24: plain direct answer, no evidence-label
+  // recitation. Only a brief stale/missing note when it matters.
+  const note = fresh === "STALE"
+    ? (es ? " Ojo: datos no recientes." : " Note: data is not fresh.")
+    : fresh === "UNAVAILABLE"
+      ? (es ? " Sin marca de tiempo en este ciclo." : " No timestamp this cycle.")
+      : "";
+  const done = (body) => `${body}${note}`;
+  if (/p&l|pnl|profit|results?|ganancia|perdida|pérdida|resultados?/.test(q)) {
     if (!packet.pnl) return done(es ? "P&L NO DISPONIBLE en este ciclo; no invento cifras." : "P&L UNAVAILABLE this cycle; I invent no numbers.");
     const p = packet.pnl;
+    const money = (v) => v == null ? label(v, lang) : `$${Number(v).toFixed(2)}`;
     return done(es
-      ? `Día ${label(p.day, lang)}, overnight ${label(p.overnight, lang)}, calendario ${label(p.calendar, lang)}; contador puente ${label(p.bridge, lang)} etiquetado aparte, no es ganancia de sesión.`
-      : `Day ${label(p.day, lang)}, overnight ${label(p.overnight, lang)}, calendar ${label(p.calendar, lang)}; bridge counter ${label(p.bridge, lang)} labeled separately, not session profit.`);
+      ? `Hoy en paper: día ${money(p.day)}, overnight ${money(p.overnight)}, día calendario ${money(p.calendar)}. El contador puente va aparte: ${money(p.bridge)}.`
+      : `Paper results: day session ${money(p.day)}, overnight ${money(p.overnight)}, calendar day ${money(p.calendar)}. The bridge counter is separate at ${money(p.bridge)}.`);
   }
   if (/agent|agente|attention|atención|atencion/.test(q)) {
     const d = disagreements(packet);
@@ -91,7 +96,7 @@ function answerFromEvidence(question, packet, lang, nowMs) {
       ? (es ? `Necesitan atención: ${d.attention.join(", ")}.` : `Needing attention: ${d.attention.join(", ")}.`)
       : (es ? "Ningún agente necesita atención en este ciclo." : "No agent needs attention this cycle."));
   }
-  if (/position|posición|posicion|entry|stop|target|tp1|tp2/.test(q)) {
+  if (/position|posición|posicion|entry|stop|target|tp1|tp2/.test(q) && !/why|por qué|por que|reject|rechaz|missed/.test(q)) {
     const pos = packet.position;
     if (!pos || !pos.qty) return done(es ? "Sin posición paper abierta según la evidencia." : "No open paper position per the evidence.");
     return done(es
@@ -105,6 +110,19 @@ function answerFromEvidence(question, packet, lang, nowMs) {
       ? `Último rechazo registrado: ${label(rej.reason, lang)} a las ${label(rej.time, lang)}.`
       : `Last recorded rejection: ${label(rej.reason, lang)} at ${label(rej.time, lang)}.`);
   }
+  if (/strategy b|estrategia b|simulator|simulador|teach|enséñame|ensenamé|enseña/.test(q)) {
+    return done(es
+      ? "Estrategia B en simple: espera el límite del rango de 15 minutos, confirma con el sesgo de 5 y entra solo con vela envolvente de 1 minuto en acuerdo; en el centro del rango, ESPERAR. En el simulador paper practicas eso con 1 MNQ, riesgo máximo $369 y límite diario $600, sin dinero real."
+      : "Strategy B in plain words: wait at the 15-minute range boundary, check the 5-minute bias, and enter only on a 1-minute engulfing candle in agreement; mid-range means WAIT. In the paper simulator you practice that with 1 MNQ, $369 max risk and a $600 daily limit, no real money.");
+  }
+  if (/disagree|discrepan|conflict|conflicto/.test(q)) {
+    const d = disagreements(packet); const c = conflicts(packet);
+    if (!packet.agents.length && !c.length) return done(es ? "No tengo reportes de agentes en este ciclo para comparar." : "I have no agent reports this cycle to compare.");
+    const parts = [];
+    if (d.attention.length) parts.push(es ? `En atención: ${d.attention.join(", ")}` : `Needing attention: ${d.attention.join(", ")}`);
+    if (c.length) parts.push(c.join("; "));
+    return done((parts.length ? parts.join(". ") : (es ? "Los agentes coinciden en este ciclo" : "The agents agree this cycle")) + ".");
+  }
   if (/buy|sell|compr|vend|execute|ejecut/.test(q)) {
     return done(es
       ? "No puedo ejecutar: solo lectura, paper, sin bróker. Puedo preparar una tarjeta paper para tu confirmación."
@@ -113,8 +131,8 @@ function answerFromEvidence(question, packet, lang, nowMs) {
   const c = conflicts(packet);
   if (c.length) return done(c.join("; ") + ".");
   return done(es
-    ? "No tengo evidencia verificada para eso en este ciclo; pregúntame por P&L, agentes, posición o rechazos."
-    : "I have no verified evidence for that this cycle; ask me about P&L, agents, position, or rejections.");
+    ? "Eso no lo tengo en los datos de este ciclo y no lo invento. Sí puedo responderte ahora sobre P&L, agentes, posición, rechazos o la Estrategia B."
+    : "I don't have that in this cycle's data and I won't invent it. I can answer right now on P&L, agents, position, rejections, or Strategy B.");
 }
 
 /** Controlled learning: proposal only, never auto-applied. */

@@ -968,21 +968,18 @@ function intentAnswer(intent, question, payload, lang) {
         offer,
       ];
     default: {
-      // Open question (any-question, Dec 20): never a dead end and
-      // never "only 3 choices". Attempt the closest grounded read,
-      // label it, and offer research/clarifying routes. When the
-      // gateway AI is available this question goes there first;
-      // this is the honest SCRIPTED/CONTEXT attempt without it.
-      const topic = String(question || "").trim().replace(/\?+$/, "");
+      // Open question: answer plainly from live context first.
+      // Founder Dec 24: no scripted preamble,
+      // no evidence-label recitation, no menu instead of answer.
+      // Missing context is stated briefly, nothing invented.
+      if (!ctx) {
+        return [es
+          ? "No tengo el contexto en vivo en este ciclo, así que no invento una respuesta. Pregúntame por la Estrategia B, el riesgo o una lección y te respondo con las reglas firmes."
+          : "I don't have live context this cycle, so I won't invent an answer. Ask me about Strategy B, risk, or a lesson and I'll answer from the firm rules."];
+      }
       return [
-        es
-          ? `Buena pregunta — es abierta, no un botón. Sobre "${topic.slice(0, 90)}": lo más cercano que puedo verificar ahora es esto.`
-          : `Good question — that is an open question, not a chip. On "${topic.slice(0, 90)}", the closest I can verify right now is this.`,
-        ctx ? firstSentence(directorLine(ctx, lang)) : noCtx,
-        es
-          ? "Etiqueta honesta: AI INTERPRETATION sobre evidencia DELAYED/ESTIMATED; lo no verificable se declara UNVERIFIABLE, no se inventa."
-          : "Honest label: AI INTERPRETATION over DELAYED/ESTIMATED evidence; anything unverifiable is stated UNVERIFIABLE, not invented.",
-        offerLine("unknown", lang),
+        firstSentence(directorLine(ctx, lang)),
+        attentionLine(ctx, lang),
       ];
     }
   }
