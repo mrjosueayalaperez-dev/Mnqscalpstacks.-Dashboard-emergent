@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { expressionFor } from "./facialIntelligence";
+import { expressionFor, faceAnchors } from "./facialIntelligence";
 import {
   voiceProfile,
   adjustedRate,
@@ -98,6 +98,7 @@ export function speakCharacter({
   onError,
   onEnd,
   onSyncSource,
+  onStart,
 }) {
   const token = ++activeToken;
   // Honest lip-sync source (Dec 23, 2026): browser TTS supplies no
@@ -145,7 +146,7 @@ export function speakCharacter({
   const profile = voiceProfile(character);
   const rate = adjustedRate(profile.rate, rateFactor || 1);
 
-  awaitVoices(synth, 700).then((voices) => {
+  awaitVoices(synth, 250).then((voices) => {
     if (token !== activeToken) return;
     const voice = pickVoice(voices, lang, character);
     let index = 0;
@@ -170,6 +171,15 @@ export function speakCharacter({
       let timer = null;
       let resumeTimer = null;
       let started = false;
+      const markStarted = () => {
+        if (started) return;
+        started = true;
+        // Speaking UI may only claim "Speaking..." from here:
+        // audio actually started (founder Dec 24: Enforcer panel
+        // said Speaking with no voice).
+        if (token === activeToken && onStart) onStart();
+        startMouth();
+      };
       const stopTimers = () => {
         if (timer) window.clearInterval(timer);
         if (resumeTimer) window.clearInterval(resumeTimer);
@@ -193,10 +203,7 @@ export function speakCharacter({
         }, 4000);
       };
 
-      utter.onstart = () => {
-        started = true;
-        startMouth();
-      };
+      utter.onstart = () => { markStarted(); };
       utter.onboundary = (event) => {
         // Word-anchored estimate: mouth shape of the word being
         // spoken, timeline re-anchored to it. Still not phoneme
@@ -205,8 +212,7 @@ export function speakCharacter({
           syncSource = classifySyncSource({ boundaryEventsSeen: true });
           reportSync();
         }
-        started = true;
-        startMouth();
+        markStarted();
         emit(visemeAtChar(chunk, event.charIndex || 0));
         const ratio = chunk.length
           ? (event.charIndex || 0) / chunk.length
@@ -214,11 +220,13 @@ export function speakCharacter({
         frame = Math.max(frame, Math.floor(ratio * frames.length));
       };
       utter.onend = () => {
+        if (token !== activeToken) return;
         stopTimers();
         index += 1;
         speakChunk();
       };
       utter.onerror = (event) => {
+        if (token !== activeToken) return;
         stopTimers();
         const kind = (event && event.error) || "error";
         if (kind === "interrupted" || kind === "canceled") {
@@ -240,7 +248,8 @@ export function speakCharacter({
       // Watchdog: if speech never starts (autoplay block / stuck
       // engine), retry once after cancel+resume, then say so.
       window.setTimeout(() => {
-        if (token !== activeToken || started || synth.speaking) return;
+        if (token !== activeToken || started) return;
+        if (synth.speaking) { markStarted(); return; }
         if (!retried) {
           retried = true;
           stopTimers();
@@ -251,6 +260,13 @@ export function speakCharacter({
             /* noop */
           }
           speakChunk();
+          window.setTimeout(() => {
+            if (token !== activeToken || started) return;
+            if (synth.speaking) { markStarted(); return; }
+            stopTimers();
+            if (onError) onError("blocked");
+            finish();
+          }, 3000);
         } else {
           stopTimers();
           if (onError) onError("blocked");
@@ -267,7 +283,9 @@ export function speakCharacter({
  * idle | listening | thinking | speaking | confirm; `viseme`
  * drives the speaking shape frame by frame.
  */
-export function MouthOverlay({ state, viseme, testId, small, syncSource, lang }) {
+export function MouthOverlay({ state, viseme, testId, small, syncSource, lang, character, crop }) {
+  const anchors = faceAnchors(character || "enforcer", crop);
+  if (!anchors) return null; // no measured anchors: hide, never draw a wrong face
   const v =
     state === "speaking"
       ? viseme || REST_VISEME
@@ -276,9 +294,11 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang })
         : state === "thinking" || state === "confirm"
           ? VISEMES.think
           : REST_VISEME;
-  const baseW = small ? 13 : 18;
-  const width = Math.max(6, baseW * (0.45 + v.width * 0.65) * (1 - v.round * 0.35));
-  const height = Math.max(2, 2.5 + v.open * (small ? 6 : 9));
+  // Width/height as % of the square wrapper so dock (44px) and
+  // immersive (160-224px) share the measured mouth anchor. The old
+  // fixed bottom:11px put the mouth on the chest at large sizes.
+  const widthPct = Math.max(4, anchors.mouthW * (0.45 + v.width * 0.65) * (1 - v.round * 0.35));
+  const heightPct = Math.max(1.2, 1.4 + v.open * 4.2);
   return (
     <span
       aria-hidden="true"
@@ -289,12 +309,11 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang })
       title={syncLabel(syncSource || "ESTIMATED_TEXT_TIMELINE", lang)}
       className="avatar-alive-mouth pointer-events-none absolute overflow-hidden rounded-full"
       style={{
-        left: "50%",
-        bottom: small ? "9px" : "11px",
-        width: `${width}px`,
-        height: `${height}px`,
-        /* avatar-alive jaw: viseme drops + stretches the mouth as it speaks */
-        transform: `translateX(-50%) translateY(${(v.open * 1.6).toFixed(2)}px) scaleY(${(0.78 + v.open * 0.5).toFixed(3)})`,
+        left: `${anchors.mouthX}%`,
+        top: `${anchors.mouthY}%`,
+        width: `${widthPct}%`,
+        height: `${heightPct}%`,
+        transform: `translate(-50%, -50%) translateY(${(v.open * 0.8).toFixed(2)}%) scaleY(${(0.78 + v.open * 0.5).toFixed(3)})`,
         background:
           "radial-gradient(ellipse at 50% 35%, #7a2e2e 0%, #4a1414 55%, #1a0505 100%)",
         boxShadow:
@@ -302,10 +321,9 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang })
         transition: "width 70ms ease-out, height 70ms ease-out, transform 70ms ease-out",
       }}
     >
-      {/* upper teeth strip, visible as the mouth opens */}
       <span
         className="absolute left-[12%] right-[12%] top-0 rounded-b-full bg-white/85"
-        style={{ height: `${Math.min(3, height * 0.32)}px` }}
+        style={{ height: "32%" }}
       />
     </span>
   );
@@ -318,7 +336,7 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang })
  * respected. Positions are percentages so dock + immersive
  * sizes share one component.
  */
-export function FaceOverlay({ state, character, viseme, testId }) {
+export function FaceOverlay({ state, character, viseme, testId, crop }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 120);
@@ -326,32 +344,36 @@ export function FaceOverlay({ state, character, viseme, testId }) {
   }, []);
   const reduced = typeof window !== "undefined" && window.matchMedia
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const anchors = faceAnchors(character, crop);
+  if (!anchors) return null; // unmeasured portrait: hide, never a wrong face
   const ex = expressionFor({ state, character, viseme, nowMs: now, reducedMotion: reduced });
   const lid = Math.round(ex.blink * 100);
-  const eye = (left) => (
-    <span key={left} aria-hidden="true" className="absolute overflow-hidden rounded-full"
-      style={{ left, top: "34%", width: "13%", height: "7%",
-               background: "rgba(255,255,255,0.16)" }}>
-      <span className="absolute rounded-full bg-black/80"
-        style={{ left: `${38 + ex.gaze.x * 22}%`, top: `${30 + ex.gaze.y * 25}%`,
-                 width: "34%", height: "62%", transition: "left 140ms, top 140ms" }} />
-      <span className="absolute inset-x-0 top-0 bg-black/55"
-        style={{ height: `${lid}%` }} />
+  // Blink lid only, tinted like skin shadow and clipped to the
+  // measured eye line. No drawn pupils/eye-whites: the portrait's
+  // own eyes stay visible (Dec 24 dots sat on the cheeks).
+  const eye = (cx) => (
+    <span key={cx} aria-hidden="true" className="absolute overflow-hidden rounded-full"
+      style={{ left: `${cx}%`, top: `${anchors.eyeY}%`, width: "9%", height: "4.5%",
+               transform: "translate(-50%, -50%)" }}>
+      <span className="absolute inset-x-0 top-0 bg-black/45"
+        style={{ height: `${lid}%`, transition: "height 60ms linear" }} />
     </span>
   );
   const brow = (left, flip) => (
-    <span key={left} aria-hidden="true" className="absolute rounded-full bg-black/60"
-      style={{ left, top: `${27 - ex.brow.lift * 2.2}%`, width: "16%", height: "2.4%",
-               transform: `rotate(${(flip ? -1 : 1) * ex.brow.angle}deg)`,
+    <span key={left} aria-hidden="true" className="absolute rounded-full bg-black/35"
+      style={{ left: `${left}%`, top: `${anchors.browY - ex.brow.lift * 1.1}%`,
+               width: `${anchors.browW}%`, height: "1.6%",
+               transform: `rotate(${(flip ? -1 : 1) * ex.brow.angle * 0.6}deg)`,
                transition: "top 160ms, transform 160ms" }} />
   );
   return (
     <span aria-hidden="true" data-testid={testId || "face-overlay-v4"}
       data-face-state={ex.state} data-character={ex.character}
       className="pointer-events-none absolute inset-0"
-      style={{ transform: `rotate(${ex.head.tilt}deg) translateY(${ex.head.nod}px)`,
+      style={{ transform: reduced ? "none" : `rotate(${ex.head.tilt * 0.5}deg) translateY(${ex.head.nod * 0.5}px)`,
                transition: "transform 120ms ease-out" }}>
-      {brow("24%", false)}{brow("60%", true)}{eye("27%")}{eye("62%")}
+      {brow(anchors.browLX, false)}{brow(anchors.browRX, true)}
+      {eye(anchors.eyeLX)}{eye(anchors.eyeRX)}
     </span>
   );
 }

@@ -242,15 +242,18 @@ export default function TraderIntelligence() {
     (text, opts = {}) => {
       if (!text) return;
       if (!opts.keepLast) lastSpokenRef.current = text;
-      setSpeaking(true);
-      speakingRef.current = true;
+      // Dec 24 device test: panel said "Speaking..." with no audio.
+      // Speaking state now starts only on actual TTS start.
+      setVoiceMsg(lang === "es" ? "Preparando voz…" : "Preparing voice…");
       speakCharacter({
         character: "enforcer",
         lang,
         text,
         rateFactor: rateFactorRef.current,
         onViseme: setViseme,
+        onStart: () => { setSpeaking(true); speakingRef.current = true; setVoiceMsg(""); },
         onError: (kind) => {
+          setSpeaking(false); speakingRef.current = false;
           setVoiceMsg(kind === "blocked" || kind === "unsupported"
             ? VOICE_COPY[lang].voiceBlocked
             : VOICE_COPY[lang].voiceError);
@@ -614,6 +617,7 @@ export default function TraderIntelligence() {
             message: askQuestion,
             mode: askMode,
             intelligence_role: roleForAsk,
+            answer_style: "direct_first_concise_evidence_labeled_no_status_preamble",
             language: lang,
             history: history.slice(-6),
           },
@@ -655,7 +659,7 @@ export default function TraderIntelligence() {
         // Dec 20: speak the concise direct answer only (2-4
         // sentences incl. its own follow-up offer) — no dump,
         // no appended chip.
-        speakText(cleanForSpeech(text, lang));
+        speakText(cleanForSpeech(text, lang, askQuestion));
       }
     },
     [busy, fallback, history, lang, speakText, t.roleNotes, t.sourceScripted, t.thinking, pendingCommand, confirmCommand, cancelCommand, prepareCommand, showSection, startWalkthrough, exitWalkthrough, intelligenceRole, pickRole, pickLang]
@@ -856,7 +860,7 @@ export default function TraderIntelligence() {
       {open && (
         <section
           className={immersive
-            ? "immersive-character fixed inset-x-3 top-3 bottom-3 z-[10001] overflow-y-auto rounded-xl border border-[#d4af37]/70 bg-[#0D0D0F]/95 p-4 shadow-2xl md:inset-x-auto md:left-1/2 md:top-6 md:bottom-6 md:w-[min(880px,94vw)] md:-translate-x-1/2"
+            ? "immersive-character fixed inset-x-3 top-3 bottom-3 z-[10001] overflow-y-auto overscroll-contain rounded-xl border border-[#d4af37]/70 bg-[#0D0D0F]/95 p-4 shadow-2xl md:inset-x-auto md:left-1/2 md:top-6 md:bottom-6 md:w-[min(880px,94vw)] md:-translate-x-1/2"
             : "w-[min(370px,92vw)] max-h-[calc(100dvh-170px)] overflow-y-auto rounded-md border border-[#d4af37]/60 bg-[#0D0D0F] p-3 shadow-2xl"}
           data-testid="trader-intelligence-panel"
           data-immersive={immersive ? "true" : "false"}
@@ -889,7 +893,7 @@ export default function TraderIntelligence() {
                 <FaceOverlay testId="enforcer-face-v4" character="enforcer"
                   state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                   viseme={viseme} />
-                <MouthOverlay
+                <MouthOverlay character="enforcer"
                   testId="enforcer-avatar-mouth"
                   state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                   viseme={viseme}
@@ -943,20 +947,20 @@ export default function TraderIntelligence() {
           </div>
 
           {immersive && (
-            <div className="mt-3 flex flex-col items-center gap-2 text-center" data-testid="immersive-character-hero">
+            <div className="mt-3 flex shrink-0 flex-col items-center gap-2 text-center" data-testid="immersive-character-hero">
               <span className="relative inline-block">
                 <img
                   src={slot === "teacher" ? TEACHER_AVATAR_SRC : ENFORCER_AVATAR_SRC}
                   alt={slot === "teacher" ? TEACHER_AVATAR_ALT : ENFORCER_AVATAR_ALT}
                   data-testid="immersive-character-portrait"
-                  className={`avatar-alive ${slot === "teacher" ? "avatar-alive--teacher" : `avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}`} h-40 w-40 rounded-full object-cover object-top ring-4 motion-reduce:animate-none md:h-56 md:w-56 ${slot === "teacher" ? "ring-[#d4af37]/80" : speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#34C759]/70"}`}
+                  className={`avatar-alive ${slot === "teacher" ? "avatar-alive--teacher" : `avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}`} h-32 w-32 shrink-0 rounded-full object-cover object-top ring-4 motion-reduce:animate-none sm:h-40 sm:w-40 md:h-56 md:w-56 ${slot === "teacher" ? "ring-[#d4af37]/80" : speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#34C759]/70"}`}
                 />
                 <FaceOverlay testId="immersive-face-v4"
                   character={slot === "teacher" ? "teacher" : "enforcer"}
                   state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                   viseme={viseme} />
-                {slot === "trader" && (
-                  <MouthOverlay testId="immersive-character-mouth"
+                {(
+                  <MouthOverlay character={slot === "teacher" ? "teacher" : "enforcer"} testId="immersive-character-mouth"
                     state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                     viseme={viseme} />
                 )}
@@ -1017,7 +1021,7 @@ export default function TraderIntelligence() {
               <span className="relative inline-block shrink-0">
                 <img src={ENFORCER_AVATAR_SRC} alt={ENFORCER_AVATAR_ALT}
                   className={`avatar-alive avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"} h-11 w-11 shrink-0 rounded-full object-cover ring-2 motion-reduce:animate-none ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
-                <MouthOverlay small testId="enforcer-duo-mouth"
+                <MouthOverlay small character="enforcer" testId="enforcer-duo-mouth"
                   state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                   viseme={viseme} />
               </span>
@@ -1511,7 +1515,7 @@ export default function TraderIntelligence() {
               speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
             }`}
           />
-          <MouthOverlay small testId="enforcer-toggle-mouth"
+          <MouthOverlay small character="enforcer" testId="enforcer-toggle-mouth"
             state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
             viseme={viseme} />
         </span>

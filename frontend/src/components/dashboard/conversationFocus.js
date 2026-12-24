@@ -283,8 +283,11 @@ function firstSentence(text) {
  * longer, keep the opening sentences plus the closing follow-up
  * offer (a trailing question) — never read the whole dump aloud.
  */
+const STATUS_PREAMBLE_RE = /^(director|(five |two |no )?agents?( a1| need| needing)|a1[\u2013-]a9 reporting|teach|watch|command|research read|lectura de investigaci|guided walkthrough|recorrido guiado)\b/i;
+const STATUS_QUESTION_RE = /\b(status|agents?|director|summary|happening|estado|agentes|resumen|pasando)\b/i;
+
 function spokenSummary(text, lang, options) {
-  const maxSentences = (options && options.maxSentences) || 4;
+  const maxSentences = (options && options.maxSentences) || 3;
   const maxChars = (options && options.maxChars) || 560;
   let body = String(text || "")
     .replace(/^\[.*?\]\s*/m, "")
@@ -299,6 +302,13 @@ function spokenSummary(text, lang, options) {
     .replace(/\s*(Education and paper practice only|Education and simulation only|Solo educación y práctica paper|Solo educación y simulación)[\s\S]*$/i, "")
     .trim();
   let sentences = splitSentences(body);
+  // Founder Dec 24: lead with the direct answer — drop scripted
+  // status/role preamble unless that status was actually asked.
+  const q = String((options && options.question) || "");
+  if (!STATUS_QUESTION_RE.test(q)) {
+    const direct = sentences.filter((s) => !STATUS_PREAMBLE_RE.test(s.trim()));
+    if (direct.length) sentences = direct;
+  }
   if (sentences.length > maxSentences) {
     const last = sentences[sentences.length - 1];
     const keep = sentences.slice(0, maxSentences - 1);
