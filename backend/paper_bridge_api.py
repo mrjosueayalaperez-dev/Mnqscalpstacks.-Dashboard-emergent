@@ -36,12 +36,14 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 
 import paper_bridge as pb
 from pnl_sessions import pnl_session_summary
 from trade_markers import build_trade_markers
 from signal_alerts import build_signal_alerts
+from tv_paper_execution import handle_tv_paper_webhook, tv_paper_status
 from signal_pipeline import default_store_path
 
 #: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
@@ -254,5 +256,54 @@ def build_paper_bridge_router() -> APIRouter:
                           and "REPLACE" not in os.environ["DISCORD_WEBHOOK_URL"])
         return build_signal_alerts(rows, limit=limit,
                                    discord_configured=configured)
+
+    # TradingView Paper route (founder Dec 24, 2026: connect the TV
+    # Paper route to the dashboard). Default OFF; armed only by the
+    # founder's own Render env flag (separate arm tap), secret
+    # fail-closed. TV Paper has no inbound order API: a qualified
+    # event returns the EN/ES phone alert Josue mirrors manually;
+    # dashboard Strategy B execution stays in this bridge under its
+    # own paused/risk-approval gates. TV prices never execute.
+    _tv_seen_ids = set()
+    _tv_recent_alerts = []
+
+    def _tv_bridge_status():
+        try:
+            return get_bridge().status()
+        except Exception:
+            return {}
+
+    @router.get("/tv-paper/status")
+    def tv_paper_route_status() -> Dict[str, Any]:
+        import os
+        return tv_paper_status(dict(os.environ), _tv_bridge_status(),
+                               recent_alerts=_tv_recent_alerts)
+
+    @router.post("/tv-paper/webhook")
+    async def tv_paper_webhook(request: Request):
+        import os, time
+        try:
+            event = await request.json()
+        except Exception:
+            event = None
+        if isinstance(event, dict) and not event.get("secret"):
+            hdr = request.headers.get("x-tv-paper-secret")
+            if hdr:
+                event = dict(event, secret=hdr)
+        code, payload = handle_tv_paper_webhook(
+            event if isinstance(event, dict) else {},
+            dict(os.environ), _tv_bridge_status(),
+            seen_ids=frozenset(_tv_seen_ids), now_ts=time.time())
+        if payload.get("decision") == "QUALIFIED_PAPER":
+            _tv_seen_ids.add(str(payload.get("event_id") or ""))
+            _tv_recent_alerts.append({
+                "event_id": payload.get("event_id"),
+                "action": payload.get("action"),
+                "entry": payload.get("entry"), "stop": payload.get("stop"),
+                "tp1": payload.get("tp1"),
+                "phone_alert": payload.get("phone_alert"),
+                "paper_only": True, "can_place_orders": False})
+            del _tv_recent_alerts[:-20]
+        return JSONResponse(status_code=code, content=payload)
 
     return router
