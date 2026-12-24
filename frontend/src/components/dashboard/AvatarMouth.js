@@ -330,51 +330,33 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang, c
 }
 
 /**
- * V4 face overlay: blink lids, gaze pupils, brows, head cue over
- * the portrait. Sits beside MouthOverlay inside the same
- * relative avatar wrapper; pointer-events none; reduced-motion
- * respected. Positions are percentages so dock + immersive
- * sizes share one component.
+ * Face expression layer (professional fix, founder Dec 24, 2026).
+ * Screenshots showed a DOUBLE FACE: drawn brow bars + pupil dots
+ * over the portrait's real brows/eyes, still cheesy on laptop
+ * after #143/#145. The portraits already have real faces, so this
+ * layer draws NO eyes, NO brows, NO lids — nothing that can read
+ * as a second face at any size. Facial movement comes from the
+ * portrait's own avatar-alive sway, MouthOverlay speech motion,
+ * and this layer's head-cue transform; expression state is exposed
+ * as data attributes only. Voice profiles untouched.
  */
 export function FaceOverlay({ state, character, viseme, testId, crop }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 50); // 20fps face tick: blink/sway visible
+    const id = window.setInterval(() => setNow(Date.now()), 50);
     return () => window.clearInterval(id);
   }, []);
   const reduced = typeof window !== "undefined" && window.matchMedia
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const anchors = faceAnchors(character, crop);
-  if (!anchors) return null; // unmeasured portrait: hide, never a wrong face
+  if (!faceAnchors(character, crop)) return null;
   const ex = expressionFor({ state, character, viseme, nowMs: now, reducedMotion: reduced });
-  const lid = Math.round(ex.blink * 100);
-  // Blink lid only, tinted like skin shadow and clipped to the
-  // measured eye line. No drawn pupils/eye-whites: the portrait's
-  // own eyes stay visible (Dec 24 dots sat on the cheeks).
-  const eye = (cx) => (
-    <span key={cx} aria-hidden="true" className="absolute overflow-hidden rounded-full"
-      style={{ left: `${cx}%`, top: `${anchors.eyeY}%`, width: "9%", height: "4.5%",
-               transform: "translate(-50%, -50%)" }}>
-      <span className="absolute inset-x-0 top-0 bg-black/55"
-        style={{ height: `${lid}%`, transition: "height 40ms linear" }} />
-    </span>
-  );
-  const brow = (left, flip) => (
-    <span key={left} aria-hidden="true" className="absolute rounded-full bg-black/45"
-      style={{ left: `${left}%`, top: `${anchors.browY - ex.brow.lift * 1.1}%`,
-               width: `${anchors.browW}%`, height: "2.1%",
-               transform: `rotate(${(flip ? -1 : 1) * ex.brow.angle * 0.6}deg)`,
-               transition: "top 160ms, transform 160ms" }} />
-  );
   return (
     <span aria-hidden="true" data-testid={testId || "face-overlay-v4"}
       data-face-state={ex.state} data-character={ex.character}
+      data-blink={ex.blink.toFixed(2)} data-brow-lift={ex.brow.lift.toFixed(2)}
       className="pointer-events-none absolute inset-0"
-      style={{ transform: reduced ? "none" : `rotate(${(ex.head.tilt * 0.7).toFixed(2)}deg) translate(${(ex.head.turn * 0.9).toFixed(2)}px, ${(ex.head.nod * 0.9).toFixed(2)}px) scale(1.012)`,
-               transition: "transform 60ms linear" }}>
-      {brow(anchors.browLX, false)}{brow(anchors.browRX, true)}
-      {eye(anchors.eyeLX)}{eye(anchors.eyeRX)}
-    </span>
+      style={{ transform: reduced ? "none" : `rotate(${(ex.head.tilt * 0.7).toFixed(2)}deg) translate(${(ex.head.turn * 0.9).toFixed(2)}px, ${(ex.head.nod * 0.9).toFixed(2)}px)`,
+               transition: "transform 60ms linear" }} />
   );
 }
 
