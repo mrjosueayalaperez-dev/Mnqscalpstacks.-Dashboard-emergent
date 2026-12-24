@@ -41,6 +41,7 @@ from fastapi import APIRouter, Query
 import paper_bridge as pb
 from pnl_sessions import pnl_session_summary
 from trade_markers import build_trade_markers
+from signal_alerts import build_signal_alerts
 from signal_pipeline import default_store_path
 
 #: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
@@ -237,5 +238,21 @@ def build_paper_bridge_router() -> APIRouter:
             get_bridge().db_path, ("EXECUTION", "EXIT"))
         return build_trade_markers(
             rows, limit=max(1, min(int(limit), 200)))
+
+    @router.get("/signal-alerts")
+    def paper_bridge_signal_alerts(
+            limit: int = Query(50)) -> Dict[str, Any]:
+        """Visible paper signal feed (founder Dec 24, 2026: trades
+        execute but no signals reach him). Journal-derived, STRICTLY
+        READ-ONLY: EXECUTION/EXIT always alert, qualified-but-blocked
+        rejections alert, routine NOT_QUALIFIED counted only.
+        Discord status is boolean-only; webhook never exposed."""
+        import os
+        rows = _journal_rows_by_kind(
+            get_bridge().db_path, ("EXECUTION", "EXIT", "REJECTION"))
+        configured = bool((os.environ.get("DISCORD_WEBHOOK_URL") or "").strip()
+                          and "REPLACE" not in os.environ["DISCORD_WEBHOOK_URL"])
+        return build_signal_alerts(rows, limit=limit,
+                                   discord_configured=configured)
 
     return router
