@@ -1,19 +1,17 @@
-// Six-chart vision (founder Dec 23, 2026): THREE top / THREE bottom,
-// always side-by-side. Default ES top (indicators) / MNQ bottom
-// (entry/stop/TP1/TP2) — the "vice versa" orientation — because the
-// bottom row must be fully operational and paper execution is MNQ:
-// MNQ bottom charts are native, polling, and draw live paper journal /
-// signal levels. ES charts are native too (delayed Yahoo ES=F via
-// /operator/candles?symbol=ES), not a display-only proxy iframe.
-// Honest feeds: both delayed, neither is live CME. ES entry levels are
-// never copied from MNQ; ES paper execution is not approved.
+// Six-chart vision (founder Dec 23-24, 2026): THREE top / THREE bottom,
+// always side-by-side, six total. Default MNQ top x3 / ES bottom x3
+// (founder laptop Dec 24: bottom showed only two — the duplicate
+// ES+MES proxy panel below the grid; removed in LiveTerminalChart).
+// MNQ 1m trigger draws live paper journal/signal levels; ES 1m trigger
+// is monitor-only, levels never copied from MNQ, ES paper not approved.
+// Honest feeds: both delayed, neither is live CME.
 export const SIX_TIMEFRAMES = [
   { tf: "1m", tv: "1", label: "1m · ENTRY" },
   { tf: "5m", tv: "5", label: "5m · BIAS" },
   { tf: "15m", tv: "15", label: "15m · RANGE" },
 ];
-export function sixChartLayout(top = "ES") {
-  const topInst = top === "MNQ" ? "MNQ" : "ES";
+export function sixChartLayout(top = "MNQ") {
+  const topInst = top === "ES" ? "ES" : "MNQ";
   const bottomInst = topInst === "MNQ" ? "ES" : "MNQ";
   const row = (instrument, role) => SIX_TIMEFRAMES.map((t) => ({
     instrument, ...t,

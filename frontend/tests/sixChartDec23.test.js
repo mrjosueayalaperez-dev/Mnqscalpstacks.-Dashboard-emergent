@@ -10,21 +10,21 @@ test("three top three bottom, explicit rows, always 3-across", () => {
   assert.match(grid, /six-chart-bottom-row/); assert.match(grid, /min-w-0/);
   assert.doesNotMatch(grid, /lg:grid-cols-3/); assert.doesNotMatch(grid, /<iframe/);
 });
-test("default ES top indicators, MNQ bottom operational entry", () => {
-  assert.match(layout, /top = "ES"/); assert.match(layout, /operational: true/);
-  assert.match(grid, /six_chart_top_v2/); assert.match(grid, /OPERATIONAL/);
+test("default MNQ top, ES bottom monitor (Dec 24 founder laptop)", () => {
+  assert.match(layout, /top = "MNQ"/); assert.match(layout, /operational: true/);
+  assert.match(grid, /six_chart_top_v3/); assert.match(grid, /MNQ LEVELS ONLY/);
 });
 test("honest delayed feeds, no live CME / proxy claim", () => {
   assert.match(layout, /delayed Yahoo ES=F/); assert.match(layout, /not live CME/);
   assert.doesNotMatch(layout, /SPX500 CFD proxy/);
 });
 test("bottom levels journal-first, ES never inherits MNQ", () => {
-  assert.match(chart, /paper-bridge\/status/); assert.match(chart, /JOURNAL LEVELS/);
-  assert.match(chart, /AWAITING ES SIGNAL/); assert.match(chart, /data\.symbol !== symbol/);
+  assert.match(chart, /paper-bridge\/status/); assert.match(chart, /PAPER POSITION/); assert.match(chart, /awaitingBadge/);
+  assert.doesNotMatch(chart, /symbol !== "MNQ" \|\|.*return undefined[\s\S]*setSignal\(signal/); assert.match(chart, /data\.symbol !== symbol/);
   assert.doesNotMatch(chart, /display-only-badge/);
 });
-test("six charts render before two-card ES/MES panel", () => {
-  assert.ok(terminal.indexOf("<SixChartGrid") < terminal.indexOf("<EsMesChartsPanel"));
+test("six total: no duplicate two-card ES/MES panel below grid", () => {
+  assert.ok(terminal.includes("<SixChartGrid")); assert.ok(!terminal.includes("<EsMesChartsPanel"));
   assert.match(terminal, /terminal_tf_v4/);
 });
 test("levels never invented/copied", () => {
