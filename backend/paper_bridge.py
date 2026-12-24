@@ -995,6 +995,20 @@ class PaperBridge:
             );
             CREATE INDEX IF NOT EXISTS idx_bridge_journal_signal
                 ON bridge_journal(signal_id);
+            -- Render stabilization (Dec 24, 2026): the journal passed
+            -- 22.5k rows (mostly routine REJECTIONs) and every
+            -- kind-filtered read (bounded journal windows, latest
+            -- SESSION_RESET, flat-guard witness) was a full SCAN
+            -- evaluating rows newest-first until enough rare-kind
+            -- rows matched. (kind, seq DESC) turns those into index
+            -- SEARCHes. (No json_extract expression index: a single
+            -- malformed entry would fail index creation at init.)
+            -- Index
+            -- creation is idempotent, runs once at bridge init over
+            -- ~23k rows (measured ~0.15 s locally), and changes no
+            -- journal content, order, P&L, or trading semantics.
+            CREATE INDEX IF NOT EXISTS idx_bridge_journal_kind_seq
+                ON bridge_journal(kind, seq DESC);
             CREATE TABLE IF NOT EXISTS bridge_executions (
                 signal_id TEXT PRIMARY KEY,
                 status TEXT NOT NULL,        -- OPEN | CLOSED | REJECTED
@@ -1008,6 +1022,16 @@ class PaperBridge:
                 created_ts TEXT NOT NULL,
                 updated_ts TEXT NOT NULL
             );
+            -- status() polls (every 5-15 s from several panels) read
+            -- the latest execution per strategy and the newest 50
+            -- executions; without these they scan+sort the whole
+            -- executions table per poll (Dec 24, 2026).
+            CREATE INDEX IF NOT EXISTS idx_bridge_executions_strategy_updated
+                ON bridge_executions(strategy_id, updated_ts DESC);
+            CREATE INDEX IF NOT EXISTS idx_bridge_executions_created
+                ON bridge_executions(created_ts DESC);
+            CREATE INDEX IF NOT EXISTS idx_bridge_executions_status_created
+                ON bridge_executions(status, created_ts DESC);
             CREATE TABLE IF NOT EXISTS bridge_price_tape (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
                 price REAL NOT NULL,
