@@ -40,6 +40,7 @@ from fastapi import APIRouter, Query
 
 import paper_bridge as pb
 from pnl_sessions import pnl_session_summary
+from trade_markers import build_trade_markers
 from signal_pipeline import default_store_path
 
 #: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
@@ -65,6 +66,34 @@ def _redact(value: Any) -> Any:
     if isinstance(value, list):
         return [_redact(v) for v in value]
     return value
+
+
+def _journal_rows_by_kind(db_path, kinds):
+    """Read-only SELECT of journal rows for kinds, seq order."""
+    rows = []
+    if not db_path or not Path(db_path).exists():
+        return rows
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        marks = ",".join("?" for _ in kinds)
+        for r in conn.execute(
+                "SELECT seq, ts, signal_id, kind, entry"
+                f" FROM bridge_journal WHERE kind IN ({marks})"
+                " ORDER BY seq", tuple(kinds)):
+            try:
+                entry = json.loads(r["entry"])
+            except (TypeError, ValueError):
+                continue
+            rows.append({"seq": int(r["seq"]), "ts": r["ts"],
+                         "signal_id": r["signal_id"],
+                         "kind": r["kind"],
+                         "entry": _redact(entry)})
+    except sqlite3.DatabaseError:
+        return []
+    finally:
+        conn.close()
+    return rows
 
 
 def read_journal_rows(db_path: str, limit: int,
@@ -184,28 +213,29 @@ def build_paper_bridge_router() -> APIRouter:
                 on_date = _date.fromisoformat(date)
             except ValueError:
                 on_date = None
-        rows: List[Dict[str, Any]] = []
-        db_path = get_bridge().db_path
-        if db_path and Path(db_path).exists():
-            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-            conn.row_factory = sqlite3.Row
-            try:
-                for r in conn.execute(
-                        "SELECT seq, ts, signal_id, kind, entry"
-                        " FROM bridge_journal WHERE kind = 'EXIT'"
-                        " ORDER BY seq"):
-                    try:
-                        entry = json.loads(r["entry"])
-                    except (TypeError, ValueError):
-                        continue
-                    rows.append({"seq": int(r["seq"]), "ts": r["ts"],
-                                 "signal_id": r["signal_id"],
-                                 "kind": r["kind"],
-                                 "entry": _redact(entry)})
-            except sqlite3.DatabaseError:
-                rows = []
-            finally:
-                conn.close()
-        return pnl_session_summary(rows, on_date)
+        rows = _journal_rows_by_kind(get_bridge().db_path, ("EXIT",))
+        # Bridge risk counter, separately labeled: latest journaled
+        # daily_pnl. It is NOT overnight/calendar profit (Dec 24,
+        # 2026: +$97.50 carried across sessions).
+        bridge_counter = None
+        for r in reversed(rows):
+            v = (r.get("entry") or {}).get("daily_pnl")
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                bridge_counter = float(v)
+                break
+        return pnl_session_summary(rows, on_date,
+                                   bridge_counter=bridge_counter)
+
+    @router.get("/trade-markers")
+    def paper_bridge_trade_markers(
+            limit: int = Query(50)) -> Dict[str, Any]:
+        """Historical chart markers traced to journal EXECUTION/EXIT
+        rows by signal_id + seq (founder Dec 24, 2026). STRICTLY
+        READ-ONLY. TP2 only when explicitly recorded; incomplete or
+        unmatched records flagged, never invented."""
+        rows = _journal_rows_by_kind(
+            get_bridge().db_path, ("EXECUTION", "EXIT"))
+        return build_trade_markers(
+            rows, limit=max(1, min(int(limit), 200)))
 
     return router
