@@ -35,6 +35,7 @@ import TraderIntelligence from "@/components/dashboard/TraderIntelligence";
 import ConnectOversight from "@/components/dashboard/ConnectOversight";
 import ExternalAiIntegration from "@/components/dashboard/ExternalAiIntegration";
 import Phase11CommandCenter from "@/components/dashboard/Phase11CommandCenter";
+import SignalAlertsPanel from "@/components/dashboard/SignalAlertsPanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -289,6 +290,13 @@ export default function Dashboard() {
               TEACH and click-to-open Living Intelligence to live
               backend evidence. Failure-isolated, read-only, paper
               only $369/-$600, no order/risk authority. */}
+          {/* PAPER SIGNALS (Dec 24, 2026): visible journal-derived
+              entry/exit/blocked feed + browser notifications.
+              Paper only, cannot place orders. */}
+          <div id="signal-alerts-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <SignalAlertsPanel />
+          </div>
+
           <div id="phase11-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <Phase11CommandCenter />
           </div>
