@@ -25,7 +25,10 @@ export default function useAnalystPanelProps(refreshMs = 15000) {
 
   useEffect(() => {
     let live = true;
+    let inFlight = false; // never stack polls on a saturated backend
     const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const res = await fetch(`${API}/paper-bridge/status`);
         if (!res.ok) throw new Error(`status ${res.status}`);
@@ -33,6 +36,8 @@ export default function useAnalystPanelProps(refreshMs = 15000) {
         if (live) setBridgeStatus(data);
       } catch {
         if (live) setBridgeStatus(null);
+      } finally {
+        inFlight = false;
       }
     };
     load();

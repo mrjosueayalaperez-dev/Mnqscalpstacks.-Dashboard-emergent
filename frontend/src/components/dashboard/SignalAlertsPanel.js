@@ -20,7 +20,10 @@ export default function SignalAlertsPanel() {
 
   useEffect(() => {
     let alive = true;
+    let inFlight = false; // never stack polls on a saturated backend
     const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const r = await fetch(`${API}/paper-bridge/signal-alerts?limit=30`);
         if (!r.ok) return;
@@ -42,6 +45,7 @@ export default function SignalAlertsPanel() {
         const maxSeq = Math.max(seen, ...(d.alerts || []).map((a) => a.seq || 0));
         localStorage.setItem(SEEN_KEY, String(maxSeq));
       } catch (e) { /* failure-isolated: dashboard continues */ }
+      finally { inFlight = false; }
     };
     poll();
     const id = setInterval(poll, 30000);

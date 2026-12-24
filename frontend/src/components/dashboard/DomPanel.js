@@ -57,7 +57,12 @@ export default function DomPanel() {
   useEffect(() => {
     if (!open) return;
     let alive = true;
+    // Never stack polls: a slow read must not spawn concurrent
+    // duplicates on the 512 MB backend (Dec 24, 2026).
+    const busy = { candles: false, position: false, lines: false };
     const loadCandles = async () => {
+      if (busy.candles) return;
+      busy.candles = true;
       try {
         const { data } = await axios.get(`${API}/operator/candles?timeframe=1m&count=60`);
         if (alive && Array.isArray(data.candles)) {
@@ -66,22 +71,32 @@ export default function DomPanel() {
         }
       } catch {
         /* keep last */
+      } finally {
+        busy.candles = false;
       }
     };
     const loadPosition = async () => {
+      if (busy.position) return;
+      busy.position = true;
       try {
         const { data } = await axios.get(`${API}/paper-bridge/status`);
         if (alive) setPosition(data?.paper?.position || null);
       } catch {
         /* keep last — markers never invented on a failed read */
+      } finally {
+        busy.position = false;
       }
     };
     const loadLines = async () => {
+      if (busy.lines) return;
+      busy.lines = true;
       try {
         const { data } = await axios.get(`${API}/operator/candles?timeframe=1m&count=3000`);
         if (alive && Array.isArray(data.candles)) setDailyBars(sessionizeBars(data.candles));
       } catch {
         /* keep last */
+      } finally {
+        busy.lines = false;
       }
     };
     loadCandles();

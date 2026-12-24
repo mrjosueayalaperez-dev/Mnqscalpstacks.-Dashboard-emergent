@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { Activity, BookOpen, Shield } from "lucide-react";
 import { validatePaperBridgeStatus } from "./paperBridgeStatusValidation";
@@ -70,8 +70,16 @@ function StrategyBlock({ title, info, latestSignalId, testId }) {
 export default function PaperBridgePanel() {
   const [status, setStatus] = useState(null);
   const [validation, setValidation] = useState(null);
+  // Render stabilization (Dec 24, 2026): never stack polls. When the
+  // 512 MB backend is saturated a status read can take longer than
+  // the 5 s interval; without this guard each tick launched another
+  // concurrent 133 KB status computation, deepening the saturation
+  // that caused the delay. Cadence is unchanged when healthy.
+  const inFlight = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     try {
       const { data } = await axios.get(`${API}/paper-bridge/status`);
       // PV-06: validate the payload's internal consistency before it
@@ -91,6 +99,8 @@ export default function PaperBridgePanel() {
       // are never dressed up as current state.
       setStatus(null);
       console.warn("[PaperBridge] status refresh failed:", e?.message || e);
+    } finally {
+      inFlight.current = false;
     }
   }, []);
 
