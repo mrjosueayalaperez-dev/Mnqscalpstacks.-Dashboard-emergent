@@ -1,0 +1,23 @@
+//@version=6
+// M&Q Strategy B -> TradingView alert webhook -> dashboard PAPER bridge.
+// PAPER ONLY. TV Paper account has no inbound API: this alert executes in
+// the dashboard simulator after founder arm; mirror manually in TV Paper.
+// Founder sets secret in alert message himself; never commit a real secret.
+strategy("M&Q Strategy B TV Paper Alert", overlay=true, initial_capital=10000,
+     default_qty_type=strategy.fixed, default_qty_value=1, pyramiding=0)
+ema8 = ta.ema(close, 8)
+ema21 = ta.ema(close, 21)
+vwapLine = ta.vwap(hlc3)
+longSetup = ta.crossover(ema8, ema21) and close > vwapLine and barstate.isconfirmed
+shortSetup = ta.crossunder(ema8, ema21) and close < vwapLine and barstate.isconfirmed
+riskPts = input.float(50.0, "Stop points (max 184.5 = $369 at $2/pt)")
+tpPts = input.float(100.0, "TP1 points")
+if longSetup and strategy.position_size == 0
+    strategy.entry("Long", strategy.long, alert_message='{"action":"BUY","symbol":"{{ticker}}","qty":1,"entry":{{close}},"stop":' + str.tostring(close - riskPts) + ',"tp1":' + str.tostring(close + tpPts) + ',"event_id":"{{timenow}}","secret":"FOUNDER_SETS_SECRET"}')
+    strategy.exit("LongExit", "Long", stop=close - riskPts, limit=close + tpPts)
+if shortSetup and strategy.position_size == 0
+    strategy.entry("Short", strategy.short, alert_message='{"action":"SELL","symbol":"{{ticker}}","qty":1,"entry":{{close}},"stop":' + str.tostring(close + riskPts) + ',"tp1":' + str.tostring(close - tpPts) + ',"event_id":"{{timenow}}","secret":"FOUNDER_SETS_SECRET"}')
+    strategy.exit("ShortExit", "Short", stop=close + riskPts, limit=close - tpPts)
+plot(ema8, "EMA8", color.blue)
+plot(ema21, "EMA21", color.white)
+plot(vwapLine, "VWAP", color.red)
