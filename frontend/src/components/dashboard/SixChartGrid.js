@@ -17,13 +17,10 @@ export default function SixChartGrid({ indicators }) {
     <div className="grid grid-cols-3 w-full" data-testid={rowId}>
       {cells.map((c) => (
         <div key={`${c.instrument}-${c.tf}-${c.role}`}
-          className="relative min-w-0 w-full h-[230px] sm:h-[280px] lg:h-[320px] bg-[#0A0A0A] border-b border-r border-white/10 overflow-hidden"
+          className="relative min-w-0 w-full h-[270px] sm:h-[320px] lg:h-[360px] bg-[#0A0A0A] border-b border-r border-white/10 overflow-hidden"
           data-testid={`six-chart-${c.instrument}-${c.tf}`}>
-          <SignalChart interval={c.tf} indicators={indicators} symbol={c.instrument} role={c.role} />
-          <div className="absolute bottom-8 left-1 z-10 pointer-events-none px-1 py-0.5 rounded-sm bg-black/70 border border-white/10 max-w-[96%]">
-            <span className="text-[0.55rem] font-black tracking-widest text-[#007AFF]">{c.instrument} · {c.label} · {c.role.toUpperCase()}</span>
-            <span className="hidden sm:block text-[0.5rem] font-mono text-zinc-400">{c.feed}</span>
-          </div>
+          <SignalChart interval={c.tf} indicators={indicators} symbol={c.instrument} role={c.role} label={c.label} />
+          {/* Label/feed live in SignalChart header — no overlay on candles/prices. */}
         </div>
       ))}
     </div>

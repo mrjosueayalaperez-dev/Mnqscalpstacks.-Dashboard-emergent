@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries, ColorType, LineStyle } from "lightweight-charts";
-import { CHART_MATCH_COLORS, BUBBLE_LABEL, LEGEND, estimatedBubbles, chartFeedLabel, emaSeriesPoints } from "./chartMatch";
+import { CHART_MATCH_COLORS, BUBBLE_LABEL, LEGEND, estimatedBubbles, emaSeriesPoints } from "./chartMatch";
 import { displayLineTitle, displaySignalMeta } from "./displaySignal";
+import { formatPrice, freshnessLabel, awaitingBadge } from "./sixChartPrices";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -29,14 +30,15 @@ const LINE_DEFS = [
  * Entry-row / 1m trigger levels: paper journal position first, else
  * active paper signal with TP1/TP2 labeled analytical.
  */
-export const SignalChart = ({ interval = "1m", indicators, symbol = "MNQ", role = "entry" }) => {
+export const SignalChart = ({ interval = "1m", indicators, symbol = "MNQ", role = "entry", label }) => {
   const holderRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef({});
   const priceLinesRef = useRef([]);
   const [signal, setSignal] = useState(null);
   const [position, setPosition] = useState(null);
-  const [feed, setFeed] = useState("NO DATA");
+  const [feed, setFeed] = useState(`${symbol} · NO DATA`);
+  const [lastPrice, setLastPrice] = useState(null);
   const markersRef = useRef(null);
 
   useEffect(() => {
@@ -44,7 +46,7 @@ export const SignalChart = ({ interval = "1m", indicators, symbol = "MNQ", role 
     if (!el) return undefined;
     const chart = createChart(el, {
       autoSize: true,
-      localization: { locale: "en-US" },
+      localization: { locale: "en-US", priceFormatter: (v) => formatPrice(v) },
       layout: {
         background: { type: ColorType.Solid, color: "#0A0A0A" },
         textColor: "#71717a",
@@ -56,7 +58,9 @@ export const SignalChart = ({ interval = "1m", indicators, symbol = "MNQ", role 
         horzLines: { color: "rgba(255,255,255,0.04)" },
       },
       timeScale: { timeVisible: true, secondsVisible: false, borderColor: "rgba(255,255,255,0.1)" },
-      rightPriceScale: { borderColor: "rgba(255,255,255,0.1)" },
+      // Price scale always visible with reserved width so labels
+      // (e.g. ES 7,454.75 / MNQ 28,152.00) never sit under overlays.
+      rightPriceScale: { visible: true, minimumWidth: 56, borderColor: "rgba(255,255,255,0.1)", scaleMargins: { top: 0.08, bottom: 0.14 } },
       crosshair: { horzLine: { labelBackgroundColor: "#182234" }, vertLine: { labelBackgroundColor: "#182234" } },
     });
     const candles = chart.addSeries(CandlestickSeries, {
@@ -117,7 +121,8 @@ export const SignalChart = ({ interval = "1m", indicators, symbol = "MNQ", role 
         markersRef.current?.setMarkers(
           indicators?.bubbles === false ? [] : estimatedBubbles(shifted)
         );
-        setFeed(chartFeedLabel(data));
+        setFeed(freshnessLabel(symbol, data));
+        setLastPrice(typeof data.last_close === "number" ? data.last_close : data.candles[data.candles.length - 1].close);
         if (first) {
           chartRef.current?.timeScale().fitContent();
           first = false;
@@ -193,40 +198,53 @@ export const SignalChart = ({ interval = "1m", indicators, symbol = "MNQ", role 
     });
   }, [signal, position, symbol, role]);
 
+  const hasLevels = Boolean(position || signal);
+  const badge = awaitingBadge(symbol, role, hasLevels);
   return (
-    <div className="relative w-full h-full" data-testid={`signal-chart-${symbol}-${interval}`}>
-      <div ref={holderRef} className="absolute inset-0" />
-      <div className="absolute top-1.5 right-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-white/10" data-testid="chart-match-legend">
-        <span className="flex flex-wrap items-center gap-1.5 text-[0.6rem] font-black tracking-widest">
+    <div className="flex flex-col w-full h-full" data-testid={`signal-chart-${symbol}-${interval}`}>
+      {/* Header strip ABOVE the chart — nothing overlays candles or
+          the right price scale (founder Dec 24 device test). */}
+      <div className="shrink-0 px-1.5 py-1 bg-black/80 border-b border-white/10" data-testid="chart-header">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[0.6rem] font-black tracking-widest text-[#007AFF] truncate">
+            {symbol} · {label || interval} · {role.toUpperCase()}
+          </span>
+          <span className="text-[0.65rem] font-mono font-bold text-white" data-testid="chart-last-price">
+            {formatPrice(lastPrice)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[0.48rem] font-mono text-zinc-400 truncate" data-testid="chart-feed-label" title={feed}>
+            {feed}
+          </span>
+          {badge && (
+            <span className="shrink-0 px-1 py-px rounded-sm border border-[#FFCC00]/50 text-[0.48rem] font-black tracking-widest text-[#FFCC00]" data-testid="awaiting-badge">
+              {badge}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-1.5 text-[0.5rem] font-black tracking-widest" data-testid="chart-match-legend">
           {LEGEND.en.map((l) => (
             <span key={l.key} style={{ color: l.color, opacity: indicators?.[l.key] === false ? 0.3 : 1 }}>
               — {l.label}{indicators?.[l.key] === false ? " OFF" : ""}
             </span>
           ))}
-        </span>
-        <span className="block text-[0.5rem] font-mono text-zinc-400" data-testid="chart-feed-label">
-          {feed} · {BUBBLE_LABEL.en}
-        </span>
-      </div>
-      {(role === "entry" || role === "trigger") && (
-        <div className="absolute top-1.5 left-1.5 z-10 pointer-events-none select-none px-1.5 py-0.5 rounded-sm bg-black/70 border border-[#34C759]/40 max-w-[92%]" data-testid="operational-levels-badge">
-          {symbol !== "MNQ" ? (
-            <span className="block text-[0.55rem] font-black tracking-widest text-[#FFCC00]">AWAITING ES SIGNAL · ES PAPER NOT APPROVED · CHART OPERATIONAL</span>
-          ) : position ? (
-            <>
-              <span className="block text-[0.55rem] font-black tracking-widest text-[#34C759]">PAPER POSITION · JOURNAL LEVELS · OPERATIONAL</span>
-              <span className="block text-[0.55rem] font-black tracking-widest text-white">{position.side} {position.qty} MNQ @ {position.avg_entry} · STOP {position.sl_price} · TP {position.tp_price}</span>
-            </>
-          ) : signal ? (
-            <>
-              <span className="block text-[0.55rem] font-black tracking-widest text-[#34C759]">PAPER SIGNAL · OPERATIONAL · TP1/TP2 ANALYTICAL</span>
-              <span className={`block text-[0.55rem] font-black tracking-widest ${signal.side === "long" ? "text-[#34C759]" : "text-[#FF3B30]"}`}>{signal.side?.toUpperCase()} {signal.entry_price} · {displaySignalMeta(signal)}</span>
-            </>
-          ) : (
-            <span className="block text-[0.55rem] font-black tracking-widest text-zinc-300">AWAITING PAPER SIGNAL · OPERATIONAL · 1 MNQ $369/-$600</span>
-          )}
+          <span className="text-zinc-500 normal-case tracking-normal">{BUBBLE_LABEL.en}</span>
         </div>
-      )}
+        {symbol === "MNQ" && (role === "entry" || role === "trigger") && position && (
+          <div className="text-[0.52rem] font-black tracking-widest text-[#34C759] truncate" data-testid="operational-levels-badge">
+            PAPER POSITION · {position.side} {position.qty} MNQ @ {formatPrice(position.avg_entry)} · STOP {formatPrice(position.sl_price)} · TP {formatPrice(position.tp_price)}
+          </div>
+        )}
+        {symbol === "MNQ" && (role === "entry" || role === "trigger") && !position && signal && (
+          <div className="text-[0.52rem] font-black tracking-widest text-[#34C759] truncate" data-testid="operational-levels-badge">
+            PAPER SIGNAL · {signal.side?.toUpperCase()} {formatPrice(signal.entry_price)} · {displaySignalMeta(signal)} · TP1/TP2 ANALYTICAL
+          </div>
+        )}
+      </div>
+      <div className="relative flex-1 min-h-0">
+        <div ref={holderRef} className="absolute inset-0" />
+      </div>
     </div>
   );
 };
