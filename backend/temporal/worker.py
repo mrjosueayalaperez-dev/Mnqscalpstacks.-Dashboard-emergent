@@ -4,6 +4,11 @@ Activation-ready, not activated: refuses to poll unless
 TEMPORAL_WORKER_ENABLED=true and the env checklist passes
 (docs/TEMPORAL-ACTIVATION.md). Paper only — workflows here ingest/display
 signals; nothing routes orders.
+
+Signal correlation (Dec 24): SignalCorrelationWorkflow + its activity
+register ONLY when TEMPORAL_CORRELATION_ENABLED=true (default off,
+shadow observe-only; docs/TEMPORAL-CORRELATION-WORKER-2026-12-24.md).
+With the flag off the worker registers exactly what it did before.
 """
 import asyncio
 import logging
@@ -15,6 +20,7 @@ from temporal.activation import get_budget, task_queue, validate_env
 from temporal.activities import tv_ingest as tv_acts
 from temporal.activities.heartbeat import heartbeat_activity
 from temporal.config import TemporalConfigError, connect
+from temporal.correlation_core import correlation_enabled, correlation_registration
 from temporal.workflows.heartbeat import HeartbeatWorkflow
 from temporal.shadow import shadow_enabled, shadow_registration
 from temporal.workflows.tv_ingest import TvIngestWorkflow
@@ -33,11 +39,14 @@ async def main() -> None:
     shadow_wfs, shadow_acts = shadow_registration()  # [] unless TEMPORAL_SHADOW_ENABLED
     log.info("shadow mode: %s (observe-only, shadow_ collections, no broker)",
              "ENABLED" if shadow_enabled() else "off (default)")
+    corr_wfs, corr_acts = correlation_registration()  # [] unless TEMPORAL_CORRELATION_ENABLED
+    log.info("signal correlation: %s (shadow observe-only, genuine workflow/run IDs, no orders)",
+             "ENABLED" if correlation_enabled() else "off (default)")
     worker = Worker(
         client, task_queue=queue,
-        workflows=[HeartbeatWorkflow, TvIngestWorkflow, *shadow_wfs],
+        workflows=[HeartbeatWorkflow, TvIngestWorkflow, *shadow_wfs, *corr_wfs],
         activities=[heartbeat_activity, tv_acts.validate_and_price, tv_acts.persist_signal,
-                    tv_acts.notify_discord, tv_acts.write_audit, *shadow_acts],
+                    tv_acts.notify_discord, tv_acts.write_audit, *shadow_acts, *corr_acts],
         identity=f"mnq-paper-worker@{socket.gethostname()}",
     )
     log.info("worker started: namespace=%s task_queue=%s identity=%s — polling (paper only)",

@@ -1,5 +1,10 @@
-"""Phase II Dec 24: Temporal correlation scenarios. Paper only."""
-import sys, tempfile, time, types, unittest
+"""Phase II Dec 24: Temporal correlation scenarios. Paper only.
+
+Worker-wiring update (Dec 24): e2e-proof leg requires a genuine UUID
+run_id for PROVEN; a fabricated label like "run-1" reads OPEN there.
+The pure correlation_from_journal reader is unchanged.
+"""
+import sys, tempfile, time, types, unittest, uuid
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # e2e_proof imports fastapi; stub for pure-function tests
@@ -80,13 +85,21 @@ class T(unittest.TestCase):
 
     def test_e2e_proof_leg(self):
         from e2e_proof import build_e2e_proof
+        # Fabricated run label: never PROVEN in e2e-proof.
         entry = stamp_journal_entry({}, {"workflow_id": workflow_id_for(SID),
                                          "run_id": "run-1"})
         out = build_e2e_proof(status={}, journal=[
             {"seq": 1, "signal_id": SID, "kind": "REJECTION", "entry": entry}],
             env={})
-        self.assertEqual(out["temporal_correlation"]["status"], "PROVEN")
+        self.assertEqual(out["temporal_correlation"]["status"], "OPEN")
         self.assertFalse(out["trade_permission"])
+        # Genuine UUID run_id (server-assigned format): PROVEN.
+        entry = stamp_journal_entry({}, {"workflow_id": workflow_id_for(SID),
+                                         "run_id": str(uuid.uuid4())})
+        out = build_e2e_proof(status={}, journal=[
+            {"seq": 1, "signal_id": SID, "kind": "REJECTION", "entry": entry}],
+            env={})
+        self.assertEqual(out["temporal_correlation"]["status"], "PROVEN")
         legacy = build_e2e_proof(status={}, journal=[
             {"seq": 1, "signal_id": SID, "kind": "EXIT", "entry": {}}], env={})
         self.assertEqual(legacy["temporal_correlation"]["status"], "OPEN")

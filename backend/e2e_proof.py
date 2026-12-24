@@ -3,6 +3,12 @@
 Read-only truth surface: separates PROVEN from OPEN. Paper only,
 broker/real-money disabled, trade_permission always False. Temporal
 env flags alone never claim operational — heartbeat proof required.
+
+Temporal correlation leg (Dec 24): PROVEN only for a journal stamp
+with the deterministic workflow_id AND a genuine UUID run_id, cross-
+checked against the correlation store when its DB is present on this
+service. A stamp with a missing/fabricated run_id reads OPEN
+(stamped_unverified), never PROVEN.
 """
 import os
 from typing import Any, Dict, List
@@ -13,6 +19,35 @@ from fastapi import APIRouter
 def _item(key, en, es, status, evidence):
     return {"key": key, "label": {"en": en, "es": es},
             "status": status, "evidence": evidence}
+
+
+def _correlation_leg(journal, env):
+    """Genuine-ID proof leg; falls back to OPEN, never invents PROVEN."""
+    try:
+        from temporal.correlation_core import (CorrelationJournal,
+                                               verify_against_store)
+        import temporal_correlation as tc
+        # Store cross-check only when this service is explicitly pointed
+        # at the worker's correlation DB; otherwise genuine-format only.
+        path = (env.get("TEMPORAL_CORRELATION_DB_PATH") or "").strip()
+        store = journal_rows = None
+        if path and os.path.exists(path):
+            store = tc.CorrelationStore(path)
+            journal_rows = CorrelationJournal(path).rows(200)
+        try:
+            rows = list(journal or []) + list(journal_rows or [])
+            leg = verify_against_store(rows, store)
+        finally:
+            if store is not None:
+                store.close()
+        # Legacy field name kept for existing readers.
+        leg["correlated_in_window"] = leg["verified_in_window"]
+        return leg
+    except Exception:
+        return {"surface": "temporal_correlation",
+                "status": "OPEN", "correlated_in_window": 0,
+                "note": "Correlation module unavailable; "
+                        "not claimed."}
 
 
 def build_e2e_proof(status=None, journal=None, env=None, temporal_proof=None):
@@ -70,14 +105,7 @@ def build_e2e_proof(status=None, journal=None, env=None, temporal_proof=None):
                "note": "PROVEN only with fresh (<24h) worker heartbeat proof in Mongo."}),
     ]
     proven = sum(1 for c in checklist if c["status"] == "PROVEN")
-    try:
-        from temporal_correlation import correlation_from_journal
-        temporal_correlation = correlation_from_journal(journal)
-    except Exception:
-        temporal_correlation = {"surface": "temporal_correlation",
-                                "status": "OPEN", "correlated_in_window": 0,
-                                "note": "Correlation module unavailable; "
-                                        "not claimed."}
+    temporal_correlation = _correlation_leg(journal, env)
     return {"status": "OK", "paper_only": True, "trade_permission": False,
             "temporal_correlation": temporal_correlation,
             "broker_disabled": conn.get("provider") == "NOT_CONNECTED",
