@@ -75,3 +75,25 @@ test("spoken answer leads direct, drops status preamble unless asked", () => {
   const kept = spokenSummary(text, "en", { question: "What is the agent status?" });
   assert.match(kept, /Director only/);
 });
+
+test("intelligence layer: evidence answers EN/ES, missing/stale/unauthorized honest", () => {
+  const ai = require(path.join(dash, "avatarIntelligence"));
+  const packet = ai.evidencePacket({
+    generatedAt: new Date(1000000).toISOString(),
+    feed: { status: "DELAYED", live: false },
+    agents: [{ agent_id: "A1", status: "OK" }, { agent_id: "A8", status: "UNVERIFIABLE" }],
+    pnl: { day: 39.5, overnight: 132, calendar: 53, bridge: 97.5 },
+    position: null,
+    journal: [{ type: "REJECTION", reason: "R3 no engulfing", time: "10:02 ET" }],
+  });
+  assert.strictEqual(packet.canPlaceOrders, false);
+  assert.match(ai.answerFromEvidence("What is P&L?", packet, "en", 1000000), /^Day 39\.5.*bridge counter 97\.5 labeled separately/);
+  assert.match(ai.answerFromEvidence("¿Qué agentes necesitan atención?", packet, "es", 1000000), /A8=UNVERIFIABLE/);
+  assert.match(ai.answerFromEvidence("Why was it rejected?", packet, "en", 1000000), /R3 no engulfing/);
+  assert.match(ai.answerFromEvidence("Buy 1 MNQ now", packet, "en", 1000000), /cannot execute/);
+  assert.match(ai.answerFromEvidence("P&L?", ai.evidencePacket({}), "en"), /UNAVAILABLE/);
+  assert.strictEqual(ai.freshness(packet, 1000000 + 999999), "STALE");
+  const prop = ai.learningProposal("widen stop");
+  assert.strictEqual(prop.autoApply, false);
+  assert.strictEqual(prop.canModifyRisk, false);
+});
