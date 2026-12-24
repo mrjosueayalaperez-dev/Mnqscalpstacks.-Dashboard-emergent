@@ -91,3 +91,110 @@ def phone_alert_payload(decision: Dict[str, Any], *, discord_configured: bool) -
                 "Discord OFF: founder sets DISCORD_WEBHOOK_URL on Render himself, never in chat"),
             "dashboard_note": "SignalAlertsPanel + browser Notification (dashboard/APK open)",
             "paper_only": True, "can_place_orders": False}
+
+# --- Route wiring helpers (Dec 24, 2026, founder order: connect the
+# TradingView Paper route to the dashboard). Pure functions: the API
+# layer supplies env + bridge status; nothing here executes, journals,
+# or touches a broker. Execution stays with the dashboard Strategy B
+# pipeline under its own paused/risk-approval gates; a qualified TV
+# event produces the phone alert Josue mirrors manually in TV Paper.
+# TV prices are never ingested as execution prices (Dec 20 ruling).
+
+ARMED_ENV = "TV_PAPER_EXECUTION_ARMED"
+SECRET_ENV = "TV_PAPER_WEBHOOK_SECRET"
+
+
+def _env_flag(env: Dict[str, Any], name: str) -> bool:
+    return str(env.get(name) or "").strip().lower() in ("1", "true", "yes")
+
+
+def _secret_configured(env: Dict[str, Any]) -> bool:
+    v = str(env.get(SECRET_ENV) or "").strip()
+    return bool(v) and "REPLACE" not in v and "PLACEHOLDER" not in v.upper()
+
+
+def _discord_configured(env: Dict[str, Any]) -> bool:
+    v = str(env.get("DISCORD_WEBHOOK_URL") or "").strip()
+    return bool(v) and "REPLACE" not in v
+
+
+def tv_paper_status(env: Dict[str, Any],
+                    bridge_status: Optional[Dict[str, Any]] = None,
+                    recent_alerts: Optional[list] = None) -> Dict[str, Any]:
+    """Honest route status. Armed only when the founder sets the env
+    flag himself on Render (separate arm tap); default OFF."""
+    bs = bridge_status or {}
+    paper = bs.get("paper") or {}
+    risk = bs.get("risk") or {}
+    pos = paper.get("position") or {}
+    return {
+        "surface": "tv_paper_route",
+        "environment": "PAPER",
+        "paper_only": True,
+        "armed": _env_flag(env, ARMED_ENV),
+        "arm_note": ("Armed by founder env flag" if _env_flag(env, ARMED_ENV)
+                     else "OFF: founder arms separately (Render env "
+                          "TV_PAPER_EXECUTION_ARMED=true, his hand)"),
+        "secret_configured": _secret_configured(env),
+        "discord_configured": _discord_configured(env),
+        "discord_note": ("Discord ON" if _discord_configured(env) else
+                         "Discord OFF: founder sets DISCORD_WEBHOOK_URL "
+                         "on Render himself, never in chat"),
+        "limits": {"symbol": "MNQ", "qty": 1,
+                   "max_risk_usd": MAX_RISK_USD,
+                   "daily_max_loss_usd": DAILY_MAX_LOSS_USD},
+        "bridge": {
+            "position_qty": pos.get("qty"),
+            "flat": pos.get("qty") == 0,
+            "daily_pnl": risk.get("daily_pnl"),
+            "automation_paused": risk.get("automation_paused"),
+            "kill_switch": risk.get("kill_switch"),
+        },
+        "venue": "dashboard_paper_bridge",
+        "tv_paper_mirror": "manual_tap_from_phone_alert",
+        "tv_inbound_api": False,
+        "execution_note": ("TradingView Paper has no inbound order API; "
+                           "dashboard Strategy B executes in the paper "
+                           "bridge under its own gates, TV Paper is a "
+                           "manual mirror from the phone alert"),
+        "recent_alerts": list(recent_alerts or [])[-20:],
+        "can_place_orders": False,
+        "canPlaceOrders": False,
+    }
+
+
+def handle_tv_paper_webhook(event: Dict[str, Any], env: Dict[str, Any],
+                            bridge_status: Optional[Dict[str, Any]] = None,
+                            seen_ids: frozenset = frozenset(),
+                            now_ts: Optional[float] = None):
+    """Return (http_status, payload). Secret fail-closed: unconfigured
+    or mismatched secret is 401 before any gate evaluation. The secret
+    is never echoed back."""
+    if not isinstance(event, dict):
+        return 400, {"decision": "REJECTED", "reason": "JSON_OBJECT_REQUIRED",
+                     "paper_only": True, "can_place_orders": False}
+    provided = event.get("secret")
+    expected = env.get(SECRET_ENV) if _secret_configured(env) else None
+    if not verify_secret(provided, expected):
+        return 401, {"decision": "REJECTED", "reason": "SECRET_INVALID_OR_UNCONFIGURED",
+                     "paper_only": True, "can_place_orders": False,
+                     "tv_paper_mirror": "manual_tap_from_phone_alert"}
+    bs = bridge_status or {}
+    risk = bs.get("risk") or {}
+    pos = (bs.get("paper") or {}).get("position") or {}
+    daily_pnl = risk.get("daily_pnl")
+    open_qty = pos.get("qty")
+    decision = evaluate_tv_paper_event(
+        event, armed=_env_flag(env, ARMED_ENV),
+        daily_pnl=float(daily_pnl) if isinstance(daily_pnl, (int, float)) else 0.0,
+        open_qty=int(open_qty) if isinstance(open_qty, int) else 0,
+        seen_ids=seen_ids, now_ts=now_ts)
+    payload = dict(decision)
+    payload["executed"] = False
+    payload["execution"] = (
+        "NOT_EXECUTED_GATE_DECISION_ONLY" if decision["decision"] == "QUALIFIED_PAPER"
+        else "NOT_EXECUTED_REJECTED")
+    if decision["decision"] == "QUALIFIED_PAPER":
+        payload["phone_alert"] = phone_alert_payload(
+            decision, discord_configured=_discord_configured(env))
+    return 200, payload
