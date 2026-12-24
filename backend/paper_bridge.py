@@ -1236,13 +1236,24 @@ class PaperBridge:
         # before Dec 17, 2026) must not erase the day's P&L on a
         # deploy restart. Scan newest-first until one carries it.
         row = self._db.execute(
-            "SELECT json_extract(entry, '$.daily_pnl') AS daily_pnl"
+            "SELECT ts, json_extract(entry, '$.daily_pnl') AS daily_pnl"
             " FROM bridge_journal"
             " WHERE typeof(json_extract(entry, '$.daily_pnl'))"
             " IN ('integer', 'real')"
             " ORDER BY seq DESC LIMIT 1").fetchone()
         if row is not None:
-            srv._operator_state["daily_pnl"] = row["daily_pnl"]
+            # Dec 23, 2026: only restore the counter if it belongs to
+            # the CURRENT session date. A prior session's total must
+            # never resurrect as today's after a deploy/restart —
+            # day/overnight/calendar truth is journal-derived via
+            # pnl_sessions; this operator counter starts at 0 for a
+            # new session instead of carrying a stale merged number.
+            row_et = _to_et(row["ts"])
+            if row_et is not None and self._session_date_for_et(row_et) \
+                    == self._session_date_for_et(self._now_et()):
+                srv._operator_state["daily_pnl"] = row["daily_pnl"]
+            else:
+                srv._operator_state["daily_pnl"] = 0.0
         row = self._db.execute(
             "SELECT signal_id, order_entry FROM bridge_executions"
             " WHERE status = 'OPEN'"
