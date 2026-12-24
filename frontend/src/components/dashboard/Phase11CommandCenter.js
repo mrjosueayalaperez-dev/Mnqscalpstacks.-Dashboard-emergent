@@ -17,6 +17,7 @@ import Phase16KnowledgePanel from "./Phase16KnowledgePanel";
 import Phase13ReliabilityPanel from "./Phase13ReliabilityPanel";
 import Phase14EvidencePanel from "./Phase14EvidencePanel";
 import DualAvatarPnlPanel from "./DualAvatarPnlPanel";
+import TradeMarkersPanel from "./TradeMarkersPanel";
 const { diagnosticReport } = require("./phase13Reliability");
 const { captureEvidenceCycle, evidencePacket } = require("./phase14Evidence");
 
@@ -160,6 +161,7 @@ export default function Phase11CommandCenter() {
         <Phase17UnifiedOpsPanel feed={feed} lang={lang} agentReports={reports} />
         <Phase19CertificationPanel lang={lang} />
         <DualAvatarPnlPanel lang={lang} journalEntries={entries} />
+        <TradeMarkersPanel lang={lang} journalEntries={entries} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">

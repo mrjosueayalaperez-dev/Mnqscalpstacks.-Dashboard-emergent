@@ -37,6 +37,7 @@ export default function DualAvatarPnlPanel({ lang, journalEntries }) {
     overnightSession: { ...backend.overnight_session },
     overnightStarting: { ...backend.overnight_starting },
     calendarDay: { ...backend.calendar_day },
+    bridge: backend.bridge_risk_counter || null,
   } : local;
   const source = backend && backend.day_session
     ? (es ? "fuente: diario del backend" : "source: backend journal")
@@ -51,7 +52,7 @@ export default function DualAvatarPnlPanel({ lang, journalEntries }) {
           {money(b.pnl)}
         </b>
         <span className="text-white/50">
-          {` · ${b.trades} ${t.trades} · ${b.wins}W/${b.losses}L`}
+          {` · ${b.trades} ${t.trades} · ${b.wins}W/${b.losses}L` + ((b.win_rate ?? b.winRate) != null ? ` · ${Math.round((b.win_rate ?? b.winRate) * 100)}% ${t.winRate}` : "")}
         </span>
       </span>
     </div>
@@ -67,6 +68,12 @@ export default function DualAvatarPnlPanel({ lang, journalEntries }) {
         {row(t.overnight, s.overnightSession, "pnl-overnight-session")}
         {row(t.overnightStarting, s.overnightStarting, "pnl-overnight-starting")}
         {row(t.calendar, s.calendarDay, "pnl-calendar-day")}
+        {s.bridge && typeof s.bridge.value === "number" && (
+          <div className="flex justify-between gap-3" data-testid="pnl-bridge-counter">
+            <span className="text-amber-200/80">{t.bridge}</span>
+            <b className="text-amber-200">{money(s.bridge.value)}</b>
+          </div>
+        )}
       </div>
       <p className="text-white/50 mt-2">{t.note}</p>
       <div className="mt-3 border-t border-white/10 pt-2 space-y-1">

@@ -74,6 +74,54 @@ def classify_exit_et(et: datetime) -> Dict[str, Any]:
             "late_day_exit": t > DAY_FLATTEN_ET}
 
 
+def _recorded_attribution(entry: Dict[str, Any],
+                          et: datetime) -> Optional[Dict[str, Any]]:
+    """Session attribution recorded by the bridge itself wins over
+    the exit clock: a delayed 04:00 flatten stamped 04:00:09 ET (or
+    a restart-recovery LATE_EXIT_EXCEPTION hours later) still belongs
+    to the overnight session that started the prior evening, and a
+    delayed 15:30 flatten to that day session. Dec 24, 2026 live
+    proof: the 04:00:09 ET TIME_EXIT carried
+    time_exit.session_date=2026-12-23 / deadline 04:00 ET, yet the
+    clock-only bucket put it in the Dec 24 day session."""
+    for block_name in ("time_exit", "late_exit_exception", "recovery"):
+        block = entry.get(block_name)
+        if not isinstance(block, dict):
+            continue
+        sess = block.get("session_date")
+        deadline = _to_et(block.get("deadline_et")
+                          or block.get("deadline"))
+        if not sess or deadline is None:
+            continue
+        try:
+            sess_date = date.fromisoformat(str(sess)[:10])
+        except ValueError:
+            continue
+        if deadline.time() <= EVENING_FLATTEN_ET:
+            return {"bucket": "overnight", "session_date": sess_date,
+                    "late_day_exit": False,
+                    "attribution": "recorded_deadline"}
+        return {"bucket": "day", "session_date": sess_date,
+                "late_day_exit": et > deadline,
+                "attribution": "recorded_deadline"}
+    reason = str(entry.get("exit_reason")
+                 or entry.get("order_type") or "").upper()
+    if reason in ("TIME_EXIT", "LATE_EXIT_EXCEPTION"):
+        t = et.time()
+        # Flatten stamped minutes after the deadline, no recorded
+        # block (older rows): grace window, never a new session.
+        if EVENING_FLATTEN_ET < t <= time(5, 30):
+            return {"bucket": "overnight",
+                    "session_date": et.date() - timedelta(days=1),
+                    "late_day_exit": False,
+                    "attribution": "flatten_grace"}
+        if DAY_FLATTEN_ET < t < EVENING_OPEN_ET:
+            return {"bucket": "day", "session_date": et.date(),
+                    "late_day_exit": True,
+                    "attribution": "flatten_grace"}
+    return None
+
+
 def _exit_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Normalize journal rows (API shape {kind, ts, signal_id, entry}
     or flat entry shape) to deduped {et, pnl, signal_id} exits."""
@@ -103,23 +151,30 @@ def _exit_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if key in seen:  # duplicate journaling never double-counts
             continue
         seen.add(key)
+        cls = _recorded_attribution(entry, et) or {
+            **classify_exit_et(et), "attribution": "exit_clock"}
         out.append({"et": et, "pnl": round(float(pnl), 2),
-                    "signal_id": signal_id,
-                    **classify_exit_et(et)})
+                    "signal_id": signal_id, **cls})
     return out
 
 
 def _stats(exits: List[Dict[str, Any]]) -> Dict[str, Any]:
     pnl = round(sum(e["pnl"] for e in exits), 2)
-    return {"trades": len(exits),
-            "wins": sum(1 for e in exits if e["pnl"] > 0),
+    wins = sum(1 for e in exits if e["pnl"] > 0)
+    return {"trades": len(exits), "exits": len(exits),
+            "wins": wins,
             "losses": sum(1 for e in exits if e["pnl"] < 0),
             "flat": sum(1 for e in exits if e["pnl"] == 0),
+            "win_rate": (round(wins / len(exits), 4)
+                         if exits else None),
             "pnl": pnl}
 
 
 def pnl_session_summary(rows: Iterable[Dict[str, Any]],
-                        on_date: Optional[date] = None) -> Dict[str, Any]:
+                        on_date: Optional[date] = None,
+                        bridge_counter: Optional[float] = None,
+                        bridge_trades: Optional[int] = None
+                        ) -> Dict[str, Any]:
     """Day / overnight / calendar counters for one ET date.
 
     ``overnight`` is the session that ENDED that morning (started the
@@ -157,6 +212,22 @@ def pnl_session_summary(rows: Iterable[Dict[str, Any]],
         "overnight_starting": {**_stats(over_start),
                                "session_date": day_date.isoformat()},
         "calendar_day": {**_stats(calendar), "date": day_date.isoformat()},
+        "bridge_risk_counter": {
+            "value": (round(float(bridge_counter), 2)
+                      if isinstance(bridge_counter, (int, float))
+                      and not isinstance(bridge_counter, bool)
+                      else None),
+            "trades_counter": bridge_trades,
+            "label": "Bridge risk counter (operator daily_pnl)",
+            "note": ("Existing bridge risk counter only — NOT "
+                     "overnight-session or calendar-day profit. "
+                     "It can carry a prior session and its trades "
+                     "counter resets on restart (Dec 24, 2026: "
+                     "+$97.50 preserved, trades 10 -> 0); the "
+                     "journal counters above are the session "
+                     "truth."),
+            "is_session_profit": False,
+        },
         "exits_considered": len(exits),
         "derived_from_journal": True,
         "survives_restart": True,
