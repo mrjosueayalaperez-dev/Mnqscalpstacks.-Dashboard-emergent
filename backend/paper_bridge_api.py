@@ -42,13 +42,43 @@ from fastapi.responses import JSONResponse
 import paper_bridge as pb
 from pnl_sessions import pnl_session_summary
 from trade_markers import build_trade_markers
-from signal_alerts import build_signal_alerts
+from signal_alerts import BLOCKED_REASONS, build_signal_alerts
 from tv_paper_execution import handle_tv_paper_webhook, tv_paper_status
 from signal_pipeline import default_store_path
 
 #: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
 JOURNAL_DEFAULT_LIMIT = 50
 JOURNAL_MAX_LIMIT = 200
+
+#: Bounded journal windows (Dec 24, 2026). ``_journal_rows_by_kind``
+#: used to SELECT every row of the requested kinds with no LIMIT and
+#: JSON-parse + redact each one per request; with the journal past
+#: 22,5xx rows (mostly routine REJECTIONs) signal-alerts took
+#: 4.4-5.8 s against health's 0.4-0.6 s and added CPU/memory
+#: pressure on the 512 MB backend. Every read below is now bounded
+#: at the query level: at most ``limit`` newest rows PER KIND are
+#: materialized, parsed and redacted, however large the journal
+#: grows. Windows are sized per caller so response semantics hold:
+#:
+#: - signal-alerts returns at most 200 alerts (clamped in
+#:   ``build_signal_alerts``), so the newest 200 rows of each
+#:   alertable kind are provably sufficient for an identical alerts
+#:   list, and the routine-rejection count stays exact via a SQL
+#:   COUNT that materializes no rows.
+#: - trade-markers returns at most 200 markers; 1,000 newest
+#:   EXECUTION + 1,000 newest EXIT rows give pairing/dedup headroom.
+#:   ``markers_total``/complete counts are then window-scoped (the
+#:   response discloses the window); the capped marker list is the
+#:   newest markers as before.
+#: - pnl-sessions reads the newest 2,000 EXIT rows (at the observed
+#:   ~10 exits/day that is roughly 200 days of sessions, and the
+#:   bridge counter is the latest journaled ``daily_pnl`` inside the
+#:   window). Counters for dates inside the window are identical;
+#:   ``exits_considered`` is window-scoped and disclosed.
+JOURNAL_KIND_WINDOW = 2000
+SIGNAL_ALERT_KIND_WINDOW = 200
+TRADE_MARKER_KIND_WINDOW = 1000
+PNL_EXIT_WINDOW = 2000
 
 #: Key fragments that must never leave this surface. Verified Dec 3,
 #: 2026: no bridge journal writer (``PaperBridge._journal`` call sites
@@ -71,32 +101,86 @@ def _redact(value: Any) -> Any:
     return value
 
 
-def _journal_rows_by_kind(db_path, kinds):
-    """Read-only SELECT of journal rows for kinds, seq order."""
+def _journal_rows_by_kind(db_path, kinds, limit=JOURNAL_KIND_WINDOW,
+                          entry_reason_in=None):
+    """Read-only SELECT of the newest journal rows for kinds.
+
+    Bounded at the query level (Dec 24, 2026): at most ``limit``
+    rows per kind (``ORDER BY seq DESC LIMIT ?`` per kind), merged
+    back into ascending seq order exactly as the old unbounded read
+    returned them, so caller order/dedup semantics are unchanged
+    within the window. Only window rows are JSON-parsed/redacted.
+    ``entry_reason_in`` optionally filters in SQL on the entry's
+    ``reason`` field (``json_extract``), so e.g. blocked REJECTIONs
+    are found without materializing the routine-rejection flood;
+    ``json_valid`` guards malformed rows, which the old read skipped
+    after a failed parse. Missing DB/table reads as empty, as
+    before. This reads only; it never writes or journals."""
     rows = []
-    if not db_path or not Path(db_path).exists():
+    kinds = tuple(kinds or ())
+    if not kinds or not db_path or not Path(db_path).exists():
         return rows
+    limit = max(1, int(limit))
+    reason_clause = ""
+    reason_params: tuple = ()
+    if entry_reason_in:
+        reasons = tuple(sorted(entry_reason_in))
+        marks = ",".join("?" for _ in reasons)
+        reason_clause = (" AND json_valid(entry)"
+                         " AND json_extract(entry, '$.reason')"
+                         f" IN ({marks})")
+        reason_params = reasons
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
-        marks = ",".join("?" for _ in kinds)
-        for r in conn.execute(
-                "SELECT seq, ts, signal_id, kind, entry"
-                f" FROM bridge_journal WHERE kind IN ({marks})"
-                " ORDER BY seq", tuple(kinds)):
-            try:
-                entry = json.loads(r["entry"])
-            except (TypeError, ValueError):
-                continue
-            rows.append({"seq": int(r["seq"]), "ts": r["ts"],
-                         "signal_id": r["signal_id"],
-                         "kind": r["kind"],
-                         "entry": _redact(entry)})
+        for kind in kinds:
+            for r in conn.execute(
+                    "SELECT seq, ts, signal_id, kind, entry"
+                    " FROM bridge_journal WHERE kind = ?"
+                    f"{reason_clause}"
+                    " ORDER BY seq DESC LIMIT ?",
+                    (kind,) + reason_params + (limit,)):
+                try:
+                    entry = json.loads(r["entry"])
+                except (TypeError, ValueError):
+                    continue
+                rows.append({"seq": int(r["seq"]), "ts": r["ts"],
+                             "signal_id": r["signal_id"],
+                             "kind": r["kind"],
+                             "entry": _redact(entry)})
     except sqlite3.DatabaseError:
         return []
     finally:
         conn.close()
+    rows.sort(key=lambda r: r["seq"])
     return rows
+
+
+def _routine_rejection_count(db_path, blocked_reasons):
+    """Exact all-time count of routine (non-alerting) REJECTIONs.
+
+    A SQL COUNT materializes no rows and parses nothing in Python,
+    so ``routine_rejections_not_alerted`` keeps its exact all-time
+    meaning even though the alert rows themselves are windowed.
+    Malformed-JSON rows are excluded, matching the old read, which
+    skipped them before counting. Returns None when the count
+    cannot be read (caller keeps the window-derived value)."""
+    if not db_path or not Path(db_path).exists():
+        return 0
+    reasons = tuple(sorted(blocked_reasons))
+    marks = ",".join("?" for _ in reasons)
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM bridge_journal"
+            " WHERE kind = 'REJECTION' AND json_valid(entry)"
+            " AND COALESCE(json_extract(entry, '$.reason'), '')"
+            f" NOT IN ({marks})", reasons).fetchone()
+        return int(row[0])
+    except sqlite3.DatabaseError:
+        return None
+    finally:
+        conn.close()
 
 
 def read_journal_rows(db_path: str, limit: int,
@@ -216,7 +300,8 @@ def build_paper_bridge_router() -> APIRouter:
                 on_date = _date.fromisoformat(date)
             except ValueError:
                 on_date = None
-        rows = _journal_rows_by_kind(get_bridge().db_path, ("EXIT",))
+        rows = _journal_rows_by_kind(get_bridge().db_path, ("EXIT",),
+                                     limit=PNL_EXIT_WINDOW)
         # Bridge risk counter, separately labeled: latest journaled
         # daily_pnl. It is NOT overnight/calendar profit (Dec 24,
         # 2026: +$97.50 carried across sessions).
@@ -226,8 +311,15 @@ def build_paper_bridge_router() -> APIRouter:
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 bridge_counter = float(v)
                 break
-        return pnl_session_summary(rows, on_date,
-                                   bridge_counter=bridge_counter)
+        summary = pnl_session_summary(rows, on_date,
+                                      bridge_counter=bridge_counter)
+        # Additive disclosure: counters derive from the newest
+        # PNL_EXIT_WINDOW EXIT rows; exits_considered is that
+        # window's count, not an all-time total.
+        summary["journal_window"] = {
+            "kinds": ["EXIT"], "max_rows_per_kind": PNL_EXIT_WINDOW,
+            "rows_read": len(rows)}
+        return summary
 
     @router.get("/trade-markers")
     def paper_bridge_trade_markers(
@@ -237,9 +329,17 @@ def build_paper_bridge_router() -> APIRouter:
         READ-ONLY. TP2 only when explicitly recorded; incomplete or
         unmatched records flagged, never invented."""
         rows = _journal_rows_by_kind(
-            get_bridge().db_path, ("EXECUTION", "EXIT"))
-        return build_trade_markers(
+            get_bridge().db_path, ("EXECUTION", "EXIT"),
+            limit=TRADE_MARKER_KIND_WINDOW)
+        markers = build_trade_markers(
             rows, limit=max(1, min(int(limit), 200)))
+        # Additive disclosure: markers_total/complete counts cover
+        # the newest TRADE_MARKER_KIND_WINDOW rows per kind.
+        markers["journal_window"] = {
+            "kinds": ["EXECUTION", "EXIT"],
+            "max_rows_per_kind": TRADE_MARKER_KIND_WINDOW,
+            "rows_read": len(rows)}
+        return markers
 
     @router.get("/signal-alerts")
     def paper_bridge_signal_alerts(
@@ -250,12 +350,28 @@ def build_paper_bridge_router() -> APIRouter:
         rejections alert, routine NOT_QUALIFIED counted only.
         Discord status is boolean-only; webhook never exposed."""
         import os
+        db_path = get_bridge().db_path
+        # Bounded but exact: build_signal_alerts returns at most
+        # 200 alerts, so the newest 200 rows of each alertable kind
+        # (EXECUTION, EXIT, blocked REJECTION filtered in SQL)
+        # contain every alert the unbounded read could return.
         rows = _journal_rows_by_kind(
-            get_bridge().db_path, ("EXECUTION", "EXIT", "REJECTION"))
+            db_path, ("EXECUTION", "EXIT"),
+            limit=SIGNAL_ALERT_KIND_WINDOW)
+        rows += _journal_rows_by_kind(
+            db_path, ("REJECTION",), limit=SIGNAL_ALERT_KIND_WINDOW,
+            entry_reason_in=BLOCKED_REASONS)
+        rows.sort(key=lambda r: r["seq"])
         configured = bool((os.environ.get("DISCORD_WEBHOOK_URL") or "").strip()
                           and "REPLACE" not in os.environ["DISCORD_WEBHOOK_URL"])
-        return build_signal_alerts(rows, limit=limit,
-                                   discord_configured=configured)
+        alerts = build_signal_alerts(rows, limit=limit,
+                                     discord_configured=configured)
+        # Routine count keeps its exact all-time meaning via a
+        # row-free SQL COUNT (see _routine_rejection_count).
+        routine = _routine_rejection_count(db_path, BLOCKED_REASONS)
+        if routine is not None:
+            alerts["routine_rejections_not_alerted"] = routine
+        return alerts
 
     # TradingView Paper route (founder Dec 24, 2026: connect the TV
     # Paper route to the dashboard). Default OFF; armed only by the
