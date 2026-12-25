@@ -18,7 +18,10 @@ from typing import Any, Dict, List, Optional
 
 ATTENTION_STATUSES = {"ERROR", "UNVERIFIABLE", "NOT_BUILT", "FORMAT_ONLY",
                       "NO_DATA", "DEGRADED", "INSUFFICIENT"}
-OK_STATUSES = {"OK", "WIRED_ELSEWHERE", "ESTIMATED"}
+# OK_DELAYED is healthy-with-delay-note (frontend HEALTHY set agrees);
+# counting it as attention was the Dec 25 A1 false-attention bug (A6).
+OK_STATUSES = {"OK", "WIRED_ELSEWHERE", "ESTIMATED", "OK_DELAYED",
+               "COMPLIANT", "DELAYED-WITHIN-TOLERANCE"}
 
 
 def build_director_brief(agents: Optional[List[Dict[str, Any]]] = None,

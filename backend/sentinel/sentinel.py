@@ -215,6 +215,32 @@ def _role_for(condition: str) -> str:
 # The evaluation cycle
 # ---------------------------------------------------------------------------
 
+# CME Globex equity-index full closures (ET dates) + weekend/daily halt.
+# Stale tape while closed, flat and paused is EXPECTED, not UNSAFE;
+# stale tape while open (or with a position / automation armed) stays
+# UNSAFE-STATE. No fake green: the record still labels DELAYED/STALE.
+_CME_FULL_CLOSURES = {
+    "2026-01-01", "2026-04-03", "2026-05-25", "2026-07-03",
+    "2026-09-07", "2026-11-26", "2026-12-25",
+    "2027-01-01", "2027-03-26", "2027-05-31", "2027-07-05",
+    "2027-09-06", "2027-11-25", "2027-12-24",
+}
+
+
+def _market_closed_expected(now: datetime) -> bool:
+    et = now.astimezone(ET)
+    if et.date().isoformat() in _CME_FULL_CLOSURES:
+        return True
+    wd, t = et.weekday(), et.time()  # Mon=0 .. Sun=6
+    if wd == 5:  # Saturday
+        return True
+    if wd == 6:  # Sunday before 18:00 ET reopen
+        return t < dt_time(18, 0)
+    if wd == 4 and t >= dt_time(17, 0):  # Friday close
+        return True
+    return dt_time(17, 0) <= t < dt_time(18, 0)  # daily halt
+
+
 def evaluate_cycle(snapshot: Dict[str, Any],
                    expected: Dict[str, Any], *,
                    now: Optional[datetime] = None,
@@ -653,7 +679,22 @@ def evaluate_cycle(snapshot: Dict[str, Any],
                           cfg.FEED_STALE_SECONDS, "paper-bridge status: connectivity",
                           "no feed/connectivity block supplied this cycle")
     elif isinstance(age, (int, float)) and not isinstance(age, bool):
-        if age > cfg.FEED_STALE_SECONDS:
+        _flat = position.get("qty") in (0, 0.0)
+        _paused = bool(risk.get("automation_paused"))
+        if age > cfg.FEED_STALE_SECONDS and _flat and _paused \
+                and _market_closed_expected(now):
+            findings.append(_record(
+                now=now, watched_condition="Feed health — supplied tape age",
+                classification="COMPLIANT", limit_value=cfg.FEED_STALE_SECONDS,
+                observed_value=age, margin=round(cfg.FEED_STALE_SECONDS - age, 1),
+                gate_record_ref="paper-bridge status: connectivity.price_age_seconds",
+                observation=(f"MARKET_CLOSED_STALE_EXPECTED: tape age {age:.0f}s "
+                             "is STALE because CME is closed (holiday/weekend/halt) "
+                             "and paper is flat+paused; not live evidence, "
+                             "re-check at reopen"),
+                evidence_refs=["paper-bridge status: connectivity"],
+                role="feed_health", evidence_label="DELAYED"))
+        elif age > cfg.FEED_STALE_SECONDS:
             findings.append(_record(
                 now=now, watched_condition="Feed health — supplied tape age",
                 classification="UNSAFE-STATE", limit_value=cfg.FEED_STALE_SECONDS,
