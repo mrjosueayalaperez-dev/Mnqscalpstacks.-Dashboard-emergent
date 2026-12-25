@@ -40,6 +40,7 @@ import OrbZonePanel from "@/components/dashboard/OrbZonePanel";
 import MeanReversionPanel from "@/components/dashboard/MeanReversionPanel";
 import HyperscalpPanel from "@/components/dashboard/HyperscalpPanel";
 import IntelligenceChartPanel from "@/components/dashboard/IntelligenceChartPanel";
+import RegimeDirectorPanel from "@/components/dashboard/RegimeDirectorPanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -304,6 +305,13 @@ export default function Dashboard() {
           {/* ORB ZONE INTELLIGENCE (Dec 25, 2026): 9:30-9:45 ET
               opening range + zones, paper observe-only, DISPLAY-ONLY
               levels, delayed tape, cannot place orders. */}
+          {/* REGIME DIRECTOR (Dec 25, 2026): A1 regime / A8 validator /
+              A9 watch-only sentinel coordinate panels, conflict = WAIT,
+              observe-only DISPLAY-ONLY, cannot place orders. */}
+          <div id="regime-director-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <RegimeDirectorPanel />
+          </div>
+
           <div id="orb-zone-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <OrbZonePanel />
           </div>
