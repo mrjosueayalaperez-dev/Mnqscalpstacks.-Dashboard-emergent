@@ -34,3 +34,23 @@ unvalidated live; device visual test owed after founder merge/deploy.
 Before any execution use: clean forward paper results by regime with
 realistic fills/costs/slippage/drawdown and untouched out-of-sample
 periods.
+
+## Market Structure Intelligence with memory (same PR, founder/Zelator)
+
+Beside Strategy B observation only — never inside it. Swing highs/lows
+(confirmed pivots, causal), S/R zones, developing range
+(EXPANDING/CONTRACTING/DEVELOPING), real breakout vs false breakout
+vs liquidity sweep, retests of VWAP / EMA21 (5m) / broken levels /
+zones, room inside the outer VWAP bands (±2σ), mid-range breaks,
+continuation pullbacks to EMA21/VWAP, next zone above/below with a
+space check (points and $/contract vs the $369 display reference —
+information only, sizes nothing).
+
+Zone lifecycle memory — CREATED / TESTED / REJECTED / BROKEN /
+RECLAIMED with timestamps — is **frontend local derivation only**,
+recomputed each poll from the delayed candle window. **No backend
+persistence is claimed**; events outside the window are not
+remembered. A8 validates delayed/stale tape, causal swings, local
+memory labeling, beside-Strategy-B boundary, and the execution gate:
+execution only after founder approval + evidence, neither granted
+here. EN/ES throughout.

@@ -6,6 +6,7 @@ import { analyzeVwapBands } from "./vwapBands";
 import { buildChartModel } from "./intelligenceChart";
 import { analyzeRegimeDirector } from "./regimeDirector";
 import { analyzeMarketRegime, summarizeMarketRegime } from "./marketRegime";
+import { analyzeMarketStructure, summarizeStructure } from "./marketStructure";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -50,9 +51,12 @@ export default function MarketRegimePanel() {
             { symbol, vwapBands: vwapBands.bands });
           const director = analyzeRegimeDirector({ symbol, orb,
             meanReversion, hyperscalp, vwapBands });
-          out.push(analyzeMarketRegime({ symbol, director, orb,
+          const regime = analyzeMarketRegime({ symbol, director, orb,
             meanReversion, hyperscalp, vwapBands, chart,
-            journalEntries }));
+            journalEntries });
+          regime.structure = analyzeMarketStructure(candles, symbol,
+            { vwapBands, orb });
+          out.push(regime);
         }
         if (alive && out.length) setRows(out);
       } catch (e) { /* failure-isolated */ }
@@ -134,6 +138,53 @@ export default function MarketRegimePanel() {
               {" · "}{es ? "filas" : "rows"}{" "}
               {a.journal_comparison.window_rows}
             </p>
+            {a.structure && (
+              <div className="mt-2 border-t border-white/10 pt-1">
+                <p className="font-bold">{summarizeStructure(a.structure, lang)}</p>
+                <p className="mt-1 text-zinc-300">
+                  {es ? "Rango en desarrollo" : "Developing range"}{" "}
+                  {a.structure.developing_range.low}–{a.structure.developing_range.high}
+                  {" · "}{a.structure.developing_range.state}
+                  {" · "}{es ? "medio" : "mid"} {a.structure.developing_range.mid}
+                  {a.structure.mid_range_breaks.length
+                    ? ` · ${es ? "rupturas del medio" : "mid-range breaks"} ${a.structure.mid_range_breaks.length}` : ""}
+                </p>
+                <p className="mt-1 text-zinc-400">
+                  {es ? "Zonas S/R (memoria local, sin persistencia backend)"
+                      : "S/R zones (local memory, no backend persistence)"}:{" "}
+                  {a.structure.zones.slice(0, 4).map((z) =>
+                    `${z.kind} ${z.low}–${z.high} ${z.state}`).join(" · ") || "—"}
+                </p>
+                <p className="mt-1 text-zinc-400">
+                  {es ? "Retesteos" : "Retests"}:{" "}
+                  {a.structure.retests.map((r) =>
+                    `${r.name} ${r.level} ${r.state}`).join(" · ")}
+                </p>
+                {a.structure.room_inside_outer_vwap_bands && (
+                  <p className="mt-1 text-zinc-400">
+                    {es ? a.structure.room_inside_outer_vwap_bands.label_es
+                        : a.structure.room_inside_outer_vwap_bands.label_en}
+                    {" · ↑"}{a.structure.room_inside_outer_vwap_bands.room_up_pts}
+                    {" ↓"}{a.structure.room_inside_outer_vwap_bands.room_down_pts}
+                  </p>)}
+                <p className="mt-1 text-zinc-300">
+                  {es ? "Pullback de continuación" : "Continuation pullback"}:{" "}
+                  {a.structure.continuation_pullback.trend_direction}{" "}
+                  {a.structure.continuation_pullback.state}
+                  {" · "}{es ? "siguiente zona" : "next zone"} ↑{" "}
+                  {a.structure.next_zone.above
+                    ? `${a.structure.next_zone.above.zone_center} (${a.structure.next_zone.above.space_pts} pts, ${a.structure.next_zone.above.room_vs_369})`
+                    : "—"}
+                  {" ↓ "}{a.structure.next_zone.below
+                    ? `${a.structure.next_zone.below.zone_center} (${a.structure.next_zone.below.space_pts} pts, ${a.structure.next_zone.below.room_vs_369})`
+                    : "—"}
+                </p>
+                <p className="mt-1 text-amber-200">
+                  {es
+                    ? "Junto a la Estrategia B, solo observación · ejecución solo tras aprobación del fundador + evidencia"
+                    : "Beside Strategy B, observation only · execution only after founder approval + evidence"}
+                </p>
+              </div>)}
             <ul className="mt-1 text-amber-200">
               {a.a9_compliance.warnings.map((w) => (
                 <li key={w.code}>{es ? w.es : w.en}</li>))}
