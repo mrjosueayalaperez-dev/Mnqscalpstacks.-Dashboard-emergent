@@ -38,6 +38,7 @@ import Phase11CommandCenter from "@/components/dashboard/Phase11CommandCenter";
 import SignalAlertsPanel from "@/components/dashboard/SignalAlertsPanel";
 import OrbZonePanel from "@/components/dashboard/OrbZonePanel";
 import MeanReversionPanel from "@/components/dashboard/MeanReversionPanel";
+import HyperscalpPanel from "@/components/dashboard/HyperscalpPanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -310,6 +311,13 @@ export default function Dashboard() {
               fade to balance, paper observe-only, DISPLAY-ONLY. */}
           <div id="mean-reversion-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <MeanReversionPanel />
+          </div>
+
+          {/* HYPERSCALP INTELLIGENCE (Dec 25, 2026): regime + level-first
+              POC/VAH/VAL proxy, absorption/delta proxies labeled,
+              no-level-no-trade, paper observe-only, DISPLAY-ONLY. */}
+          <div id="hyperscalp-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <HyperscalpPanel />
           </div>
 
           <div id="phase11-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
