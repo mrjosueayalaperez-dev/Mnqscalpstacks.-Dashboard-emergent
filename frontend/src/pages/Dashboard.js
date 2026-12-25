@@ -36,6 +36,7 @@ import ConnectOversight from "@/components/dashboard/ConnectOversight";
 import ExternalAiIntegration from "@/components/dashboard/ExternalAiIntegration";
 import Phase11CommandCenter from "@/components/dashboard/Phase11CommandCenter";
 import SignalAlertsPanel from "@/components/dashboard/SignalAlertsPanel";
+import OrbZonePanel from "@/components/dashboard/OrbZonePanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -295,6 +296,13 @@ export default function Dashboard() {
               Paper only, cannot place orders. */}
           <div id="signal-alerts-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <SignalAlertsPanel />
+          </div>
+
+          {/* ORB ZONE INTELLIGENCE (Dec 25, 2026): 9:30-9:45 ET
+              opening range + zones, paper observe-only, DISPLAY-ONLY
+              levels, delayed tape, cannot place orders. */}
+          <div id="orb-zone-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <OrbZonePanel />
           </div>
 
           <div id="phase11-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
