@@ -41,6 +41,7 @@ import MeanReversionPanel from "@/components/dashboard/MeanReversionPanel";
 import HyperscalpPanel from "@/components/dashboard/HyperscalpPanel";
 import IntelligenceChartPanel from "@/components/dashboard/IntelligenceChartPanel";
 import RegimeDirectorPanel from "@/components/dashboard/RegimeDirectorPanel";
+import MarketRegimePanel from "@/components/dashboard/MarketRegimePanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -310,6 +311,13 @@ export default function Dashboard() {
               observe-only DISPLAY-ONLY, cannot place orders. */}
           <div id="regime-director-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <RegimeDirectorPanel />
+          </div>
+
+          {/* MARKET REGIME INTELLIGENCE (Dec 25, 2026): TREND/RANGE/
+              BREAKOUT/REVERSAL, CHOPPY/CONFLICT = WAIT, six-panel
+              priority/suppressed, journal counts, observe-only. */}
+          <div id="market-regime-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <MarketRegimePanel />
           </div>
 
           <div id="orb-zone-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
