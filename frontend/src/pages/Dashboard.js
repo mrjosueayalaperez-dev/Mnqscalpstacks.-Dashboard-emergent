@@ -38,6 +38,7 @@ import Phase11CommandCenter from "@/components/dashboard/Phase11CommandCenter";
 import SignalAlertsPanel from "@/components/dashboard/SignalAlertsPanel";
 import OrbZonePanel from "@/components/dashboard/OrbZonePanel";
 import MeanReversionPanel from "@/components/dashboard/MeanReversionPanel";
+import IntelligenceChartPanel from "@/components/dashboard/IntelligenceChartPanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -310,6 +311,14 @@ export default function Dashboard() {
               fade to balance, paper observe-only, DISPLAY-ONLY. */}
           <div id="mean-reversion-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <MeanReversionPanel />
+          </div>
+
+          {/* VISUAL INTELLIGENCE CHART (Dec 25, 2026): screenshot-style
+              chart box, MNQ/ES toggle, shaded OR/zones, trendline,
+              mid-zone break, entry/stop/TP box, stretch, CHOPPY label.
+              Paper observe-only, DISPLAY-ONLY, delayed tape. */}
+          <div id="intelligence-chart-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <IntelligenceChartPanel />
           </div>
 
           <div id="phase11-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
