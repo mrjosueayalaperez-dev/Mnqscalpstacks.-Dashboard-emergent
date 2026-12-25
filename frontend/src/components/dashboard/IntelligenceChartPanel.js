@@ -3,19 +3,20 @@ import { analyzeOrb } from "./orbZone";
 import { analyzeMeanReversion } from "./meanReversion";
 import { buildChartModel, layoutLabels } from "./intelligenceChart";
 import { analyzeVwapBands } from "./vwapBands";
+import { DUAL_CHART_SYMBOLS } from "./dualChartLayout";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const W = 920, H = 430, PADL = 8, PADR = 92, PADT = 34, PADB = 22;
+const W = 920, H = 360, PADL = 8, PADR = 92, PADT = 34, PADB = 22;
 
 /** Visual Intelligence Chart box (Dec 25, 2026) — screenshot-style:
  * candles (delayed, labeled), shaded 9:30-9:45 opening range + zones,
  * support/resistance, trendlines, mid-zone break marker, entry/stop/TP
- * box, mean-reversion stretch, CHOPPY regime label. MNQ/ES toggle.
+ * box, mean-reversion stretch, regime label. MNQ top + ES directly
+ * below SIMULTANEOUSLY (founder Dec 25: no toggle), each with own
+ * flowing green/yellow bands, BALANCE/regime/zones.
  * Paper observe-only, DISPLAY-ONLY: cannot place orders, Strategy B
  * and $369/-$600 untouched. */
-export default function IntelligenceChartPanel() {
-  const [symbol, setSymbol] = useState("MNQ");
-  const [lang, setLang] = useState("en");
+function SymbolChart({ symbol, lang }) {
   const [candles, setCandles] = useState([]);
   useEffect(() => {
     let alive = true, inFlight = false;
@@ -39,11 +40,11 @@ export default function IntelligenceChartPanel() {
     { symbol, vwapBands: vb.bands }), [candles, symbol, vb]);
   const es = lang === "es";
   const t = es
-    ? { title: "GRÁFICO DE INTELIGENCIA · SOLO OBSERVAR",
+    ? { title: `${symbol} · GRÁFICO DE INTELIGENCIA · SOLO OBSERVAR`,
         delayed: "RETRASADO — no CME en vivo · SOLO VISUAL",
         empty: "Esperando velas retrasadas…", or: "Rango apertura 9:30–9:45 ET",
         mid: "MEDIO", entry: "ENTRADA", stop: "STOP" }
-    : { title: "INTELLIGENCE CHART · OBSERVE-ONLY",
+    : { title: `${symbol} · INTELLIGENCE CHART · OBSERVE-ONLY`,
         delayed: "DELAYED — not live CME · DISPLAY-ONLY",
         empty: "Waiting for delayed candles…", or: "Opening range 9:30–9:45 ET",
         mid: "MID", entry: "ENTRY", stop: "STOP" };
@@ -77,17 +78,10 @@ export default function IntelligenceChartPanel() {
         fontSize="11">{i.text}</text></g>));
 
   return (
-    <div className="border border-white/10 bg-black/60 p-3 text-white">
+    <div data-symbol={symbol} className="border border-white/10 bg-black/60 p-3 text-white">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold tracking-widest">{t.title}</h3>
-        <div className="flex gap-2 text-xs">
-          {["MNQ", "ES"].map((s) => (
-            <button key={s} onClick={() => setSymbol(s)}
-              className={symbol === s ? "bg-white text-black px-2 py-0.5 font-bold"
-                : "border border-white/30 px-2 py-0.5"}>{s}</button>))}
-          <button className="underline px-1"
-            onClick={() => setLang(es ? "en" : "es")}>{es ? "EN" : "ES"}</button>
-        </div>
+        <span className="text-xs font-bold">{symbol}</span>
       </div>
       <p className="mt-1 text-[11px] text-amber-300">{t.delayed}
         {m.stretch ? ` · ${es ? m.stretch.label_es : m.stretch.label_en}` : ""}
@@ -197,5 +191,23 @@ export default function IntelligenceChartPanel() {
           · +3σ {vb.bands.upper3} / −3σ {vb.bands.lower3}</span>
         <span className="text-zinc-300"> · {es ? vb.label_es : vb.label_en}
           {" "}· z {vb.z_score} · {vb.zone} · {t.delayed}</span></p>}
+    </div>);
+}
+
+/** Founder request Dec 25, 2026: MNQ chart, ES chart right below it,
+ * both visible at once with balance/regime — no MNQ/ES toggle. */
+export default function IntelligenceChartPanel() {
+  const [lang, setLang] = useState("en");
+  const es = lang === "es";
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between text-white">
+        <h3 className="text-sm font-bold tracking-widest">
+          {es ? "MNQ + ES · SOLO OBSERVAR" : "MNQ + ES · OBSERVE-ONLY"}</h3>
+        <button className="underline px-1 text-xs"
+          onClick={() => setLang(es ? "en" : "es")}>{es ? "EN" : "ES"}</button>
+      </div>
+      {DUAL_CHART_SYMBOLS.map((symbol) => (
+        <SymbolChart key={symbol} symbol={symbol} lang={lang} />))}
     </div>);
 }
