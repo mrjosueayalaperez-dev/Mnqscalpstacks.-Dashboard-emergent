@@ -55,6 +55,7 @@ function buildChartModel(candles, orb, mr, opts = {}) {
     plan.tp1_display, plan.tp2_display);
   if (mr && mr.balance_mid) prices.push(mr.balance_mid);
   if (mr && mr.zone) prices.push(mr.zone.high, mr.zone.low);
+  if (opts.vwapBands) prices.push(opts.vwapBands.upper2, opts.vwapBands.lower2);
   let hi = Math.max(...prices), lo = Math.min(...prices);
   const pad = Math.max((hi - lo) * 0.08, 0.5); hi += pad; lo -= pad;
 

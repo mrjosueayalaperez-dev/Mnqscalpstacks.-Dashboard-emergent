@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { analyzeOrb } from "./orbZone";
 import { analyzeMeanReversion } from "./meanReversion";
 import { buildChartModel } from "./intelligenceChart";
+import { analyzeVwapBands } from "./vwapBands";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const W = 920, H = 430, PADL = 8, PADR = 92, PADT = 34, PADB = 22;
@@ -31,9 +32,11 @@ export default function IntelligenceChartPanel() {
     return () => { alive = false; clearInterval(id); };
   }, [symbol]);
 
+  const vb = useMemo(() => analyzeVwapBands(candles, symbol),
+    [candles, symbol]);
   const m = useMemo(() => buildChartModel(candles,
     analyzeOrb(candles, symbol), analyzeMeanReversion(candles, symbol),
-    { symbol }), [candles, symbol]);
+    { symbol, vwapBands: vb.bands }), [candles, symbol, vb]);
   const es = lang === "es";
   const t = es
     ? { title: "GRÁFICO DE INTELIGENCIA · SOLO OBSERVAR",
@@ -104,6 +107,31 @@ export default function IntelligenceChartPanel() {
               height={Math.max(Math.abs(y(plan.stop) - y(plan.entry)), 1)}
               fill="#ef4444" opacity="0.22" />
           </>}
+          {/* VWAP bands: GREEN inner ±1sd, YELLOW outer ±1-2/2-3sd */}
+          {vb.series.length > 1 && (() => {
+            const pts = vb.series.filter((s) => s.time >= m.t0 && s.time <= m.t1);
+            if (pts.length < 2) return null;
+            const poly = (hiKey, loKey, fill, op) => (
+              <polygon key={hiKey + loKey} fill={fill} opacity={op}
+                points={pts.map((s) => `${x(s.time)},${y(s[hiKey])}`).join(" ") +
+                  " " + [...pts].reverse()
+                    .map((s) => `${x(s.time)},${y(s[loKey])}`).join(" ")} />);
+            const path = (key, color, wdt) => (
+              <polyline key={key} fill="none" stroke={color} strokeWidth={wdt}
+                opacity="0.95"
+                points={pts.map((s) => `${x(s.time)},${y(s[key])}`).join(" ")} />);
+            return (<g>
+              {poly("upper3", "upper2", "#facc15", 0.10)}
+              {poly("lower2", "lower3", "#facc15", 0.10)}
+              {poly("upper2", "upper1", "#eab308", 0.20)}
+              {poly("lower1", "lower2", "#eab308", 0.20)}
+              {poly("upper1", "lower1", "#22c55e", 0.16)}
+              {path("upper2", "#facc15", 1.4)}{path("lower2", "#facc15", 1.4)}
+              {path("upper1", "#22c55e", 1.4)}{path("lower1", "#22c55e", 1.4)}
+              {path("upper3", "#f59e0b", 1)}{path("lower3", "#f59e0b", 1)}
+              {path("vwap", "#ffffff", 1.8)}
+            </g>);
+          })()}
           {/* candles */}
           {m.bars.map((b, i) => {
             const up = b.close >= b.open, c = up ? "#22c55e" : "#ef4444";
@@ -145,5 +173,12 @@ export default function IntelligenceChartPanel() {
           <text x={PADL} y={18} fill="#e2e8f0" fontSize="13" fontWeight="bold">
             {symbol} · {m.state} · {t.or} · {t.delayed}</text>
         </svg>)}
+      {vb.bands && <p className="mt-1 text-[11px]">
+        <span className="text-white font-bold">{vb.kind} {vb.bands.vwap}</span>
+        <span className="text-green-400"> · +1σ {vb.bands.upper1} / −1σ {vb.bands.lower1}</span>
+        <span className="text-yellow-300"> · +2σ {vb.bands.upper2} / −2σ {vb.bands.lower2}
+          · +3σ {vb.bands.upper3} / −3σ {vb.bands.lower3}</span>
+        <span className="text-zinc-300"> · {es ? vb.label_es : vb.label_en}
+          {" "}· z {vb.z_score} · {vb.zone} · {t.delayed}</span></p>}
     </div>);
 }
