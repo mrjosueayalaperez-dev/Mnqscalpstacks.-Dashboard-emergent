@@ -42,6 +42,31 @@ function vwapSeries(bars) {
   });
 }
 
+/** Rolling per-candle display series (Dec 25 founder screenshot):
+ * trailing-window VWAP/SD recomputed at EVERY candle, so green/yellow
+ * band paths flow/slope with price like the Peachy video instead of
+ * the near-flat cumulative-from-9:30 session levels. Display only;
+ * session bands/state above remain the intelligence reference. */
+function rollingBandSeries(bars, window = 60) {
+  return bars.map((c, i) => {
+    const win = bars.slice(Math.max(0, i - window + 1), i + 1);
+    let pv = 0, pv2 = 0, vol = 0, ts = 0, ts2 = 0;
+    for (const b of win) {
+      const tp = (b.high + b.low + b.close) / 3;
+      const v = Number.isFinite(b.volume) && b.volume > 0 ? b.volume : 0;
+      pv += tp * v; pv2 += tp * tp * v; vol += v; ts += tp; ts2 += tp * tp;
+    }
+    const useVwap = vol > 0, n = win.length;
+    const mean = useVwap ? pv / vol : ts / n;
+    const sd = Math.sqrt(Math.max((useVwap ? pv2 / vol : ts2 / n) - mean * mean, 0));
+    return { time: c.time, vwap: r2(mean), sd: r2(sd),
+      upper1: r2(mean + sd), lower1: r2(mean - sd),
+      upper2: r2(mean + 2 * sd), lower2: r2(mean - 2 * sd),
+      upper3: r2(mean + 3 * sd), lower3: r2(mean - 3 * sd),
+      kind: useVwap ? "VWAP" : "TWAP_FALLBACK" };
+  });
+}
+
 function analyzeVwapBands(candles, symbol = "MNQ") {
   const sym = symbol === "ES" ? "ES" : "MNQ";
   const bars = (candles || []).filter(valid).sort((a, b) => a.time - b.time);
@@ -108,7 +133,10 @@ function analyzeVwapBands(candles, symbol = "MNQ") {
       upper2: cur.upper2, lower2: cur.lower2,
       upper3: cur.upper3, lower3: cur.lower3 },
     fade_target_display: cur.vwap,
-    series: series.slice(-240) };
+    series: series.slice(-240),
+    display_series: rollingBandSeries(session, 60).slice(-240),
+    display_window_bars: 60,
+    display_kind: "ROLLING_60_PER_CANDLE_FLOW" };
 }
 
-module.exports = { analyzeVwapBands, vwapSeries };
+module.exports = { analyzeVwapBands, vwapSeries, rollingBandSeries };

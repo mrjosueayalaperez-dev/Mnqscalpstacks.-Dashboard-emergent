@@ -122,9 +122,9 @@ export default function IntelligenceChartPanel() {
               height={Math.max(Math.abs(y(plan.stop) - y(plan.entry)), 1)}
               fill="#ef4444" opacity="0.22" />
           </>}
-          {/* VWAP bands: GREEN inner ±1sd, YELLOW outer ±1-2/2-3sd */}
-          {vb.series.length > 1 && (() => {
-            const pts = vb.series.filter((s) => s.time >= m.t0 && s.time <= m.t1);
+          {/* VWAP bands FLOW per candle (rolling 60): GREEN inner ±1sd, YELLOW outer — paths slope with price, not static levels */}
+          {(vb.display_series || vb.series).length > 1 && (() => {
+            const pts = (vb.display_series || vb.series).filter((s) => s.time >= m.t0 && s.time <= m.t1);
             if (pts.length < 2) return null;
             const poly = (hiKey, loKey, fill, op) => (
               <polygon key={hiKey + loKey} fill={fill} opacity={op}
@@ -136,11 +136,11 @@ export default function IntelligenceChartPanel() {
                 opacity="0.95"
                 points={pts.map((s) => `${x(s.time)},${y(s[key])}`).join(" ")} />);
             return (<g>
-              {poly("upper3", "upper2", "#facc15", 0.10)}
-              {poly("lower2", "lower3", "#facc15", 0.10)}
-              {poly("upper2", "upper1", "#eab308", 0.20)}
-              {poly("lower1", "lower2", "#eab308", 0.20)}
-              {poly("upper1", "lower1", "#22c55e", 0.16)}
+              {poly("upper3", "upper2", "#facc15", 0.16)}
+              {poly("lower2", "lower3", "#facc15", 0.16)}
+              {poly("upper2", "upper1", "#eab308", 0.32)}
+              {poly("lower1", "lower2", "#eab308", 0.32)}
+              {poly("upper1", "lower1", "#22c55e", 0.30)}
               {path("upper2", "#facc15", 1.4)}{path("lower2", "#facc15", 1.4)}
               {path("upper1", "#22c55e", 1.4)}{path("lower1", "#22c55e", 1.4)}
               {path("upper3", "#f59e0b", 1)}{path("lower3", "#f59e0b", 1)}
