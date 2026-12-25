@@ -70,3 +70,40 @@ test("inside range: no plan invented", () => {
   assert.equal(a.state, "INSIDE_RANGE");
   assert.equal(a.plan_display_only, null);
 });
+
+test("Best NASDAQ: bias, EMA8/9/21, fib, entries, checklist, unverified", () => {
+  const a = analyzeOrb(session(), "MNQ"); const b = a.best_nasdaq;
+  assert.equal(b.daily_bias, "BULLISH");
+  assert.ok(b.ema.ema8 != null && b.ema.ema9 != null && b.ema.ema21 != null);
+  assert.match(b.ema.note_en, /Strategy B unchanged/);
+  assert.equal(b.fibonacci_or.length, 7);
+  assert.equal(b.fibonacci_or[3].price, 100); // 0.5 of 99-101
+  assert.ok(b.entry_levels_display.some((e) => e.kind === "BREAK_RETEST" && e.price === 101));
+  assert.ok(b.entry_levels_display.some((e) => e.kind === "MIDLINE" && e.price === 100));
+  assert.ok(b.checklist.every((c) => c.en && c.es));
+  assert.equal(b.claimed_win_rate, "UNVERIFIED");
+  assert.match(b.claimed_win_rate_note_en, /did not hold up after costs/);
+  assert.match(a.plan_display_only.tp1_note_en, /1:1 partial/);
+  assert.match(a.plan_display_only.tp2_note_en, /1:2/);
+  assert.equal(a.plan_display_only.stop_display, 99); // opposite OR
+});
+test("FVG + origin zone detected display-only", () => {
+  const bars = session();
+  bars.push(bar(20, 103, 103.4, 103.1, 103.3)); // bullish FVG vs bar18 high 102.2
+  const a = analyzeOrb(bars, "MNQ");
+  assert.ok(a.best_nasdaq.fvgs.some((f) => f.kind === "BULLISH_FVG"));
+  assert.ok(a.best_nasdaq.entry_levels_display.some((e) => /FVG/.test(e.kind)));
+  assert.equal(a.can_place_orders, false);
+});
+
+test("mid-zone break entry in middle, retest confirmed, display-only", () => {
+  const a = analyzeOrb(session(), "MNQ"); const m = a.best_nasdaq.mid_zone_break_entry;
+  assert.ok(m); assert.equal(m.kind, "MID_ZONE_BREAK_ENTRY");
+  assert.equal(m.price, 100); // OR midline, the middle
+  assert.equal(m.direction, "LONG");
+  assert.equal(typeof m.retest_confirmed, "boolean");
+  assert.match(m.label_en, /Mid-zone break entry/);
+  assert.ok(a.best_nasdaq.entry_levels_display[0].kind === "MID_ZONE_BREAK_ENTRY");
+  assert.ok(a.best_nasdaq.checklist.some((c) => c.id === "mid_zone_break_entry" && c.es));
+  assert.equal(a.can_place_orders, false); assert.equal(a.execution, "NONE");
+});

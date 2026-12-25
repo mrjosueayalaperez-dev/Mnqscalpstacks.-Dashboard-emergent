@@ -36,9 +36,11 @@ export default function OrbZonePanel() {
 
   const t = lang === "es"
     ? { title: "ZONAS ORB · SOLO OBSERVAR", empty: "Esperando velas retrasadas…",
-        zones: "Zonas", events: "Eventos", plan: "Plan solo visual" }
+        zones: "Zonas", events: "Eventos", plan: "Plan solo visual",
+        bias: "Sesgo diario", entries: "Niveles de entrada visuales", check: "Lista" }
     : { title: "ORB ZONES · OBSERVE-ONLY", empty: "Waiting for delayed candles…",
-        zones: "Zones", events: "Events", plan: "Display-only plan" };
+        zones: "Zones", events: "Events", plan: "Display-only plan",
+        bias: "Daily bias", entries: "Display entry levels", check: "Checklist" };
   return (
     <div className="border border-white/10 bg-black/40 p-3 text-white">
       <div className="flex items-center justify-between">
@@ -73,6 +75,28 @@ export default function OrbZonePanel() {
                 {a.events.slice(-5).map((e, i) => (
                   <li key={i}>{e.kind} @ {e.price}</li>))}
               </ul></>)}
+            {a.best_nasdaq && (<div className="mt-1">
+              <p className="text-sky-300">{t.bias}: {a.best_nasdaq.daily_bias}
+                {" · "}EMA8 {a.best_nasdaq.ema.ema8} EMA9 {a.best_nasdaq.ema.ema9}
+                {" "}EMA21 {a.best_nasdaq.ema.ema21}
+                {" · "}9/21 {a.best_nasdaq.ema.ema9_21_state}
+                {" · "}8/21 {a.best_nasdaq.ema.ema8_21_state}</p>
+              <p className="text-zinc-400">Fib OR: {a.best_nasdaq.fibonacci_or
+                .map((f) => `${f.ratio}:${f.price}`).join(" ")}</p>
+              <p className="text-zinc-500">{t.entries}</p>
+              <ul>{a.best_nasdaq.entry_levels_display.map((e, i) =>
+                <li key={i} className={e.kind === "MID_ZONE_BREAK_ENTRY" ? "font-bold text-amber-300" : ""}>
+                  {e.kind === "MID_ZONE_BREAK_ENTRY"
+                    ? `${lang === "es" ? e.label_es : e.label_en} ${e.price} · ${lang === "es" ? e.retest_label_es : e.retest_label_en}`
+                    : `${e.kind} ${e.price}${e.low != null ? ` (${e.low}–${e.high})` : ""}`}
+                </li>)}</ul>
+              <p className="text-zinc-500">{t.check}</p>
+              <ul>{a.best_nasdaq.checklist.map((c) =>
+                <li key={c.id}>{c.ok ? "✓" : "○"} {lang === "es" ? c.es : c.en}</li>)}</ul>
+              <p className="text-red-300">{lang === "es"
+                ? a.best_nasdaq.claimed_win_rate_note_es
+                : a.best_nasdaq.claimed_win_rate_note_en}</p>
+            </div>)}
             {a.plan_display_only && (
               <p className="mt-1 text-amber-300">
                 {t.plan}: {a.plan_display_only.direction}
@@ -82,6 +106,7 @@ export default function OrbZonePanel() {
                 {" "}TP2 {a.plan_display_only.tp2_display}
                 {" · "}${a.plan_display_only.risk_usd_1_contract}/1 contract
                 {a.plan_display_only.within_369_display ? "" : " · OVER $369"}
+                {" · "}{lang === "es" ? a.plan_display_only.tp1_note_es : a.plan_display_only.tp1_note_en}
               </p>)}
           </div>))}
       </div>

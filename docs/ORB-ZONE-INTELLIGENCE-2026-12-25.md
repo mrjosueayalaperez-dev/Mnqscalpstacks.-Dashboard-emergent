@@ -32,3 +32,17 @@ Inspiration: Trade with Pat 15-minute opening range (screenshot Dec 25)
 - Count=900 1m bars may not reach 9:30 ET late in the evening session;
   panel then honestly shows no opening range for that session.
 - Device visual test owed after merge/deploy (separate founder taps).
+
+## Best NASDAQ addition (Dec 25, same PR, observe-only)
+Trade with Pat "Best NASDAQ Trading Strategy" intelligence added:
+daily bias from OR break direction; EMA9/21 confirmation shown alongside
+existing dashboard EMA8/21 (both displayed, Strategy B unchanged);
+display entry levels break-retest / midline / FVG / supply-demand origin
+zone; Fibonacci levels of the opening range; EN/ES checklist;
+display-only stop opposite OR, TP1 1:1 partial + breakeven note,
+TP2 1:2, $369 risk flag. Claimed high win rate labeled UNVERIFIED —
+independent backtest did not hold up after costs. No profit promises.
+
+Founder emphasis: intelligence must find the entry in the middle when
+zones break — MID_ZONE_BREAK_ENTRY at the OR midline, explicitly labeled
+EN/ES, with mid-zone retest confirmation state, display-only.
