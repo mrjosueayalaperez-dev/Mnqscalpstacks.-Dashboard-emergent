@@ -17,6 +17,11 @@ from temporal import correlation_core as core
 
 @activity.defn(name="observe_signal_correlation")
 async def observe_signal_correlation(p: Dict[str, Any]) -> Dict[str, Any]:
+    storage = core.storage_status()
+    if not storage["ready"]:
+        return {"outcome": "REJECTED", "reason": "STORAGE_NOT_RESTART_SAFE",
+                "blockers": storage["blockers"], "paper_only": True,
+                "can_place_orders": False}
     path = core.db_path()
     store = tc.CorrelationStore(path)
     journal = core.CorrelationJournal(path)

@@ -30,6 +30,14 @@ async def start_correlation(event: Dict[str, Any], client=None,
                 "can_place_orders": False,
                 "note": "TEMPORAL_CORRELATION_ENABLED is not true; "
                         "nothing started, nothing claimed."}
+    storage = core.storage_status(env)
+    if not storage["ready"]:
+        return {"outcome": "REJECTED", "reason": "STORAGE_NOT_RESTART_SAFE",
+                "blockers": storage["blockers"], "paper_only": True,
+                "can_place_orders": False,
+                "note": "Explicit TEMPORAL_CORRELATION_DB_PATH and "
+                        "TEMPORAL_USAGE_STATE_PATH on mounted persistent "
+                        "storage required; nothing started."}
     verdict = tc.validate_event(event)
     if not verdict["ok"]:
         return {"outcome": "REJECTED", "reason": verdict["reason"],

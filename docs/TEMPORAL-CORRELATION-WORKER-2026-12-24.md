@@ -60,3 +60,28 @@ is a separate founder decision. Legacy rows stay UNCORRELATED.
 3. Observe one paper signal; verify e2e-proof correlation leg shows
    the genuine pair and Temporal history shows the same run_id.
 Until then: NOT operational, NOT proven — code only.
+
+
+## Storage gate (Dec 24, 2026 evening — branch only, not enabled)
+
+Founder check: no persistent disk appears attached to the Render
+worker (`mnq-temporal-worker`), and `render.yaml` declares no disk
+(worker is not a Blueprint service). Restart-safe storage is therefore
+NOT proven; correlation stays OFF in production.
+
+Fail-closed code on this branch: `TEMPORAL_CORRELATION_ENABLED=true`
+alone does nothing. Registration, the starter client, and the activity
+all require explicit absolute `TEMPORAL_CORRELATION_DB_PATH` and
+`TEMPORAL_USAGE_STATE_PATH` whose parents exist, are writable, and sit
+under a mounted volume (e.g. a Render disk at `/var/data`). The old
+implicit `data/temporal_correlation.db` default is removed.
+`TEMPORAL_CORRELATION_ALLOW_NONMOUNTED=true` is a local-test escape
+only — never set it in production.
+
+Activation sequence (separate founder taps, spending approval for any
+disk): attach persistent disk to worker -> set both paths under its
+mount -> set `TEMPORAL_CORRELATION_ENABLED=true` on worker + starter
+-> observe one genuine paper signal -> verify workflow_id/run_id
+against Temporal history. Until then proof is OPEN, no genuine
+workflow/run ID claimed. Paper $369/-$600, shadow observe-only, no
+broker access.

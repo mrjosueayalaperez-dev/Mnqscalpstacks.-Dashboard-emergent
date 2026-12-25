@@ -51,7 +51,10 @@ from typing import Any, Dict, List, Mapping, Optional
 import temporal_correlation as tc
 
 TRUE = ("1", "true", "yes")
-DEFAULT_DB_PATH = "data/temporal_correlation.db"
+# No default DB path: an implicit relative path lands on ephemeral
+# container storage and silently loses correlation records on restart.
+# Activation requires explicit TEMPORAL_CORRELATION_DB_PATH and
+# TEMPORAL_USAGE_STATE_PATH on proven restart-safe (mounted) storage.
 JOURNAL_KIND = "TEMPORAL_CORRELATION"
 
 
@@ -61,8 +64,64 @@ def correlation_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
 
 
 def db_path(env: Optional[Mapping[str, str]] = None) -> str:
+    """Explicit path only; "" when unset (never an ephemeral default)."""
     env = os.environ if env is None else env
-    return env.get("TEMPORAL_CORRELATION_DB_PATH", "").strip() or DEFAULT_DB_PATH
+    return env.get("TEMPORAL_CORRELATION_DB_PATH", "").strip()
+
+
+def _under_mount(path: str) -> bool:
+    """True when some ancestor (below /) is a mount point, e.g. a Render
+    persistent disk mounted at /var/data. The container overlay root
+    itself does not count: it is ephemeral."""
+    cur = Path(path).expanduser()
+    if not cur.is_absolute():
+        return False
+    for parent in [cur.parent, *cur.parents]:
+        if str(parent) == "/":
+            return False
+        if os.path.ismount(parent):
+            return True
+    return False
+
+
+def storage_status(env: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Fail-closed activation gate for observe-only correlation.
+
+    Enabled correlation requires BOTH explicit absolute paths
+    (TEMPORAL_CORRELATION_DB_PATH, TEMPORAL_USAGE_STATE_PATH) whose
+    parent directories exist, are writable, and sit under a mounted
+    volume (restart-safe). TEMPORAL_CORRELATION_ALLOW_NONMOUNTED=true
+    is a local-test escape only; never set it in production.
+    """
+    env = os.environ if env is None else env
+    if not correlation_enabled(env):
+        return {"enabled": False, "ready": False, "blockers": ["DISABLED"],
+                "paper_only": True, "can_place_orders": False}
+    allow_nonmounted = str(env.get(
+        "TEMPORAL_CORRELATION_ALLOW_NONMOUNTED", "false")).strip().lower() in TRUE
+    blockers: List[str] = []
+    paths = {}
+    for key, label in (("TEMPORAL_CORRELATION_DB_PATH", "DB"),
+                       ("TEMPORAL_USAGE_STATE_PATH", "USAGE")):
+        raw = str(env.get(key, "") or "").strip()
+        paths[key] = raw or None
+        if not raw:
+            blockers.append(f"{label}_PATH_MISSING")
+            continue
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            blockers.append(f"{label}_PATH_NOT_ABSOLUTE")
+            continue
+        if not path.parent.is_dir():
+            blockers.append(f"{label}_PARENT_MISSING")
+            continue
+        if not os.access(path.parent, os.W_OK):
+            blockers.append(f"{label}_PARENT_NOT_WRITABLE")
+        if not allow_nonmounted and not _under_mount(raw):
+            blockers.append(f"{label}_NOT_ON_MOUNTED_STORAGE")
+    return {"enabled": True, "ready": not blockers, "blockers": blockers,
+            "paths": paths, "allow_nonmounted": allow_nonmounted,
+            "paper_only": True, "can_place_orders": False}
 
 
 def is_genuine_run_id(run_id: Any) -> bool:
@@ -234,8 +293,8 @@ def verify_against_store(rows: List[Dict[str, Any]],
 def correlation_registration(env: Optional[Mapping[str, str]] = None):
     """(workflows, activities) for worker.py; ([], []) unless enabled.
     Lazy temporalio imports keep this module importable on the API path."""
-    if not correlation_enabled(env):
-        return [], []
+    if not storage_status(env)["ready"]:
+        return [], []  # fail closed: disabled or storage not restart-safe
     from temporal.activities.correlation import observe_signal_correlation
     from temporal.workflows.correlation import SignalCorrelationWorkflow
     return [SignalCorrelationWorkflow], [observe_signal_correlation]
