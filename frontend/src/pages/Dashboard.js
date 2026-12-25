@@ -37,6 +37,7 @@ import ExternalAiIntegration from "@/components/dashboard/ExternalAiIntegration"
 import Phase11CommandCenter from "@/components/dashboard/Phase11CommandCenter";
 import SignalAlertsPanel from "@/components/dashboard/SignalAlertsPanel";
 import OrbZonePanel from "@/components/dashboard/OrbZonePanel";
+import MeanReversionPanel from "@/components/dashboard/MeanReversionPanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -303,6 +304,12 @@ export default function Dashboard() {
               levels, delayed tape, cannot place orders. */}
           <div id="orb-zone-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <OrbZonePanel />
+          </div>
+
+          {/* MEAN-REVERSION INTELLIGENCE (Dec 25, 2026): stretched
+              fade to balance, paper observe-only, DISPLAY-ONLY. */}
+          <div id="mean-reversion-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <MeanReversionPanel />
           </div>
 
           <div id="phase11-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
