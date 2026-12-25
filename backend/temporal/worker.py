@@ -20,7 +20,7 @@ from temporal.activation import get_budget, task_queue, validate_env
 from temporal.activities import tv_ingest as tv_acts
 from temporal.activities.heartbeat import heartbeat_activity
 from temporal.config import TemporalConfigError, connect
-from temporal.correlation_core import correlation_enabled, correlation_registration
+from temporal.correlation_core import correlation_enabled, correlation_registration, storage_status
 from temporal.workflows.heartbeat import HeartbeatWorkflow
 from temporal.shadow import shadow_enabled, shadow_registration
 from temporal.workflows.tv_ingest import TvIngestWorkflow
@@ -40,8 +40,11 @@ async def main() -> None:
     log.info("shadow mode: %s (observe-only, shadow_ collections, no broker)",
              "ENABLED" if shadow_enabled() else "off (default)")
     corr_wfs, corr_acts = correlation_registration()  # [] unless TEMPORAL_CORRELATION_ENABLED
-    log.info("signal correlation: %s (shadow observe-only, genuine workflow/run IDs, no orders)",
-             "ENABLED" if correlation_enabled() else "off (default)")
+    _storage = storage_status()
+    log.info("signal correlation: %s (shadow observe-only, genuine workflow/run IDs, no orders)%s",
+             "ENABLED" if _storage["ready"] else "off/blocked (fail-closed)",
+             "" if _storage["ready"] or not correlation_enabled()
+             else f" blockers={_storage['blockers']}")
     worker = Worker(
         client, task_queue=queue,
         workflows=[HeartbeatWorkflow, TvIngestWorkflow, *shadow_wfs, *corr_wfs],

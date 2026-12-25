@@ -122,3 +122,12 @@ services:
         sync: false          # optional persistent-disk path so restarts keep the estimate
       - key: TEMPORAL_BUDGET_FAIL_CLOSED
         sync: false          # true = refuse starts if budget state cannot persist
+      # Observe-only signal correlation (shadow, no orders). Default OFF.
+      # Do NOT set TEMPORAL_CORRELATION_ENABLED=true until a persistent
+      # disk is attached to the worker and both paths below point at its
+      # mount (e.g. /var/data/...); code fails closed otherwise.
+      - key: TEMPORAL_CORRELATION_ENABLED
+        value: "false"
+      - key: TEMPORAL_CORRELATION_DB_PATH
+        sync: false          # explicit mounted-disk path, required to enable
+      # TEMPORAL_USAGE_STATE_PATH above is likewise required to enable.
