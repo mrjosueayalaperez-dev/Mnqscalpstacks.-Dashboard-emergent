@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { analyzeOrb } from "./orbZone";
 import { analyzeMeanReversion } from "./meanReversion";
-import { buildChartModel } from "./intelligenceChart";
+import { buildChartModel, layoutLabels } from "./intelligenceChart";
 import { analyzeVwapBands } from "./vwapBands";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -50,17 +50,31 @@ export default function IntelligenceChartPanel() {
 
   const x = (time) => PADL + (W - PADL - PADR) *
     (m.t1 > m.t0 ? (time - m.t0) / (m.t1 - m.t0) : 0.5);
-  const y = (p) => PADT + (H - PADT - PADB) *
+  const yRaw = (p) => PADT + (H - PADT - PADB) *
     (1 - (p - m.price_lo) / Math.max(m.price_hi - m.price_lo, 1e-9));
+  // Clamp: far TP2/stop render at chart edge with off-chart arrow,
+  // never compressing candles (domain capped in model).
+  const y = (p) => Math.min(H - PADB, Math.max(PADT, yRaw(p)));
   const bw = m.bars.length
     ? Math.max(1.5, (W - PADL - PADR) / m.bars.length * 0.62) : 3;
   const or = m.opening_range, plan = m.plan_box;
-  const line = (p, color, dash, label) => (
-    <g key={label}>
-      <line x1={PADL} x2={W - PADR} y1={y(p)} y2={y(p)} stroke={color}
-        strokeWidth="1" strokeDasharray={dash || "none"} opacity="0.85" />
-      <text x={W - PADR + 5} y={y(p) + 3} fill={color} fontSize="11">{label} {p}</text>
-    </g>);
+  // Right-axis labels de-collided (Dec 25 defect: ENTRY/BAL/MID/STOP
+  // overlapped). Lines stay at true price; text moves with leader tick.
+  const labelItems = [];
+  const line = (p, color, dash, label) => {
+    if (!Number.isFinite(p)) return null;
+    const off = p > m.price_hi ? " ↑" : p < m.price_lo ? " ↓" : "";
+    labelItems.push({ y: y(p), color, text: `${label} ${p}${off}` });
+    return (<line key={label} x1={PADL} x2={W - PADR} y1={y(p)} y2={y(p)}
+      stroke={color} strokeWidth="1" strokeDasharray={dash || "none"}
+      opacity="0.85" />);
+  };
+  const renderLabels = () => layoutLabels(labelItems, PADT + 4, H - PADB)
+    .map((i, k) => (<g key={k}>
+      {i.moved && <line x1={W - PADR} x2={W - PADR + 4} y1={i.y}
+        y2={i.label_y} stroke={i.color} strokeWidth="1" opacity="0.7" />}
+      <text x={W - PADR + 5} y={i.label_y + 3} fill={i.color}
+        fontSize="11">{i.text}</text></g>));
 
   return (
     <div className="border border-white/10 bg-black/60 p-3 text-white">
@@ -77,7 +91,8 @@ export default function IntelligenceChartPanel() {
       </div>
       <p className="mt-1 text-[11px] text-amber-300">{t.delayed}
         {m.stretch ? ` · ${es ? m.stretch.label_es : m.stretch.label_en}` : ""}
-        {plan && !plan.within_369_display ? " · ⚠ OVER $369" : ""}</p>
+        {plan && !plan.within_369_display ? " · ⚠ OVER $369" : ""}
+        {m.conflict ? ` · ${es ? m.conflict.label_es : m.conflict.label_en}` : ""}</p>
       {!m.bars.length
         ? <p className="mt-2 text-xs text-zinc-400">{t.empty}</p>
         : (
@@ -157,12 +172,14 @@ export default function IntelligenceChartPanel() {
           {plan && line(plan.stop, "#ef4444", null, t.stop)}
           {plan && line(plan.tp1, "#4ade80", "4 3", "TP1")}
           {plan && line(plan.tp2, "#22c55e", null, "TP2")}
+          {renderLabels()}
           {/* markers: mid-zone break + breaks/retest */}
           {m.markers.map((mk, i) => (
             <g key={i}>
               <circle cx={x(mk.time)} cy={y(mk.price)} r="6" fill="#facc15"
                 stroke="#000" strokeWidth="1.5" />
-              <text x={x(mk.time) + 8} y={y(mk.price) - 8} fill="#facc15"
+              <text x={Math.min(x(mk.time) + 8, W - PADR - 130)}
+                y={Math.max(y(mk.price) - 8, PADT + 12)} fill="#facc15"
                 fontSize="11" fontWeight="bold">
                 {es ? mk.label_es : mk.label_en}</text>
             </g>))}
@@ -171,7 +188,7 @@ export default function IntelligenceChartPanel() {
             fontSize="34" fontWeight="900" opacity="0.92">
             {es ? m.regime.label_es : m.regime.label_en}</text>
           <text x={PADL} y={18} fill="#e2e8f0" fontSize="13" fontWeight="bold">
-            {symbol} · {m.state} · {t.or} · {t.delayed}</text>
+            {symbol} · {m.conflict ? (es ? "ESPERAR — CONFLICTO" : "WAIT — CONFLICT") : m.state} · {t.or} · {t.delayed}</text>
         </svg>)}
       {vb.bands && <p className="mt-1 text-[11px]">
         <span className="text-white font-bold">{vb.kind} {vb.bands.vwap}</span>
