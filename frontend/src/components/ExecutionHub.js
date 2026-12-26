@@ -12,7 +12,11 @@ const API = `${BACKEND_URL}/api`;
 const formatPrice = (p) =>
   typeof p === "number" ? p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00";
 
-const DAILY_LIMIT = -100;
+// Authoritative daily max loss is -$600 (founder Dec 17, 2026).
+// The legacy -$100 lock contradicted Strategy B paper risk and is
+// retired; the 40/60 bracket below is a legacy SIM preset only,
+// NOT Strategy B (structural stop, $369 cap, opposite-boundary TP).
+const DAILY_LIMIT = -600;
 const SL_TICKS = 40;
 const TP_TICKS = 60;
 const TICK_VALUE = 0.25; // MNQ tick size
@@ -149,7 +153,7 @@ const ExecutionHub = ({ mnqPrice, safeMode }) => {
               <span className="flex items-center justify-center gap-2"><TrendingUp className="w-6 h-6" /> BUY PUNCH</span>
             )}
             {!locked && safeMode && (
-              <span className="block text-[0.6rem] font-normal mt-1 opacity-70">SL: 40 ticks | TP: 60 ticks</span>
+              <span className="block text-[0.6rem] font-normal mt-1 opacity-70">Legacy SIM preset SL 40t | TP 60t — not Strategy B ($369/-$600)</span>
             )}
           </button>
           <button
@@ -168,7 +172,7 @@ const ExecutionHub = ({ mnqPrice, safeMode }) => {
               <span className="flex items-center justify-center gap-2"><TrendingDown className="w-6 h-6" /> SELL PUNCH</span>
             )}
             {!locked && safeMode && (
-              <span className="block text-[0.6rem] font-normal mt-1 opacity-70">SL: 40 ticks | TP: 60 ticks</span>
+              <span className="block text-[0.6rem] font-normal mt-1 opacity-70">Legacy SIM preset SL 40t | TP 60t — not Strategy B ($369/-$600)</span>
             )}
           </button>
         </div>
@@ -205,7 +209,7 @@ const ExecutionHub = ({ mnqPrice, safeMode }) => {
           </div>
           <div className="p-2 bg-[#0A0A0A] border border-white/5 rounded-sm text-center">
             <span className="text-[0.5rem] text-zinc-600 uppercase block">Limit</span>
-            <span className="text-base font-mono font-bold text-[#FFCC00]">$100</span>
+            <span className="text-base font-mono font-bold text-[#FFCC00]">$600</span>
           </div>
         </div>
 

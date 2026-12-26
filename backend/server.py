@@ -10,6 +10,7 @@ import analytics
 import notify
 import notifications
 import strategy_engine
+import market_calendar
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -1211,7 +1212,27 @@ async def get_signals(limit: int = 50, status: Optional[str] = None):
     if status:
         query["status"] = status
     signals = await db.signals.find(query, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    _active_sides = {s.get("side") for s in signals
+                     if s.get("status") == "active"}
+    _conflicting = {"long", "short"} <= _active_sides
+    _now_ts = datetime.now(timezone.utc).timestamp()
     for sig in signals:
+        # Actionability is computed, never assumed from status alone:
+        # stale (>900s, the Gate 2A bound), missing-time, test, or
+        # opposite-side-conflicting actives are display history only.
+        try:
+            _age = _now_ts - datetime.fromisoformat(
+                str(sig.get("created_at")).replace("Z", "+00:00")).timestamp()
+        except (ValueError, TypeError):
+            _age = None
+        sig["signal_age_seconds"] = round(_age, 1) if _age is not None else None
+        sig["stale"] = _age is None or _age > 900 or _age < -120
+        sig["conflicting"] = bool(_conflicting
+                                  and sig.get("status") == "active")
+        sig["actionable"] = bool(sig.get("status") == "active"
+                                 and not sig["stale"]
+                                 and not sig["conflicting"]
+                                 and not sig.get("is_test"))
         demo = sig.get("source") in ("demo", "seed", "random") or sig.get("is_demo")
         sig["data_label"] = "DEMO" if demo else "PAPER"  # display-only, never live orders; DEMO rows are KPI-excluded
         sig["data_qualifier"] = notifications.data_qualifier(
@@ -1277,6 +1298,11 @@ async def _create_punch(side: str, price: float, interval: str = "1", source: st
         raise HTTPException(status_code=400, detail="HOLD cannot execute an order")
     if await check_duplicate_signal("MNQ", side, minutes=signal_engine_state["cooldown_min"]):
         return {"status": "duplicate", "reason": f"Same-side signal within {signal_engine_state['cooldown_min']}m cooldown"}
+    _opposite = "short" if side == "long" else "long"
+    if await db.signals.find_one({"symbol": "MNQ", "side": _opposite,
+                                  "status": "active"}, {"_id": 1}):
+        return {"status": "conflict",
+                "reason": f"opposite {_opposite} signal still active — conflicting signals are never actionable; WAIT"}
     stop = price - 8 if side == "long" else price + 8
     tp1 = price + 10 if side == "long" else price - 10
     tp2 = price + 20 if side == "long" else price - 20
@@ -1587,8 +1613,14 @@ async def signals_receiver_status(request: Request) -> Dict[str, Any]:
         elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(recent["created_at"])).total_seconds()
         cooldown_remaining = max(0, int(cd * 60 - elapsed))
     now_et = datetime.now(ET)
-    in_rth = now_et.weekday() < 5 and (9, 30) <= (now_et.hour, now_et.minute) < (16, 0)
-    session_open = True if (signal_engine_state["globex"] or not signal_engine_state["session_filter"]) else in_rth
+    # Globex mode means Globex HOURS, never "always open": Sat, the
+    # Fri 17:00-Sun 18:00 close and the daily halt are CLOSED even
+    # with the toggle on (live defect Dec 26: SESSION OPEN on Sat).
+    # Filter off likewise cannot open a closed market.
+    session_open = (market_calendar.cme_globex_open(now_et)
+                    if (signal_engine_state["globex"]
+                        or not signal_engine_state["session_filter"])
+                    else market_calendar.ny_rth_open(now_et))
     alert_template = json.dumps({
         "secret": "<paste your SIGNAL_WEBHOOK_SECRET>" if SIGNAL_WEBHOOK_SECRET else "<set SIGNAL_WEBHOOK_SECRET>",
         "action": "{{strategy.order.action}}", "symbol": "MNQ1!", "interval": "{{interval}}",
@@ -2958,13 +2990,13 @@ class OperatorOrder(BaseModel):
     preset: Optional[str] = None    # Human label e.g. "SNIPE_2R"
 
 
-def _ny_session_open() -> bool:
-    """Rough NY equity-session check (Mon–Fri 09:30–16:00 ET, naive UTC offset)."""
-    now = datetime.now(timezone.utc)
-    if now.weekday() >= 5:
-        return False
-    ny_minutes = (now.hour - 5) % 24 * 60 + now.minute
-    return 9 * 60 + 30 <= ny_minutes <= 16 * 60
+def _ny_session_open(now: Optional[datetime] = None) -> bool:
+    """NY RTH check Mon-Fri 09:30-16:00 ET, DST-correct.
+
+    Was a fixed UTC-5 offset on the UTC weekday: wrong by an hour
+    all EDT, wrong weekday near midnight ET, and OPEN at 16:00.
+    Single source: market_calendar.ny_rth_open."""
+    return market_calendar.ny_rth_open(now or datetime.now(timezone.utc))
 
 
 @api_router.get("/operator/state", tags=["operator"], dependencies=[Depends(_require_admin)])
@@ -3059,19 +3091,28 @@ async def operator_candles(timeframe: str = "1m", count: int = 120, symbol: str 
                              get_es_bars, refresh_bars_if_stale,
                              refresh_es_bars_if_stale)
     sym = str(symbol or "MNQ").strip().upper()
+    if timeframe not in ("1m", "5m", "15m"):
+        # Never serve 1m bars under a requested 15m label.
+        raise HTTPException(status_code=400,
+                            detail=f"unsupported candle timeframe: {timeframe}")
     if sym in ("ES", "MES"):
         await refresh_es_bars_if_stale()
         bars = get_es_bars()
         if not bars:
-            return {**_EMPTY_CANDLE_RESPONSE, "symbol": "ES", "timeframe": timeframe,
-                    "stale": True, "source": "yahoo:ES=F", "data_label": "DELAYED (Yahoo ES=F)"}
+            return {**_EMPTY_CANDLE_RESPONSE, "symbol": sym, "timeframe": timeframe,
+                    "stale": True, "source": "yahoo:ES=F", "data_label": "DELAYED (Yahoo ES=F)",
+                    "delay_seconds": None, "bar_age_seconds": None}
     elif sym == "MNQ":
         # Refresh on staleness, not just on an empty cache — a non-empty cache of
         # Friday bars must never be served through a Sunday reopen (2026-12-06).
         await refresh_bars_if_stale()
         bars = get_bars()
         if not bars:
-            return {**_EMPTY_CANDLE_RESPONSE, "timeframe": timeframe, "stale": True}
+            return {**_EMPTY_CANDLE_RESPONSE, "timeframe": timeframe, "stale": True,
+                    "source": get_last_mnq().get("source") or "yahoo:NQ=F",
+                    "data_label": get_last_mnq().get("data_label") or "STALE · no bars",
+                    "delay_seconds": get_last_mnq().get("delay_seconds"),
+                    "bar_age_seconds": None}
     else:
         raise HTTPException(status_code=400, detail=f"unsupported candle symbol: {sym}")
 
@@ -3080,8 +3121,13 @@ async def operator_candles(timeframe: str = "1m", count: int = 120, symbol: str 
     closes = [k["close"] for k in agg]
 
     is_es = sym in ("ES", "MES")
+    _bar_age = (round(__import__("time").time() - agg[-1]["time"], 1)
+                if agg else None)
     return {
-        "symbol": "ES" if is_es else "MNQ",
+        # Echo the requested instrument: MES bars are ES=F-priced but
+        # must not silently re-label as ES (or vice versa).
+        "symbol": sym,
+        "price_symbol": "ES=F" if is_es else "NQ=F",
         "timeframe": timeframe,
         "candles": agg,
         "ema8": _line_points(agg, _series_ema(closes, 8)),
@@ -3096,8 +3142,12 @@ async def operator_candles(timeframe: str = "1m", count: int = 120, symbol: str 
         "source": "yahoo:ES=F" if is_es else (get_last_mnq().get("source")
                    if get_last_mnq().get("source") not in (None, "yahoo:NQ=F")
                    else "yahoo:NQ=F"),
-        "delay_seconds": (round(__import__("time").time() - agg[-1]["time"], 1)
-                          if is_es and agg else get_last_mnq().get("delay_seconds")),
+        # bar_age_seconds is the honest age in every state (a Friday
+        # bar on Saturday is ~1.7d old, not a "delay"); delay_seconds
+        # keeps its legacy meaning for MNQ tick consumers.
+        "bar_age_seconds": _bar_age,
+        "delay_seconds": (_bar_age if is_es
+                          else get_last_mnq().get("delay_seconds")),
         "data_label": "DELAYED (Yahoo ES=F)" if is_es else get_last_mnq().get("data_label"),
     }
 
@@ -3111,6 +3161,21 @@ def _validate_order(order: OperatorOrder, now_ts: float) -> None:
         raise HTTPException(status_code=423, detail="KILL_SWITCH active — orders blocked")
     if _operator_state["automation_paused"] and order.action.startswith(("AUTO_",)):
         raise HTTPException(status_code=423, detail="Automation paused")
+    if order.action not in ("BUY", "SELL", "CLOSE_LONG", "CLOSE_SHORT",
+                            "BREAK_EVEN"):
+        raise HTTPException(status_code=400,
+                            detail=f"Unknown order action: {order.action}")
+    if str(order.symbol or "").strip().upper() != "MNQ":
+        # This engine fills at the MNQ tape and books $2/pt; an ES/NQ
+        # order here would be MNQ-priced under a false identity.
+        raise HTTPException(status_code=400,
+                            detail=f"Unsupported order symbol: {order.symbol} (MNQ paper only)")
+    if order.order_type not in ("MARKET", "LIMIT"):
+        raise HTTPException(status_code=400,
+                            detail=f"Unknown order_type: {order.order_type}")
+    if order.limit_price is not None and not (
+            math.isfinite(order.limit_price) and order.limit_price > 0):
+        raise HTTPException(status_code=400, detail="limit_price must be finite and positive")
     if _operator_state["daily_pnl"] <= MAX_DAILY_LOSS:
         raise HTTPException(status_code=423, detail="Max daily loss hit — locked out")
     if _operator_state["daily_trades"] >= _operator_state["max_daily_trades"]:
@@ -3126,6 +3191,25 @@ def _validate_order(order: OperatorOrder, now_ts: float) -> None:
     for _label, _ticks in (("sl_ticks", order.sl_ticks), ("tp_ticks", order.tp_ticks)):
         if _ticks is not None and not (0 < _ticks <= MAX_BRACKET_TICKS):
             raise HTTPException(status_code=400, detail=f"{_label} {_ticks} outside allowed range 1..{MAX_BRACKET_TICKS}")
+    # Authoritative planned-risk cap on every opening order that
+    # carries a stop: qty x sl_ticks x $0.50 + $5 est. fees/slippage
+    # must fit the founder $369 cap (Strategy B bridge qty 1 fits
+    # exactly at 728 ticks). A pure close is exempt. NOTE: an
+    # opening order with NO stop still passes -- unbounded planned
+    # risk there is a founder decision, flagged in the audit PR.
+    if order.action in ("BUY", "SELL") and order.sl_ticks:
+        _pos = _operator_state.get("position") or {}
+        _want = "LONG" if order.action == "BUY" else "SHORT"
+        _closing = (min(order.qty, _pos.get("qty") or 0)
+                    if _pos.get("side") and _pos["side"] != _want else 0)
+        _opening_qty = order.qty - _closing
+        if _opening_qty > 0:
+            _planned = _opening_qty * order.sl_ticks * 0.50 + 5.00
+            if _planned > 369.00:
+                raise HTTPException(
+                    status_code=423,
+                    detail=(f"Planned risk ${_planned:.2f} exceeds $369 cap "
+                            f"(qty {_opening_qty} x {order.sl_ticks} ticks)"))
 
 
 async def _resolve_fill_price(order: OperatorOrder) -> float:
@@ -4018,11 +4102,15 @@ async def evaluate_live_signal() -> Optional[str]:
 
     if signal_engine_state.get("kill_switch"):
         return _no("kill switch active")
-    # Session window: 9:30–16:00 ET unless Globex toggle or filter off
+    # Session window: RTH 9:30-16:00 ET, or Globex hours with the
+    # toggle/filter off. A closed market is closed in every mode --
+    # stale Friday bars must never mint a weekend punch.
+    _now = datetime.now(ET)
     if signal_engine_state["session_filter"] and not signal_engine_state["globex"]:
-        now_et = datetime.now(ET)
-        if now_et.weekday() >= 5 or not ((9, 30) <= (now_et.hour, now_et.minute) < (16, 0)):
+        if not market_calendar.ny_rth_open(_now):
             return _no("session closed — signals paused (RTH 9:30–16:00 ET)")
+    elif not market_calendar.cme_globex_open(_now):
+        return _no("session closed — signals paused (CME Globex closed)")
     if await db.signals.find_one({"status": "active"}, {"_id": 1}):
         return _no("an active signal already exists")
     cooldown = (datetime.now(timezone.utc) - timedelta(minutes=signal_engine_state["cooldown_min"])).isoformat()
@@ -4033,6 +4121,16 @@ async def evaluate_live_signal() -> Optional[str]:
     await refresh_bars_if_stale()
     bars = get_bars()
     agg = _aggregate_bars(bars, 60, 120) if bars else []
+    # Freshness gate: the delayed tape legitimately lags ~10m; past
+    # the 900s stale bound (market_feed.STALE_DELAY_SECONDS) the
+    # last bar is history, not a signal. Missing bar time = stale.
+    _last_bar_t = agg[-1].get("time") if agg else None
+    _bar_age = (datetime.now(timezone.utc).timestamp() - _last_bar_t
+                if isinstance(_last_bar_t, (int, float)) else None)
+    if _bar_age is None or _bar_age > 900 or _bar_age < -120:
+        return _no(f"stale/missing tape — last 1m bar age "
+                   f"{'unknown' if _bar_age is None else f'{_bar_age:.0f}s'} "
+                   f"(limit 900s); stale data never produces a signal")
     if len(agg) < 30:
         return _no(f"warming up — only {len(agg)} 1m candles buffered")
 
@@ -4062,12 +4160,16 @@ async def evaluate_live_signal() -> Optional[str]:
         (last_low <= e9_now and price > e9_now) or (vw_prev is not None and prev_close < vw_prev))
     aggr_short = aggressive and e9_now < e21_now and price < vw and (
         (last_high >= e9_now and price < e9_now) or (vw_prev is not None and prev_close > vw_prev))
-    if cross_up or pullback_long or aggr_long:
+    _long_setup = cross_up or pullback_long or aggr_long
+    _short_setup = cross_down or pullback_short or aggr_short
+    if _long_setup and _short_setup:
+        return _no("conflicting long+short setups on last 1m bar — WAIT, never actionable")
+    if _long_setup:
         side = "long"
         kind = "cross" if cross_up else "pullback" if pullback_long else "aggressive"
         setup = {"cross": "EMA9/21 bull cross", "pullback": "bull stack pullback reclaim (EMA9)",
                  "aggressive": "aggressive: bull stack EMA9 tag / VWAP reclaim"}[kind]
-    elif cross_down or pullback_short or aggr_short:
+    elif _short_setup:
         side = "short"
         kind = "cross" if cross_down else "pullback" if pullback_short else "aggressive"
         setup = {"cross": "EMA9/21 bear cross", "pullback": "bear stack pullback reject (EMA9)",

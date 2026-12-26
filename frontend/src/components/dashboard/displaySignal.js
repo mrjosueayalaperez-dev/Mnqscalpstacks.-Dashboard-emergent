@@ -82,12 +82,17 @@ function displaySignalMeta(signal, nowMs) {
   const et = formatEt(signal.created_at);
   const age = formatAge(signal.created_at, nowMs);
   const when = et ? `${et}${age ? ` (${age})` : ""}` : "time unknown";
+  const stalePart = signal.stale || signal.actionable === false
+    ? "STALE — NOT ACTIONABLE" : null;
+  const conflictPart = signal.conflicting ? "CONFLICTING — WAIT" : null;
   return [
     displayDataLabel(signal),
     `src:${signal.source || "unknown"}`,
     statusPart,
+    stalePart,
+    conflictPart,
     when,
-  ].join(" · ");
+  ].filter(Boolean).join(" · ");
 }
 
 module.exports = {

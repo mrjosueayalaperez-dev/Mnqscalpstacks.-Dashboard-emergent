@@ -213,9 +213,14 @@ const MarketSidebar = ({ mnqData }) => {
   const trendBias = price > ema21 && price > vwap ? "BULLISH" : price < ema21 && price < vwap ? "BEARISH" : "NEUTRAL";
   const volatility = rsi > 70 || rsi < 30 ? "HIGH" : rsi > 60 || rsi < 40 ? "MODERATE" : "LOW";
 
-  const hour = new Date().getUTCHours();
-  const nyHour = (hour - 5 + 24) % 24;
-  const nySession = nyHour >= 9 && nyHour < 16 ? "OPEN" : "CLOSED";
+  // NY RTH 09:30-16:00 ET, DST-correct via Intl (was fixed UTC-5,
+  // 09:00 start, no weekend: OPEN on Saturday / wrong all EDT).
+  const _et = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+    weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false })
+    .formatToParts(new Date()).reduce((a, p) => ({ ...a, [p.type]: p.value }), {});
+  const _mins = (parseInt(_et.hour, 10) % 24) * 60 + parseInt(_et.minute, 10);
+  const nySession = (!["Sat", "Sun"].includes(_et.weekday)
+    && _mins >= 570 && _mins < 960) ? "OPEN" : "CLOSED";
 
   return (
     <div className="col-span-1 md:col-span-2 lg:col-span-3 space-y-3" data-testid="market-sidebar">
@@ -225,7 +230,7 @@ const MarketSidebar = ({ mnqData }) => {
         </h4>
         <div className="space-y-2">
           <div className="flex justify-between text-xs">
-            <span className="text-zinc-500">NY Session</span>
+            <span className="text-zinc-500">NY RTH 9:30–16:00 ET</span>
             <span className={`font-bold ${nySession === "OPEN" ? "text-[#34C759]" : "text-zinc-600"}`}>{nySession}</span>
           </div>
           <div className="flex justify-between text-xs">

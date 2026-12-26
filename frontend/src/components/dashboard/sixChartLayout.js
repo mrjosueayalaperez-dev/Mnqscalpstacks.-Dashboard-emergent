@@ -19,7 +19,7 @@ export function sixChartLayout(top = "MNQ") {
     // 5m/15m keep indicators (top) / entry context (bottom).
     role: t.tf === "1m" ? "trigger" : role,
     feed: instrument === "MNQ"
-      ? "MNQ · delayed supplied tape · not live CME"
+      ? "MNQ · delayed Yahoo NQ=F tape (NQ-priced) · not live CME"
       : "ES · delayed Yahoo ES=F · not live CME",
     native: true,
     operational: true,
@@ -29,12 +29,25 @@ export function sixChartLayout(top = "MNQ") {
   const bottomCells = row(bottomInst, "entry");
   return { top: topInst, bottom: bottomInst, topCells, bottomCells, cells: [...topCells, ...bottomCells] };
 }
-export function entryLevelsFor(instrument, signals = {}) {
+export function entryLevelsFor(instrument, signals = {}, nowMs) {
   const s = signals[instrument];
-  if (!s) return { instrument, status: "AWAITING SIGNAL", levels: [] };
+  if (!s) return { instrument, status: "AWAITING SIGNAL", levels: [], actionable: false };
   const levels = [["ENTRY", s.entry_price ?? s.entry], ["STOP", s.stop_loss ?? s.stop],
     ["TP1", s.tp1], ["TP2", s.tp2]]
-    .filter(([, p]) => typeof p === "number")
+    .filter(([, p]) => typeof p === "number" && Number.isFinite(p))
     .map(([label, price]) => ({ label, price }));
-  return { instrument, status: levels.length ? "LIVE LEVELS" : "AWAITING SIGNAL", side: s.side || null, levels };
+  // Delayed tape is never "LIVE", and a stale/missing-time/conflicting
+  // or non-active signal is never actionable (900s Gate 2A bound).
+  const t = Date.parse(s.created_at || s.ts || "");
+  const ageSec = Number.isFinite(t)
+    ? ((nowMs || Date.now()) - t) / 1000 : null;
+  const stale = ageSec === null || ageSec > 900 || ageSec < -120;
+  const actionable = Boolean(levels.length && !stale
+    && s.actionable !== false && !s.conflicting
+    && (!s.status || s.status === "active"));
+  return { instrument, actionable, stale,
+    status: !levels.length ? "AWAITING SIGNAL"
+      : actionable ? "PAPER LEVELS · DELAYED TAPE"
+      : "STALE/CONFLICTING — NOT ACTIONABLE",
+    side: s.side || null, levels };
 }

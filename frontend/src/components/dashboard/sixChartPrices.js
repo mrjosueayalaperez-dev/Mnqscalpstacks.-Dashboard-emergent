@@ -13,8 +13,24 @@ function formatPrice(value) {
 }
 function feedSourceLabel(symbol, payload) {
   const source = (payload && payload.source) || "";
-  if (symbol === "ES") return source.includes("ES=F") ? "ES · Yahoo ES=F delayed" : "ES · delayed";
-  if (symbol === "MNQ") return "MNQ · supplied tape delayed";
+  // Instrument identity is never smoothed over: MNQ bars are the
+  // NQ=F front-month tape (not native MNQ), ES bars are ES=F, and
+  // a source that contradicts the chart symbol is a mismatch.
+  if (/SPX500|CAPITALCOM/i.test(source))
+    return `${symbol} · IDENTITY MISMATCH — SPX500 CFD proxy source, not ${symbol} futures`;
+  if (symbol === "ES" || symbol === "MES") {
+    if (source.includes("NQ=F"))
+      return `${symbol} · IDENTITY MISMATCH — backend source NQ=F`;
+    return source.includes("ES=F")
+      ? `${symbol} · Yahoo ES=F delayed (ES-priced)` : `${symbol} · delayed`;
+  }
+  if (symbol === "MNQ") {
+    if (source.includes("ES=F"))
+      return "MNQ · IDENTITY MISMATCH — backend source ES=F";
+    return source.includes("NQ=F")
+      ? "MNQ · Yahoo NQ=F delayed (NQ-priced, not native MNQ)"
+      : "MNQ · supplied tape delayed";
+  }
   return `${symbol || "?"} · delayed`;
 }
 function delayLabel(payload) {

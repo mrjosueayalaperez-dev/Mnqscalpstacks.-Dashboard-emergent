@@ -18,6 +18,7 @@ const signalOf = (row, e) => row.signal_id
 function buildTradeMarkers(rows, limit = 50) {
   const executions = new Map(); const exits = new Map();
   let duplicateOrUnidentified = 0;
+  const orphanExecutions = []; // dup/unidentified EXECUTIONs: flagged, never dropped
   for (const row of rows || []) {
     if (!row || typeof row !== "object") continue;
     const e = row.entry && typeof row.entry === "object" ? row.entry : row;
@@ -26,6 +27,9 @@ function buildTradeMarkers(rows, limit = 50) {
     const rec = { seq: row.seq ?? null, ts: e.ts || row.ts || null, entry: e };
     if (kind === "EXECUTION" && sig) {
       if (!executions.has(sig)) executions.set(sig, rec);
+      else orphanExecutions.push({ ...rec, sig, flag: "DUPLICATE_EXECUTION" });
+    } else if (kind === "EXECUTION") {
+      orphanExecutions.push({ ...rec, sig: null, flag: "EXECUTION_NO_SIGNAL_ID" });
     } else if (kind === "EXIT") {
       if (sig && !exits.has(sig)) exits.set(sig, rec);
       else duplicateOrUnidentified += 1;
@@ -44,8 +48,9 @@ function buildTradeMarkers(rows, limit = 50) {
     if (num(e.sl_price) == null) flags.push("STOP_UNAVAILABLE");
     if (num(e.tp_price) == null) flags.push("TP1_UNAVAILABLE");
     if (tp2 == null) flags.push("TP2_NOT_RECORDED_ANALYTICAL_ONLY");
+    if (!e.symbol) flags.push("SYMBOL_UNAVAILABLE");
     const m = { markerId: `journal:${sig}:${ex.seq}`, signalId: sig,
-      executionSeq: ex.seq, symbol: e.symbol || "MNQ", direction,
+      executionSeq: ex.seq, symbol: e.symbol || null, direction,
       entryPrice: num(e.fill_price), entryTime: ex.ts,
       stopLoss: num(e.sl_price), tp1: num(e.tp_price), tp2,
       tp2Source: tp2 != null ? "journal_recorded"
@@ -71,7 +76,7 @@ function buildTradeMarkers(rows, limit = 50) {
   for (const [sig, xr] of exits) {
     const x = xr.entry;
     markers.push({ markerId: `journal:${sig}:${xr.seq}`, signalId: sig,
-      executionSeq: null, symbol: x.symbol || "MNQ",
+      executionSeq: null, symbol: x.symbol || null,
       direction: String(x.action || "").toUpperCase().includes("LONG")
         ? "LONG" : String(x.action || "").toUpperCase().includes("SHORT")
           ? "SHORT" : null,
@@ -84,6 +89,18 @@ function buildTradeMarkers(rows, limit = 50) {
       flags: ["UNMATCHED_NO_EXECUTION",
         "TP2_NOT_RECORDED_ANALYTICAL_ONLY"], complete: false });
   }
+  for (const rec of orphanExecutions) {
+    markers.push({ markerId: `journal:${rec.sig}:${rec.seq}`,
+      signalId: rec.sig, executionSeq: rec.seq,
+      symbol: rec.entry.symbol || null, direction: null,
+      entryPrice: num(rec.entry.fill_price), entryTime: rec.ts,
+      stopLoss: num(rec.entry.sl_price), tp1: num(rec.entry.tp_price),
+      tp2: null, tp2Source: "not_recorded_analytical_display_only",
+      exitPrice: null, exitTime: null, exitReason: null,
+      realizedPnl: null, exitSeq: null,
+      flags: [rec.flag, "TP2_NOT_RECORDED_ANALYTICAL_ONLY"],
+      complete: false });
+  }
   markers.sort((a, b) => String(a.entryTime || a.exitTime || "")
     .localeCompare(String(b.entryTime || b.exitTime || "")));
   return { surface: "trade_markers", environment: "PAPER",
@@ -92,7 +109,9 @@ function buildTradeMarkers(rows, limit = 50) {
     markersTotal: markers.length,
     complete: markers.filter((m) => m.complete).length,
     incompleteOrUnmatched: markers.filter((m) => !m.complete).length,
-    duplicateOrUnidentifiedExits: duplicateOrUnidentified, ...LIMITS };
+    duplicateOrUnidentifiedExits: duplicateOrUnidentified,
+    duplicateOrUnidentifiedExecutions: orphanExecutions.length,
+    ...LIMITS };
 }
 
 const MARKER_COPY = {
