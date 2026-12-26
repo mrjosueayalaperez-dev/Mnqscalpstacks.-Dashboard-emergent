@@ -10,12 +10,12 @@ const LIMITS = { maxPlannedRiskPerTrade: 369, dailyMaxLoss: -600, contracts: 1,
   autonomousTradingAuthority: false, autoApply: false, selfModification: false,
   founderApprovalRequired: true };
 const CAPABILITIES = [
-  { id: 'mission-control', name: 'Mission Control (A1 Director via Connect)', status: 'THIS_PR' },
-  { id: 'predictive-intelligence', name: 'Predictive Intelligence (calibrated only)', status: 'THIS_PR' },
-  { id: 'autonomous-investigations', name: 'Autonomous Investigations', status: 'THIS_PR' },
-  { id: 'intelligence-council', name: 'Intelligence Council', status: 'THIS_PR' },
-  { id: 'self-diagnostic', name: 'Self-Diagnostic Operations', status: 'THIS_PR' },
-  { id: 'founder-decision-center', name: 'Founder Decision Center', status: 'THIS_PR' },
+  { id: 'mission-control', name: 'Mission Control (A1 Director via Connect)', status: 'LOGIC_ONLY_NO_MISSIONS_WIRED' },
+  { id: 'predictive-intelligence', name: 'Predictive Intelligence (calibrated only)', status: 'UNAVAILABLE_NO_CALIBRATED_CONDITIONS_WIRED' },
+  { id: 'autonomous-investigations', name: 'Autonomous Investigations', status: 'LOGIC_ONLY_NO_INVESTIGATIONS_WIRED' },
+  { id: 'intelligence-council', name: 'Intelligence Council', status: 'LOGIC_ONLY_NO_COUNCIL_WIRED' },
+  { id: 'self-diagnostic', name: 'Self-Diagnostic Operations', status: 'WIRED_CLIENT_EVIDENCE_TIMINGS' },
+  { id: 'founder-decision-center', name: 'Founder Decision Center', status: 'WIRED_BOUNDED_JOURNAL_TAIL' },
 ];
 const AGENTS = ['A1','A2','A3','A4','A5','A6','A7','A8','A9'];
 const MIN_CALIBRATION = 20;

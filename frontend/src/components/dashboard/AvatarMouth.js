@@ -330,33 +330,59 @@ export function MouthOverlay({ state, viseme, testId, small, syncSource, lang, c
 }
 
 /**
- * Face expression layer (professional fix, founder Dec 24, 2026).
+ * Face expression layer (Dec 24 double-face fix + Dec 26 audit).
  * Screenshots showed a DOUBLE FACE: drawn brow bars + pupil dots
- * over the portrait's real brows/eyes, still cheesy on laptop
- * after #143/#145. The portraits already have real faces, so this
- * layer draws NO eyes, NO brows, NO lids — nothing that can read
- * as a second face at any size. Facial movement comes from the
- * portrait's own avatar-alive sway, MouthOverlay speech motion,
- * and this layer's head-cue transform; expression state is exposed
- * as data attributes only. Voice profiles untouched.
+ * over the portrait's real brows/eyes. This layer still draws NO
+ * pupils and NO brow bars. The Dec 24 version went too far the
+ * other way: it rendered an empty span, so blink/brow/head values
+ * existed only as data attributes and nothing on screen blinked.
+ * Now the only painted marks are translucent eyelid shadows at the
+ * measured eye anchors, visible only while blink > 0 (a closing
+ * eye, not a second eye), shifted a fraction of a percent by brow
+ * lift, inside the head-cue transform so they move with the head
+ * cue. Portrait sway (avatar-alive) + MouthOverlay are unchanged.
+ * Reduced motion: no interval, no blink, no transform.
  */
 export function FaceOverlay({ state, character, viseme, testId, crop }) {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 50);
-    return () => window.clearInterval(id);
-  }, []);
   const reduced = typeof window !== "undefined" && window.matchMedia
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!faceAnchors(character, crop)) return null;
+  useEffect(() => {
+    if (reduced) return undefined;
+    const id = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [reduced]);
+  const anchors = faceAnchors(character, crop);
+  if (!anchors) return null;
   const ex = expressionFor({ state, character, viseme, nowMs: now, reducedMotion: reduced });
+  const lid = (eyeX, side) => (
+    <span key={side} data-testid={`face-lid-${side}`}
+      className="absolute rounded-full"
+      style={{
+        left: `${eyeX}%`,
+        // Brow lift nudges the lid line; it never draws a brow.
+        top: `${anchors.eyeY - ex.brow.lift * 0.6}%`,
+        width: "7.5%",
+        height: `${Math.max(0.4, ex.blink * 2.6)}%`,
+        transform: "translate(-50%, -50%)",
+        opacity: reduced ? 0 : Math.min(0.62, ex.blink * 0.62),
+        background:
+          "radial-gradient(ellipse at 50% 50%, rgba(20,12,8,0.9) 0%, rgba(20,12,8,0.45) 70%, rgba(20,12,8,0) 100%)",
+      }} />
+  );
   return (
     <span aria-hidden="true" data-testid={testId || "face-overlay-v4"}
       data-face-state={ex.state} data-character={ex.character}
       data-blink={ex.blink.toFixed(2)} data-brow-lift={ex.brow.lift.toFixed(2)}
+      data-head-tilt={ex.head.tilt.toFixed(2)}
       className="pointer-events-none absolute inset-0"
       style={{ transform: reduced ? "none" : `rotate(${(ex.head.tilt * 0.7).toFixed(2)}deg) translate(${(ex.head.turn * 0.9).toFixed(2)}px, ${(ex.head.nod * 0.9).toFixed(2)}px)`,
-               transition: "transform 60ms linear" }} />
+               transition: "transform 60ms linear" }}>
+      {lid(anchors.eyeLX, "left")}
+      {lid(anchors.eyeRX, "right")}
+    </span>
   );
 }
 

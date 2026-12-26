@@ -47,6 +47,14 @@ export default function Phase17UnifiedOpsPanel(props) {
         MNQ: {s.monitoring.mnq.status} · ES: {s.monitoring.es.status}
         {" "}({s.monitoring.es.role})
       </p>
+      {s.engines.missing.length > 0 && (
+        <p className="text-[11px] text-amber-200/80 mt-1" data-testid="phase17-engines-missing">
+          {es ? "Scout/Analyst/Guardian sin hallazgos conectados: "
+              : "Scout/Analyst/Guardian findings not wired: "}
+          {s.engines.missing.join(", ")}
+          {es ? " — no disponible, no inventado." : " — unavailable, not invented."}
+        </p>
+      )}
       {s.agents.missing.length > 0 && (
         <p className="text-[11px] text-white/40 mt-1">
           {es ? "Sin evidencia suministrada: " : "No supplied evidence: "}

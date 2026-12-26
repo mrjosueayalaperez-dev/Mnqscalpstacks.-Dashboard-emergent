@@ -38,8 +38,11 @@ export default function LivingIntelligencePanel({ character, portraitSrc, lang, 
         <div>
           <div style={{ position: 'relative', width: 160, height: 160, margin: '8px auto' }}>
             {portraitSrc
-              ? <img src={portraitSrc} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 }} />
-              : <div aria-label={c.name} style={{ width: '100%', height: '100%' }} />}
+              ? <img src={portraitSrc} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', borderRadius: 12 }} />
+              : <div aria-label={c.name} data-testid="living-portrait-unavailable"
+                  style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fbbf24', fontSize: 12, textAlign: 'center' }}>
+                  {es ? 'Retrato no disponible' : 'Portrait unavailable'}
+                </div>}
             {budget.mode === 'ANIMATED' && expr.animated && (
               <span>
                 <FaceOverlay character={c.id} crop="center" state="idle" testId="living-face" />
@@ -50,7 +53,8 @@ export default function LivingIntelligencePanel({ character, portraitSrc, lang, 
             ? (es ? 'Retrato estático (respaldo).' : 'Static portrait fallback.')
             : c.role}</p>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => dispatch({ type: 'ACTIVATE_MIC' })}>
+            <button type="button" disabled={!onAsk}
+              onClick={() => dispatch({ type: 'ACTIVATE_MIC' })}>
               {es ? 'Micrófono' : 'Microphone'}</button>
             <button type="button" onClick={() => dispatch({ type: 'TOGGLE_MUTE' })}>
               {panel.muted ? (es ? 'Activar sonido' : 'Unmute') : (es ? 'Silenciar' : 'Mute')}</button>
@@ -60,12 +64,18 @@ export default function LivingIntelligencePanel({ character, portraitSrc, lang, 
             <input value={text} onChange={e => setText(e.target.value)}
               aria-label={es ? 'Pregunta' : 'Question'}
               placeholder={es ? 'Pregunta…' : 'Ask…'} style={{ flex: 1 }} />
-            <button type="button" onClick={() => {
+            <button type="button" disabled={!onAsk} onClick={() => {
               const grant = arbiter.current.request(c.id);
               if (grant.stopped) stopCharacterSpeech();
               if (onAsk) onAsk({ character: c.id, text, grant });
             }}>{es ? 'Enviar' : 'Send'}</button>
           </div>
+          {!onAsk && (
+            <p data-testid="living-ask-unavailable" style={{ color: '#fbbf24', fontSize: 12 }}>
+              {es
+                ? 'Conversación no conectada en este panel — usa el Teacher/Enforcer del dock. Nada se envía desde aquí.'
+                : 'Conversation is not wired in this panel — use the dock Teacher/Enforcer. Nothing is sent from here.'}
+            </p>)}
           <p>PAPER · $369 / -$600 · {es ? 'sin autoridad de órdenes' : 'no order authority'}</p>
         </div>)}
     </section>

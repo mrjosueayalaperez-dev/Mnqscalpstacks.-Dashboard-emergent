@@ -14,6 +14,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
  * Cannot place orders, does not touch Strategy B. Delayed tape. */
 export default function RegimeDirectorPanel() {
   const [rows, setRows] = useState([]);
+  const [fetchState, setFetchState] = useState({ status: "loading", at: null });
   const [lang, setLang] = useState("en");
   useEffect(() => {
     let alive = true, inFlight = false;
@@ -24,7 +25,8 @@ export default function RegimeDirectorPanel() {
         const out = [];
         for (const symbol of ["ES", "MNQ"]) {
           const r = await fetch(
-            `${API}/operator/candles?timeframe=1m&count=900&symbol=${symbol}`);
+            `${API}/operator/candles?timeframe=1m&count=900&symbol=${symbol}`,
+            { credentials: "include" });
           if (!r.ok) continue;
           const d = await r.json();
           const candles = d.candles || [];
@@ -34,8 +36,15 @@ export default function RegimeDirectorPanel() {
             hyperscalp: analyzeHyperscalp(candles, symbol),
             vwapBands: analyzeVwapBands(candles, symbol) }));
         }
-        if (alive && out.length) setRows(out);
-      } catch (e) { /* failure-isolated */ }
+        if (alive && out.length) {
+          setRows(out);
+          setFetchState({ status: "ok", at: new Date().toISOString() });
+        } else if (alive) {
+          setFetchState((prev) => ({ status: "unavailable", at: prev.at }));
+        }
+      } catch (e) {
+        if (alive) setFetchState((prev) => ({ status: "unavailable", at: prev.at }));
+      }
       finally { inFlight = false; }
     };
     poll();
@@ -60,7 +69,21 @@ export default function RegimeDirectorPanel() {
         </button>
       </div>
       <p className="mt-1 text-[11px] text-amber-300">{t.note}</p>
-      {!rows.length && <p className="mt-2 text-xs text-zinc-400">{t.empty}</p>}
+      {!rows.length && (
+        <p className="mt-2 text-xs text-zinc-400" data-testid="regime-fetch-state">
+          {fetchState.status === "unavailable"
+            ? (es ? "Velas no disponibles — sin datos inventados; reintentando cada 60s."
+                  : "Candles unavailable — nothing invented; retrying every 60s.")
+            : t.empty}
+        </p>)}
+      {rows.length > 0 && (
+        <p className="mt-1 text-[11px] text-zinc-500" data-testid="regime-fetch-state">
+          {es ? "Última lectura" : "Last fetch"}: {fetchState.at || "—"}
+          {fetchState.status === "unavailable"
+            ? (es ? " · última lectura falló — mostrando la anterior, puede estar vieja"
+                  : " · latest fetch failed — showing previous rows, may be stale")
+            : ""}
+        </p>)}
       <div className="mt-2 grid gap-3 md:grid-cols-2">
         {rows.map((a) => (
           <div key={a.symbol} className="border border-white/10 p-2 text-xs">

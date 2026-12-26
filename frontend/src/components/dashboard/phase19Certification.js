@@ -45,10 +45,10 @@ function buildRepairs() {
   return [
     { id: "case-conflict", file: "tickerSwitch.js vs TickerSwitch.js",
       fix: "logic renamed to tickerSwitchLogic.js; imports updated; old file deleted",
-      status: "FIXED_IN_THIS_PR_PENDING_BUILD" },
+      status: "HISTORICAL_FIX_DEC23_BUILD_NOT_REVERIFIED_HERE" },
     { id: "hook-dep", file: "TraderIntelligence.js:661",
       fix: "t.thinking added to useCallback dependency array",
-      status: "FIXED_IN_THIS_PR_PENDING_BUILD" },
+      status: "HISTORICAL_FIX_DEC23_BUILD_NOT_REVERIFIED_HERE" },
   ];
 }
 

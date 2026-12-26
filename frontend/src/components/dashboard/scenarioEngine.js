@@ -11,12 +11,12 @@ const LIMITS = { maxPlannedRiskPerTrade: 369, dailyMaxLoss: -600, contracts: 1,
   forecastIsSignal: false, autoApply: false, selfModification: false,
   founderApprovalRequired: true };
 const CAPABILITIES = [
-  { id: 'market-scenario-engine', name: 'Market Scenario Engine (MNQ + ES)', status: 'THIS_PR' },
-  { id: 'probability-intelligence', name: 'Probability Intelligence (calibrated only)', status: 'THIS_PR' },
-  { id: 'virtual-trading-laboratory', name: 'Virtual Trading Laboratory (supplied decisions)', status: 'THIS_PR' },
-  { id: 'three-intelligence-collaboration', name: 'Scout / Analyst / Guardian collaboration', status: 'THIS_PR' },
-  { id: 'predictive-chart-overlay', name: 'Predictive Chart Overlay (forecast, not signal)', status: 'THIS_PR' },
-  { id: 'intelligence-scoreboard', name: 'Intelligence Scoreboard (measured accuracy)', status: 'THIS_PR' },
+  { id: 'market-scenario-engine', name: 'Market Scenario Engine (MNQ + ES)', status: 'LOGIC_ONLY_NO_STRUCTURE_WIRED' },
+  { id: 'probability-intelligence', name: 'Probability Intelligence (calibrated only)', status: 'UNAVAILABLE_NO_CALIBRATION_SUPPLIED' },
+  { id: 'virtual-trading-laboratory', name: 'Virtual Trading Laboratory (supplied decisions)', status: 'LOGIC_ONLY_NO_DECISIONS_WIRED' },
+  { id: 'three-intelligence-collaboration', name: 'Scout / Analyst / Guardian collaboration', status: 'UNAVAILABLE_NO_SCOUT_ANALYST_GUARDIAN_FINDINGS_WIRED' },
+  { id: 'predictive-chart-overlay', name: 'Predictive Chart Overlay (forecast, not signal)', status: 'LOGIC_ONLY_NO_SETUP_WIRED_NOT_ON_CHART' },
+  { id: 'intelligence-scoreboard', name: 'Intelligence Scoreboard (measured accuracy)', status: 'UNAVAILABLE_NO_VERIFIED_OUTCOMES_WIRED' },
 ];
 const INSTRUMENTS = ['MNQ', 'ES'];
 const MIN_CALIBRATION = 20;

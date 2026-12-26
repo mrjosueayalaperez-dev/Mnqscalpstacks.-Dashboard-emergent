@@ -14,6 +14,7 @@ import {
 } from "./teacherRoles";
 import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel, aiRouteLabel } from "./characterVoice";
 import { MouthOverlay, FaceOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
+import { syncLabel } from "./dualAvatarMimic";
 import { recordFeedback } from "./learningLoop";
 import { classifyIntent } from "./conversationFocus";
 
@@ -46,6 +47,7 @@ export default function TeacherIntelligence({
   wakeSignal,
   stopSignal,
   onConversationChange,
+  onFaceChange,
 }) {
   const t = TEACHER_COPY[lang];
   const v = VOICE_COPY[lang];
@@ -60,6 +62,7 @@ export default function TeacherIntelligence({
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [viseme, setViseme] = useState(REST_VISEME);
+  const [syncSource, setSyncSource] = useState("ESTIMATED_TEXT_TIMELINE");
   const [voiceMsg, setVoiceMsg] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(
     () => localStorage.getItem("teacher_auto_speak") !== "0"
@@ -102,6 +105,7 @@ export default function TeacherIntelligence({
         text,
         rateFactor: rateFactorRef.current,
         onViseme: setViseme,
+        onSyncSource: setSyncSource,
         onStart: () => { setSpeaking(true); speakingRef.current = true; setVoiceMsg(""); },
         onError: (kind) => {
           setSpeaking(false); speakingRef.current = false;
@@ -232,7 +236,7 @@ export default function TeacherIntelligence({
           { withCredentials: true, timeout: 18000 }
         );
         text = res.data.answer || "";
-        src = res.data.source || "";
+        src = res.data.source || (lang === "es" ? "FUENTE NO VERIFICADA" : "SOURCE UNVERIFIED");
         const routeNote = aiRouteLabel(res.data.route, lang);
         if (routeNote) setVoiceMsg(routeNote);
         if (!text) throw new Error("empty");
@@ -409,6 +413,9 @@ export default function TeacherIntelligence({
   listenRef.current = listen;
 
   const faceState = listening ? "listening" : busy ? "thinking" : speaking ? "speaking" : "idle";
+  useEffect(() => {
+    if (onFaceChange) onFaceChange({ state: faceState, viseme, syncSource });
+  }, [faceState, viseme, syncSource, onFaceChange]);
   const status = listening ? t.statusListening : busy ? t.statusThinking
     : speaking ? t.statusSpeaking : t.statusIdle;
   const micState = v.micState[faceState] || v.micState.idle;
@@ -437,7 +444,7 @@ export default function TeacherIntelligence({
             className={`avatar-alive avatar-alive--teacher avatar-alive--${faceState} h-14 w-14 rounded-full object-cover object-top motion-reduce:animate-none`}
           />
           <FaceOverlay testId="teacher-face-v4" state={faceState} character="teacher" viseme={viseme} />
-          <MouthOverlay character="teacher" testId="teacher-avatar-mouth" state={faceState} viseme={viseme} />
+          <MouthOverlay character="teacher" testId="teacher-avatar-mouth" state={faceState} viseme={viseme} syncSource={syncSource} lang={lang} />
           <span aria-hidden="true" data-testid="teacher-avatar-dot"
             className={`absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-[#0a1628] ${listening ? "bg-amber-400" : speaking ? "bg-[#d4af37]" : handsFree ? "bg-emerald-400" : "bg-zinc-500"}`} />
         </button>
@@ -447,6 +454,7 @@ export default function TeacherIntelligence({
           <p className="text-[0.6rem] text-zinc-400" data-testid="teacher-avatar-status" aria-live="polite">{status} · {micState} · {handsFree ? v.pressAvatarStop : v.pressAvatar}</p>
           <p className="text-[0.65rem] leading-relaxed text-zinc-400">{t.subtitle}</p>
           <p className="mt-0.5 text-[0.6rem] font-bold tracking-wider text-[#f0d27a]" data-testid="teacher-trade-permission">{t.paperOnly}</p>
+          <p className="mt-0.5 text-[0.6rem] text-zinc-500" data-testid="teacher-sync-source">{syncLabel(syncSource, lang)}</p>
         </div>
       </div>
 

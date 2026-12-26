@@ -6,11 +6,15 @@ const facial = require("../src/components/dashboard/facialIntelligence");
 const mouth = fs.readFileSync(path.join(__dirname, "..", "src", "components", "dashboard", "AvatarMouth.js"), "utf8");
 const face = mouth.slice(mouth.indexOf("export function FaceOverlay"));
 
-test("no double face: FaceOverlay draws no eyes/brows/lids", () => {
+test("no double face: no pupils/brow bars; blink lids only at measured anchors", () => {
   assert.doesNotMatch(face, /bg-black/);
   assert.doesNotMatch(face, /brow\(anchors/);
   assert.doesNotMatch(face, /eye\(anchors/);
   assert.doesNotMatch(face, /rgba\(122,78,48/);
+  // Dec 26 audit: blink must be visible, not data-attribute only.
+  assert.match(face, /face-lid-/);
+  assert.match(face, /anchors\.eyeLX/);
+  assert.match(face, /ex\.blink/);
 });
 
 test("facial movement preserved: head sway + expression data", () => {

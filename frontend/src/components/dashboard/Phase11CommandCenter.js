@@ -22,7 +22,9 @@ const { diagnosticReport } = require("./phase13Reliability");
 const { captureEvidenceCycle, evidencePacket } = require("./phase14Evidence");
 
 const { journalEntries, overnightFromJournal, agentReportsFrom, feedFrom,
-  decisionCenter, acceptanceStatus } = require("./phase11Integration");
+  coordinatedProps, decisionCenter, acceptanceStatus } = require("./phase11Integration");
+import { ENFORCER_AVATAR_SRC } from "./enforcerAvatar";
+import { TEACHER_AVATAR_SRC } from "./teacherRoles";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -83,7 +85,8 @@ export default function Phase11CommandCenter() {
   const overnight = overnightFromJournal(entries);
   const reports = agentReportsFrom(payload);
   const feed = feedFrom(payload);
-  const center = decisionCenter(payload);
+  const center = decisionCenter(payload, lang);
+  const coordinated = coordinatedProps(payload);
   const evidence = evidencePacket(payload);
   const diagnostic = diagnosticReport(payload, { now: diagnosticClock });
   const date = new Date().toISOString().slice(0, 10);
@@ -105,7 +108,9 @@ export default function Phase11CommandCenter() {
           </p>
           <p className="text-[11px] text-cyan-300 mt-1" data-testid="phase11-status">
             {payload
-              ? `${es ? "Diario" : "Journal"}: ${center.journalEntries} · ` +
+              ? `${es ? "Diario observado" : "Journal observed"}: ${center.journalEntries}` +
+                `${center.journalTotal !== null ? `/${center.journalTotal}` : ""}` +
+                `${center.journalCoverage === "BOUNDED_TAIL" ? (es ? " (cola acotada)" : " (bounded tail)") : ""} · ` +
                 `${es ? "Ejecuciones" : "Executions"}: ${center.executions} · ` +
                 `${es ? "Salidas" : "Exits"}: ${center.exits} · ` +
                 `Sim101: ${typeof center.sim101 === "string" ? center.sim101
@@ -138,14 +143,17 @@ export default function Phase11CommandCenter() {
         ))}
       </div>
       {living && (
-        <LivingIntelligencePanel character={living} lang={lang} />
+        <LivingIntelligencePanel key={living} character={living} lang={lang}
+          portraitSrc={living === "teacher" ? TEACHER_AVATAR_SRC : ENFORCER_AVATAR_SRC} />
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
         <OpportunityCenterV5 dailyPnl={center.dailyPnl} lang={lang} />
         <ScenarioEnginePanel feed={feed} lang={lang} />
         <CoordinatedIntelligencePanel
-          journalEvents={entries} agentReports={reports} feed={feed} lang={lang} />
+          journalEvents={coordinated.journalEvents}
+          agentReports={coordinated.agentReports}
+          feed={coordinated.feed} lang={lang} />
         <MissionControlPanel feed={feed} lang={lang} diagnostic={diagnostic} />
         <Phase13ReliabilityPanel report={diagnostic} lang={lang} />
         <Phase6BriefingPanel
