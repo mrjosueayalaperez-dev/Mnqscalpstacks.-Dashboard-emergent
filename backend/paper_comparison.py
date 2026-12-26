@@ -6,6 +6,14 @@ Paper-only, read-only reconciliation. Never places orders.
   reference prices here must be founder-entered/observed values, labeled.
 - NinjaTrader: Sim101 only. Any other account is refused.
 - Dashboard: journal is source of truth (entry/stop/TP/exit/P&L traceable).
+
+MATCH means every reconciled field was present on both sides and agreed
+within tolerance. A computed diff that is never flagged is not a match:
+entry/exit fills differing by more than MAX_FILL_DIFF_TICKS (e.g. the
+4-tick case, 1.00 pt on MNQ), any stop/TP1/TP2 disagreement, a P&L diff
+beyond MAX_PNL_DIFF, a missing fill/field, or an excessive TradingView
+reference diff all force REVIEW. Missing data is flagged, never treated
+as agreement.
 """
 from __future__ import annotations
 
@@ -14,6 +22,14 @@ PER_TRADE_CAP = 369.0
 DAILY_MAX_LOSS = -600.0
 TICK = 0.25
 MNQ_TICK_VALUE = 0.50
+# One tick of fill slippage on entry or exit is normal paper-vs-sim noise
+# (existing fixture: +1 tick entry, -$0.50 P&L). Anything beyond that is
+# excessive and must be reviewed, not labeled MATCH.
+MAX_FILL_DIFF_TICKS = 1.0
+# Entry and exit can each slip one tick against the journal, so P&L may
+# legitimately differ by up to 2 ticks' value ($1.00 on 1 MNQ).
+MAX_PNL_DIFF = 2 * MNQ_TICK_VALUE
+PRICE_FIELDS = ("entry", "stop", "tp1", "tp2", "exit")
 
 
 def guard_sim101(account: str) -> dict:
@@ -29,6 +45,11 @@ def _diff(a, b):
     return round(float(a) - float(b), 4)
 
 
+def _diff_ticks(a, b):
+    d = _diff(a, b)
+    return None if d is None else d / TICK
+
+
 def compare_trade(dashboard: dict, sim101: dict | None = None,
                   tv_reference: dict | None = None) -> dict:
     """Reconcile one trade. dashboard/sim101 keys: signal_id, direction,
@@ -42,27 +63,44 @@ def compare_trade(dashboard: dict, sim101: dict | None = None,
                     "flags": [g["reason"]], "can_place_orders": False}
         if sim101.get("signal_id") != dashboard.get("signal_id"):
             flags.append("SIGNAL_ID_MISMATCH")
+        if (sim101.get("direction") is not None
+                and sim101.get("direction") != dashboard.get("direction")):
+            flags.append("DIRECTION_MISMATCH")
     row = {"signal_id": dashboard.get("signal_id"),
            "direction": dashboard.get("direction"),
            "dashboard": {k: dashboard.get(k) for k in
                          ("entry", "stop", "tp1", "tp2", "exit", "pnl")},
            "sim101": None, "tv_reference": None, "flags": flags,
            "can_place_orders": False}
-    if dashboard.get("tp2") is None:
-        flags.append("TP2_NOT_RECORDED")  # never invent TP2
+    # Dashboard side must itself be complete to reconcile against; a
+    # missing journal field is unverifiable, never agreement.
+    for f in PRICE_FIELDS + ("pnl",):
+        if dashboard.get(f) is None:
+            flags.append("TP2_NOT_RECORDED" if f == "tp2"
+                         else f"DASHBOARD_{f.upper()}_MISSING")
     if sim101 is None:
         flags.append("SIM101_FILL_MISSING")
     else:
         row["sim101"] = {k: sim101.get(k) for k in
                          ("entry", "stop", "tp1", "tp2", "exit", "pnl")}
-        row["entry_diff_ticks"] = (None if _diff(sim101.get("entry"), dashboard.get("entry")) is None
-                                   else _diff(sim101["entry"], dashboard["entry"]) / TICK)
-        row["exit_diff_ticks"] = (None if _diff(sim101.get("exit"), dashboard.get("exit")) is None
-                                  else _diff(sim101["exit"], dashboard["exit"]) / TICK)
+        for f in PRICE_FIELDS:
+            row[f"{f}_diff_ticks"] = _diff_ticks(sim101.get(f), dashboard.get(f))
+            if sim101.get(f) is None:
+                flags.append(f"SIM101_{f.upper()}_MISSING")
         row["pnl_diff"] = _diff(sim101.get("pnl"), dashboard.get("pnl"))
-        for f in ("stop", "tp1"):
+        if sim101.get("pnl") is None:
+            flags.append("SIM101_PNL_MISSING")
+        # Fill prices: excessive slippage vs the journal is REVIEW.
+        for f in ("entry", "exit"):
+            d = row[f"{f}_diff_ticks"]
+            if d is not None and abs(d) > MAX_FILL_DIFF_TICKS:
+                flags.append(f"{f.upper()}_DIFF_EXCESSIVE")
+        # Bracket levels are planned prices, not fills: exact agreement.
+        for f in ("stop", "tp1", "tp2"):
             if _diff(sim101.get(f), dashboard.get(f)) not in (None, 0.0):
                 flags.append(f"{f.upper()}_MISMATCH")
+        if row["pnl_diff"] is not None and abs(row["pnl_diff"]) > MAX_PNL_DIFF:
+            flags.append("PNL_DIFF_EXCESSIVE")
     if tv_reference is not None:
         if tv_reference.get("source") != "founder_eyes":
             flags.append("TV_REFERENCE_SOURCE_UNLABELED")
@@ -70,8 +108,12 @@ def compare_trade(dashboard: dict, sim101: dict | None = None,
                                "exit": tv_reference.get("exit"),
                                "observed_at_et": tv_reference.get("observed_at_et"),
                                "label": "TradingView human reference only; not ingested, not execution"}
-        row["tv_entry_diff_ticks"] = (None if _diff(tv_reference.get("entry"), dashboard.get("entry")) is None
-                                      else _diff(tv_reference["entry"], dashboard["entry"]) / TICK)
+        for f in ("entry", "exit"):
+            row[f"tv_{f}_diff_ticks"] = _diff_ticks(tv_reference.get(f),
+                                                    dashboard.get(f))
+            d = row[f"tv_{f}_diff_ticks"]
+            if d is not None and abs(d) > MAX_FILL_DIFF_TICKS:
+                flags.append(f"TV_{f.upper()}_DIFF_EXCESSIVE")
     row["status"] = "MATCH" if not flags else "REVIEW"
     return row
 
