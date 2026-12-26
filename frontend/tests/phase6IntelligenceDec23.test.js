@@ -2,8 +2,8 @@ const test = require('node:test'); const assert = require('node:assert');
 const p = require('../src/components/dashboard/phase6Intelligence');
 const signed = p.ROADMAP && ['A1','A2','A3','A4','A5','A6','A7','A8','A9']
   .map(agent => ({ agent, signed: true, timestamp: '2026-12-23T08:00:00Z', status: 'OK' }));
-test('roadmap 6.1 6.2 this PR, rest honest', () => {
-  assert.strictEqual(p.ROADMAP[0].status, 'THIS_PR'); assert.strictEqual(p.ROADMAP[3].status, 'BLOCKED_SIM101_COMPILE'); });
+test('roadmap 6.1 6.2 logic-only honest, rest honest', () => {
+  assert.strictEqual(p.ROADMAP[0].status, 'LOGIC_ONLY_SUPPLIED_EVIDENCE'); assert.strictEqual(p.ROADMAP[3].status, 'BLOCKED_SIM101_COMPILE'); });
 test('shared packet verified only all signed', () => {
   assert.strictEqual(p.sharedEvidencePacket({ agentReports: signed }).connectVerification, 'VERIFIED');
   assert.strictEqual(p.sharedEvidencePacket({ agentReports: signed.slice(1) }).connectVerification, 'UNVERIFIABLE'); });

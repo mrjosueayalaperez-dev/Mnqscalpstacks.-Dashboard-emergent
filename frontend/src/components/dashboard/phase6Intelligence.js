@@ -3,8 +3,8 @@
 const LIMITS = { maxPlannedRiskPerTrade: 369, dailyMaxLoss: -600, contracts: 1,
   paperOnly: true, canPlaceOrders: false, tradePermission: false };
 const ROADMAP = [
-  { id: '6.1', name: 'Intelligence coordination', owner: 'A1 Director / Connect', status: 'THIS_PR' },
-  { id: '6.2', name: 'Market performance intelligence', owner: 'A8 Validator', status: 'THIS_PR' },
+  { id: '6.1', name: 'Intelligence coordination', owner: 'A1 Director / Connect', status: 'LOGIC_ONLY_SUPPLIED_EVIDENCE' },
+  { id: '6.2', name: 'Market performance intelligence', owner: 'A8 Validator', status: 'LOGIC_ONLY_SUPPLIED_EVIDENCE' },
   { id: '6.3', name: 'System integrity', owner: 'A9 Sentinel / Connect', status: 'NEXT' },
   { id: '6.4', name: 'NinjaTrader simulation integration', owner: 'Moose', status: 'BLOCKED_SIM101_COMPILE' },
   { id: '6.5', name: 'Continuous learning', owner: 'Connect', status: 'PARTIAL_MORNING_BRIEFING' },

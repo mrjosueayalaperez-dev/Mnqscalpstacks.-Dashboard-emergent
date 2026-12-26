@@ -17,11 +17,11 @@ const HIERARCHY = [
   { layer: 'A1-A9', role: 'Research, analysis, validation, protection — read-only' },
 ];
 const CAPABILITIES = [
-  { id: 'permanent-memory', name: 'Permanent memory', status: 'THIS_PR' },
-  { id: 'collaborative-reasoning', name: 'Collaborative reasoning', status: 'THIS_PR' },
-  { id: 'replay-laboratory', name: 'Market replay laboratory (no hindsight)', status: 'THIS_PR' },
-  { id: 'intelligence-evolution', name: 'Intelligence evolution metrics', status: 'THIS_PR' },
-  { id: 'founder-briefing', name: 'Founder briefing', status: 'THIS_PR' },
+  { id: 'permanent-memory', name: 'Permanent memory', status: 'IN_MEMORY_ONLY_NOT_DURABLE' },
+  { id: 'collaborative-reasoning', name: 'Collaborative reasoning', status: 'LOGIC_ONLY_SUPPLIED_EVIDENCE' },
+  { id: 'replay-laboratory', name: 'Market replay laboratory (no hindsight)', status: 'IMPORT_ONLY_PHASE15_PANEL' },
+  { id: 'intelligence-evolution', name: 'Intelligence evolution metrics', status: 'UNAVAILABLE_NO_VERIFIED_SAMPLE_WIRED' },
+  { id: 'founder-briefing', name: 'Founder briefing', status: 'WIRED_JOURNAL_TAIL_COUNTS' },
 ];
 const INTELLIGENCES = ['Enforcer', 'Teacher', 'A1', 'A2', 'A3', 'A4', 'A5',
   'A6', 'A7', 'A8', 'A9', 'Connect'];

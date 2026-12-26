@@ -27,38 +27,62 @@ function journalEntries(payload) {
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const kindOf = (e) => String((e && (e.kind || e.event || e.action)) || '').toUpperCase();
 
+// The backend journal wraps each row as {seq, ts, signal_id, kind,
+// entry: {...}} (paper_bridge_api.read_journal_rows). Reading fill/
+// pnl/instrument off the wrapper silently produced MNQ/null values
+// in Phase VI / Intelligence Core / Decision Center. Unwrap once,
+// wrapper kind/ts/signal_id win, entry fields fill the rest.
+function unwrapJournalRow(row) {
+  if (!row || typeof row !== 'object') return null;
+  const inner = row.entry && typeof row.entry === 'object' ? row.entry : {};
+  const { entry: _wrapped, ...flat } = row;
+  return { ...flat, ...inner,
+    entry_price: inner.entry_price ?? (typeof row.entry === 'number' ? row.entry : flat.entry_price),
+    kind: row.kind ?? inner.kind ?? inner.event ?? inner.action,
+    ts: row.ts ?? inner.ts ?? inner.timestamp ?? inner.time,
+    seq: row.seq ?? inner.seq ?? null,
+    signal_id: row.signal_id ?? inner.signal_id ?? null };
+}
+function journalTotal(payload) {
+  const j = payload && payload.journal;
+  const total = j && (j.total ?? (j.journal && j.journal.total));
+  return Number.isSafeInteger(total) && total >= 0 ? total : null;
+}
+
 // Map journal rows to the overnight shape Phase VI / Intelligence Core /
 // Coordinated Intelligence consume. Entry/stop/target come only from the
 // journal's own fill/sl/tp fields; TP2 is not a journal field and is never
 // invented here (analytical/display-only elsewhere).
 function overnightFromJournal(entries) {
   const executions = [], exits = [], rejections = [];
-  (entries || []).forEach((e) => {
+  (entries || []).forEach((row) => {
+    const e = unwrapJournalRow(row);
     if (!e) return;
     const k = kindOf(e);
     const time = e.ts || e.time || e.timestamp || null;
     if (/EXECUTION|ENTRY|FILL/.test(k) && !/EXIT/.test(k)) {
-      executions.push({ time, instrument: e.instrument || e.symbol || 'MNQ',
+      executions.push({ time, instrument: e.instrument || e.symbol || null,
         side: e.side || e.action || null, qty: num(e.qty),
-        entry: num(e.fill_price ?? e.entry_price ?? e.entry),
+        entry: num(e.fill_price ?? e.entry_price),
         stop: num(e.sl_price ?? e.stop_loss ?? e.stop),
         target: num(e.tp_price ?? e.target),
         operativeWidth: num(e.operative_width ?? e.operativeWidth),
         signalTime: e.signal_ts || e.signalTime || null });
     } else if (/EXIT/.test(k)) {
       exits.push({ time, reason: e.reason || e.exit_reason || k,
-        pnl: num(e.pnl ?? e.realized_pnl), price: num(e.fill_price ?? e.exit_price),
+        pnl: num(e.exit_pnl ?? e.pnl ?? e.realized_pnl), price: num(e.fill_price ?? e.exit_price),
         targetReached: typeof e.target_reached === 'boolean' ? e.target_reached : null,
         stopReached: typeof e.stop_reached === 'boolean' ? e.stop_reached : null });
     } else if (/REJECT/.test(k)) {
       rejections.push({ time, qualified: e.qualified === true,
         reason: e.reason || e.rejection_reason || k,
-        instrument: e.instrument || e.symbol || 'MNQ' });
+        instrument: e.instrument || e.symbol || null });
     }
   });
   return { executions, exits, rejections,
-    evidence: (entries || []).map((e) => ({ kind: kindOf(e) || '?',
-      time: (e && (e.ts || e.time || e.timestamp)) || null })) };
+    evidence: (entries || []).map((row) => { const e = unwrapJournalRow(row);
+      return { kind: kindOf(e) || '?', time: (e && e.ts) || null,
+        seq: e ? e.seq : null, signalId: e ? e.signal_id : null }; }) };
 }
 
 // Normalize agent-reports payloads to [{agent, status, signed, timestamp}].
@@ -89,23 +113,65 @@ function feedFrom(payload) {
   return null; // panels render FEED UNVERIFIED
 }
 
+// Coordinated Intelligence consumes flat {timestamp, instrument,
+// kind, qualified} events, {id, status, signed, timestamp} agent
+// reports and feed.feedClass. Phase XI previously passed the raw
+// wrapped journal rows, {agent} reports and {source} feed, so the
+// panel always rendered NO_EVIDENCE / NO_REPORT / FEED_STATE missing
+// even when evidence was supplied. Map shapes here; values are the
+// supplied ones only, feed class never upgrades to cme_realtime
+// unless the backend itself reported live CME.
+function coordinatedProps(payload) {
+  const feed = feedFrom(payload);
+  return {
+    journalEvents: journalEntries(payload).map((row) => {
+      const e = unwrapJournalRow(row);
+      if (!e) return null;
+      const decision = e.bridge && e.bridge.risk_decision;
+      const qualification = decision && decision.detail
+        && decision.detail.qualification_status;
+      return { timestamp: e.ts || null, kind: kindOf(e) || null,
+        instrument: e.instrument || e.symbol || null,
+        qualified: e.qualified === true || qualification === 'qualified'
+          || qualification === 'qualified_alert_reported',
+        seq: e.seq, signalId: e.signal_id };
+    }).filter(Boolean),
+    agentReports: agentReportsFrom(payload).map((r) => ({
+      id: r.agent, status: r.status, signed: r.signed,
+      timestamp: r.timestamp })),
+    feed: feed ? { feedClass: feed.liveCme ? 'cme_realtime'
+      : /proxy/i.test(feed.source) ? 'proxy' : 'delayed',
+      source: feed.source } : null,
+  };
+}
+
 // Founder Decision Center summary: counts only from supplied payloads,
 // pending decisions named, no unsupported PASS.
-function decisionCenter(payload) {
+function decisionCenter(payload, lang) {
   const op = (payload && payload.operator) || null;
   const bridge = (payload && payload.bridge) || null;
   const entries = journalEntries(payload);
   const overnight = overnightFromJournal(entries);
   const reports = agentReportsFrom(payload);
+  const es = lang === 'es';
   const pending = [];
   if (!bridge || bridge.sim101_connected !== true)
-    pending.push('NinjaTrader Sim101 compile + handshake (founder Windows machine)');
-  pending.push('Zelator independent PASS/FAIL (Phases VI-XI)');
-  pending.push('Signed-in device acceptance (desktop + Android)');
+    pending.push(es
+      ? 'Compilar NinjaTrader Sim101 + handshake (Windows del fundador)'
+      : 'NinjaTrader Sim101 compile + handshake (founder Windows machine)');
+  pending.push(es ? 'PASS/FAIL independiente de Zelator (Fases VI-XI)'
+    : 'Zelator independent PASS/FAIL (Phases VI-XI)');
+  pending.push(es ? 'Aceptación con sesión iniciada (escritorio + Android)'
+    : 'Signed-in device acceptance (desktop + Android)');
   return { capability: 'phase11-founder-decision-center',
     paperOnly: true, dailyPnl: op ? num(op.daily_pnl) : null,
     positionFlat: op ? (op.position_flat ?? null) : null,
     journalEntries: entries.length,
+    journalTotal: journalTotal(payload),
+    journalCoverage: journalTotal(payload) === null ? 'UNKNOWN'
+      : journalTotal(payload) > entries.length ? 'BOUNDED_TAIL'
+      : 'ALL_ROWS_REPORTED',
+    journalSource: 'GET /api/paper-bridge/journal?limit=200 (observed rows only)',
     executions: overnight.executions.length, exits: overnight.exits.length,
     agentsReporting: reports.map((r) => r.agent),
     sim101: bridge ? { compiled: bridge.sim101_compiled === true,
@@ -134,5 +200,6 @@ function acceptanceStatus() {
   ];
 }
 
-module.exports = { LIMITS, PANELS_WIRED, journalEntries, overnightFromJournal,
+module.exports = { LIMITS, PANELS_WIRED, journalEntries, journalTotal,
+  unwrapJournalRow, overnightFromJournal, coordinatedProps,
   agentReportsFrom, feedFrom, decisionCenter, acceptanceStatus };

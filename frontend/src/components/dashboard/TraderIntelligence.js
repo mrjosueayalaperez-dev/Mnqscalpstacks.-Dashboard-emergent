@@ -27,6 +27,7 @@ import TeacherIntelligence from "./TeacherIntelligence";
 import { TEACHER_AVATAR_SRC, TEACHER_AVATAR_ALT } from "./teacherRoles";
 import { voiceProfile, parseVoiceMetaCommand, VOICE_COPY, shouldRelisten, REST_VISEME, gatewayErrorLabel, aiRouteLabel } from "./characterVoice";
 import { MouthOverlay, FaceOverlay, speakCharacter, stopCharacterSpeech, unlockSpeech } from "./AvatarMouth";
+import { syncLabel } from "./dualAvatarMimic";
 import { mergeMemory } from "./crossDeviceMemory";
 import { recordFeedback, learnFromTurn, loadPreferences, savePreferences } from "./learningLoop";
 import { classifyIntent, isOpenQuestion } from "./conversationFocus";
@@ -82,6 +83,12 @@ export default function TraderIntelligence() {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [viseme, setViseme] = useState(REST_VISEME);
+  const [syncSource, setSyncSource] = useState("ESTIMATED_TEXT_TIMELINE");
+  // Teacher face state lifted from TeacherIntelligence so the
+  // immersive/duo/toggle Teacher portraits listen/think/speak with
+  // the Teacher's own voice — not the Enforcer's state variables.
+  const [teacherFace, setTeacherFace] = useState(
+    { state: "idle", viseme: REST_VISEME, syncSource: "ESTIMATED_TEXT_TIMELINE" });
   const [history, setHistory] = useState(() => {
     try { return JSON.parse(localStorage.getItem("enforcer_history") || "[]").slice(-12); }
     catch (e) { return []; }
@@ -251,6 +258,7 @@ export default function TraderIntelligence() {
         text,
         rateFactor: rateFactorRef.current,
         onViseme: setViseme,
+        onSyncSource: setSyncSource,
         onStart: () => { setSpeaking(true); speakingRef.current = true; setVoiceMsg(""); },
         onError: (kind) => {
           setSpeaking(false); speakingRef.current = false;
@@ -624,7 +632,7 @@ export default function TraderIntelligence() {
           { withCredentials: true, timeout: 18000 }
         );
         text = String((res.data && res.data.answer) || "").trim();
-        src = (res.data && res.data.source) || "";
+        src = (res.data && res.data.source) || (lang === "es" ? "FUENTE NO VERIFICADA" : "SOURCE UNVERIFIED");
         const routeNote = aiRouteLabel(res.data && res.data.route, lang);
         if (routeNote) setVoiceMsg(routeNote);
         if (!text) throw new Error("empty gateway answer");
@@ -896,7 +904,7 @@ export default function TraderIntelligence() {
                 <MouthOverlay character="enforcer"
                   testId="enforcer-avatar-mouth"
                   state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
-                  viseme={viseme}
+                  viseme={viseme} syncSource={syncSource} lang={lang}
                 />
                 <span aria-hidden="true" data-testid="enforcer-avatar-dot"
                   className={`absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-[#0D0D0F] ${listening ? "bg-amber-400" : speaking ? "bg-[#34C759]" : handsFree && slot === "trader" ? "bg-emerald-400" : "bg-zinc-500"}`} />
@@ -914,6 +922,9 @@ export default function TraderIntelligence() {
               <p className="text-[0.65rem] text-zinc-400">{t.subtitle}</p>
               <p className="mt-0.5 text-[0.6rem] font-bold tracking-wider text-amber-400">
                 {t.paperOnly}
+              </p>
+              <p className="mt-0.5 text-[0.6rem] text-zinc-500" data-testid="enforcer-sync-source">
+                {syncLabel(slot === "teacher" ? teacherFace.syncSource : syncSource, lang)}
               </p>
               </div>
             </div>
@@ -953,16 +964,17 @@ export default function TraderIntelligence() {
                   src={slot === "teacher" ? TEACHER_AVATAR_SRC : ENFORCER_AVATAR_SRC}
                   alt={slot === "teacher" ? TEACHER_AVATAR_ALT : ENFORCER_AVATAR_ALT}
                   data-testid="immersive-character-portrait"
-                  className={`avatar-alive ${slot === "teacher" ? "avatar-alive--teacher" : `avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}`} h-32 w-32 shrink-0 rounded-full object-cover object-top ring-4 motion-reduce:animate-none sm:h-40 sm:w-40 md:h-56 md:w-56 ${slot === "teacher" ? "ring-[#d4af37]/80" : speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#34C759]/70"}`}
+                  className={`avatar-alive ${slot === "teacher" ? `avatar-alive--teacher avatar-alive--${teacherFace.state}` : `avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}`} h-32 w-32 shrink-0 rounded-full object-cover object-top ring-4 motion-reduce:animate-none sm:h-40 sm:w-40 md:h-56 md:w-56 ${slot === "teacher" ? "ring-[#d4af37]/80" : speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#34C759]/70"}`}
                 />
                 <FaceOverlay testId="immersive-face-v4"
                   character={slot === "teacher" ? "teacher" : "enforcer"}
-                  state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
-                  viseme={viseme} />
+                  state={slot === "teacher" ? teacherFace.state : pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                  viseme={slot === "teacher" ? teacherFace.viseme : viseme} />
                 {(
                   <MouthOverlay character={slot === "teacher" ? "teacher" : "enforcer"} testId="immersive-character-mouth"
-                    state={pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
-                    viseme={viseme} />
+                    state={slot === "teacher" ? teacherFace.state : pendingCommand ? "confirm" : listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                    viseme={slot === "teacher" ? teacherFace.viseme : viseme}
+                    syncSource={slot === "teacher" ? teacherFace.syncSource : syncSource} lang={lang} />
                 )}
               </span>
               <p className="text-base font-black tracking-widest text-white">
@@ -1006,8 +1018,15 @@ export default function TraderIntelligence() {
               aria-pressed={slot === "teacher"}
               className="flex flex-col items-center gap-0.5"
             >
-              <img src={TEACHER_AVATAR_SRC} alt={TEACHER_AVATAR_ALT}
-                className={`avatar-alive avatar-alive--teacher h-11 w-11 rounded-full object-cover object-top ring-2 motion-reduce:animate-none ${slot === "teacher" ? "ring-[#d4af37]" : "ring-[#1e3a5f] opacity-70"}`} />
+              <span className="relative inline-block shrink-0">
+                <img src={TEACHER_AVATAR_SRC} alt={TEACHER_AVATAR_ALT}
+                  className={`avatar-alive avatar-alive--teacher avatar-alive--${teacherFace.state} h-11 w-11 rounded-full object-cover object-top ring-2 motion-reduce:animate-none ${slot === "teacher" ? "ring-[#d4af37]" : "ring-[#1e3a5f] opacity-70"}`} />
+                <FaceOverlay testId="teacher-duo-face" character="teacher"
+                  state={teacherFace.state} viseme={teacherFace.viseme} />
+                <MouthOverlay small character="teacher" testId="teacher-duo-mouth"
+                  state={teacherFace.state} viseme={teacherFace.viseme}
+                  syncSource={teacherFace.syncSource} lang={lang} />
+              </span>
               <span className="text-[0.55rem] font-black tracking-widest text-[#f0d27a]">TEACHER</span>
             </button>
             <span className="text-[0.6rem] font-black text-zinc-500">⇄</span>
@@ -1021,9 +1040,12 @@ export default function TraderIntelligence() {
               <span className="relative inline-block shrink-0">
                 <img src={ENFORCER_AVATAR_SRC} alt={ENFORCER_AVATAR_ALT}
                   className={`avatar-alive avatar-alive--enforcer avatar-alive--${listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"} h-11 w-11 shrink-0 rounded-full object-cover ring-2 motion-reduce:animate-none ${slot === "trader" ? "ring-[#34C759]" : "ring-white/15 opacity-70"}`} />
-                <MouthOverlay small character="enforcer" testId="enforcer-duo-mouth"
+                <FaceOverlay testId="enforcer-duo-face" character="enforcer"
                   state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
                   viseme={viseme} />
+                <MouthOverlay small character="enforcer" testId="enforcer-duo-mouth"
+                  state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+                  viseme={viseme} syncSource={syncSource} lang={lang} />
               </span>
               <span className="text-[0.55rem] font-black tracking-widest text-[#34C759]">{t.traderSlot}</span>
             </button>
@@ -1071,6 +1093,7 @@ export default function TraderIntelligence() {
               wakeSignal={teacherWake}
               stopSignal={teacherStop}
               onConversationChange={setTeacherHandsFree}
+              onFaceChange={setTeacherFace}
             />
           </div>
           <div className={slot === "trader" ? "" : "hidden"}>
@@ -1515,17 +1538,27 @@ export default function TraderIntelligence() {
               speaking ? "ring-[#34C759]" : listening ? "ring-amber-400" : "ring-[#d4af37]/70"
             }`}
           />
-          <MouthOverlay small character="enforcer" testId="enforcer-toggle-mouth"
+          <FaceOverlay testId="enforcer-toggle-face" character="enforcer"
             state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
             viseme={viseme} />
+          <MouthOverlay small character="enforcer" testId="enforcer-toggle-mouth"
+            state={listening ? "listening" : busy || commandBusy ? "thinking" : speaking ? "speaking" : "idle"}
+            viseme={viseme} syncSource={syncSource} lang={lang} />
         </span>
         {t.traderSlot}
-        <img
-          src={TEACHER_AVATAR_SRC}
-          alt={TEACHER_AVATAR_ALT}
-          data-testid="teacher-avatar-toggle"
-          className="avatar-alive avatar-alive--teacher h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80 motion-reduce:animate-none"
-        />
+        <span className="relative inline-block shrink-0">
+          <img
+            src={TEACHER_AVATAR_SRC}
+            alt={TEACHER_AVATAR_ALT}
+            data-testid="teacher-avatar-toggle"
+            className={`avatar-alive avatar-alive--teacher avatar-alive--${teacherFace.state} h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-[#d4af37]/80 motion-reduce:animate-none`}
+          />
+          <FaceOverlay testId="teacher-toggle-face" character="teacher"
+            state={teacherFace.state} viseme={teacherFace.viseme} />
+          <MouthOverlay small character="teacher" testId="teacher-toggle-mouth"
+            state={teacherFace.state} viseme={teacherFace.viseme}
+            syncSource={teacherFace.syncSource} lang={lang} />
+        </span>
         {t.teacherSlot}
       </button>
     </div>

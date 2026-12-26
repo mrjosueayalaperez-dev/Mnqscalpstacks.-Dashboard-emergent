@@ -20,6 +20,7 @@ export default function Phase15ReplayPanel({lang}){
   return <section data-testid="phase15-replay-panel" className="rounded-lg border border-cyan-500/30 p-3 bg-[#101820] text-xs">
     <h3 className="text-sm font-bold text-cyan-200">{es?"Fase XV — Memoria y replay":"Phase XV — Intelligence memory & replay"}</h3>
     <p className="text-white/60 mt-1">{es?"Importar exportación local del laboratorio. No se envía ningún archivo.":"Import an offline lab export. Files are not uploaded."}</p>
+    <p className="text-amber-200 mt-1" data-testid="phase15-import-only">{es?"Solo importación: la memoria/replay del backend no está conectada a este panel.":"Import-only: backend memory/replay is not wired to this panel."}</p>
     <label className="block mt-2 text-white/80">
       {es?"Informe, memoria o cursor JSON":"Report, memory or cursor JSON"}
       <input className="block mt-1 max-w-full" type="file" accept=".json,application/json"

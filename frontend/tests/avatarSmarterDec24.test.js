@@ -99,7 +99,7 @@ test("face visibly moves: blink window, sway, brow pulse, mouth", () => {
   const listen = facial.expressionFor({ state: "listening", character: "teacher", nowMs: 500 });
   assert.ok(listen.brow.lift > 0.3); // listening expression
   const mouth = read("AvatarMouth.js");
-  assert.match(mouth, /setInterval\(\(\) => setNow\(Date\.now\(\)\), 50\)/);
+  assert.match(mouth, /setInterval\(\(\) => \{\s+if \(!document\.hidden\) setNow\(Date\.now\(\)\);\s+\}, 50\)/);
   assert.match(mouth, /v\.open \* 6\.2/);
   assert.doesNotMatch(mouth, /bg-black\/80/); // no misplaced dots return
   assert.match(mouth, /faceAnchors\(character/);

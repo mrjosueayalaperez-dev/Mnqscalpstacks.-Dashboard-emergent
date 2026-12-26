@@ -11,11 +11,11 @@ const LIMITS = { maxPlannedRiskPerTrade: 369, dailyMaxLoss: -600, contracts: 1,
   autoApply: false, selfModification: false,
   adoptionRequiresFounderApproval: true };
 const CAPABILITIES = [
-  { id: 'strategy-discovery', name: 'Strategy Discovery Engine', status: 'THIS_PR' },
-  { id: 'historical-backtesting', name: 'Historical Backtesting Engine', status: 'THIS_PR' },
-  { id: 'market-regime', name: 'Market Regime Intelligence', status: 'THIS_PR' },
-  { id: 'strategy-challenger', name: 'Strategy Challenger (isolated paper)', status: 'THIS_PR' },
-  { id: 'research-council', name: 'Research Council', status: 'THIS_PR' },
+  { id: 'strategy-discovery', name: 'Strategy Discovery Engine', status: 'LOGIC_ONLY_NO_OBSERVATIONS_WIRED' },
+  { id: 'historical-backtesting', name: 'Historical Backtesting Engine', status: 'LOGIC_ONLY_NO_RECORDS_WIRED' },
+  { id: 'market-regime', name: 'Market Regime Intelligence', status: 'SEPARATE_PANEL_OBSERVE_ONLY_LAB_NOT_FED' },
+  { id: 'strategy-challenger', name: 'Strategy Challenger (isolated paper)', status: 'LOGIC_ONLY_NO_CHALLENGER_WIRED' },
+  { id: 'research-council', name: 'Research Council', status: 'LOGIC_ONLY_NO_COUNCIL_REVIEW_WIRED' },
 ];
 const MIN_SAMPLE = 10;
 function feedLabel(feed) {
