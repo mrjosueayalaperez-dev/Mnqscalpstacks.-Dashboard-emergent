@@ -210,19 +210,20 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
 
     def _a8():
         from validator.validator import validate_records
-        return validate_records(bars, a4_records + a5_records, now=now)
-    agents["A8"] = _run("A8", _a8,
-                        "Independent check of this cycle's A4/A5 records "
-                        "against the source bars; coverage is reported. "
-                        "DISCREPANCY means a claim failed re-derivation "
-                        "and is not trusted — it blocks nothing and "
-                        "grants nothing.")
-    if agents["A8"]["status"] != "ERROR":
-        _disc = [r for r in agents["A8"]["records"]
-                 if r.get("classification") == "DISCREPANCY"]
+        result = validate_records(bars, a4_records + a5_records, now=now)
+        # Detail over the FULL cycle, before _entry caps records to the
+        # last MAX_RECORDS_PER_AGENT: computing it from the capped list
+        # hid discrepancies (Dec 25: 640/3/56 classifications, detail
+        # showed only those in the last 5 records).
+        _disc = [r for r in result.get("records", [])
+                 if isinstance(r, dict)
+                 and r.get("classification") == "DISCREPANCY"]
         _by_check = Counter(str(r.get("check")) for r in _disc)
-        agents["A8"]["discrepancy_detail"] = {
+        result["discrepancy_detail"] = {
+            "discrepancies_total": len(_disc),
             "discrepancies_in_last_records": len(_disc),
+            "detail_scope": "full_cycle",
+            "records_capped_to": MAX_RECORDS_PER_AGENT,
             "by_check": dict(_by_check),
             "examples": [
                 {"check": r.get("check"),
@@ -239,6 +240,13 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
                        "coincidieron (ver by_check/examples y la "
                        "cobertura) y no deben usarse. Solo paper/"
                        "observación.")}}
+        return result
+    agents["A8"] = _run("A8", _a8,
+                        "Independent check of this cycle's A4/A5 records "
+                        "against the source bars; coverage is reported. "
+                        "DISCREPANCY means a claim failed re-derivation "
+                        "and is not trusted — it blocks nothing and "
+                        "grants nothing.")
 
     def _a9():
         from sentinel.sentinel import evaluate_cycle
@@ -280,17 +288,16 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
              "flags": {}},
             now=now)
         result["expectation_basis"] = basis
-        return result
-    agents["A9"] = _run("A9", _a9,
-                        "Read-only watch over paper status/journal; "
-                        "cannot authorize, block or override anything. "
-                        "UNVERIFIABLE names the unreadable condition; "
-                        "it is never assumed compliant.")
-    if agents["A9"]["status"] != "ERROR":
-        _unv = [r for r in agents["A9"]["records"]
-                if r.get("classification") == "UNVERIFIABLE"]
-        agents["A9"]["unverifiable_detail"] = {
+        # Full-cycle detail before the last-5 record cap (same defect
+        # as A8 above): capped records hid UNVERIFIABLE conditions.
+        _unv = [r for r in result.get("records", [])
+                if isinstance(r, dict)
+                and r.get("classification") == "UNVERIFIABLE"]
+        result["unverifiable_detail"] = {
+            "unverifiable_total": len(_unv),
             "unverifiable_in_last_records": len(_unv),
+            "detail_scope": "full_cycle",
+            "records_capped_to": MAX_RECORDS_PER_AGENT,
             "conditions": [
                 {"watched_condition": r.get("watched_condition"),
                  "reason": str(r.get("uncertainty") or
@@ -307,6 +314,12 @@ def build_agent_context(*, bars: Optional[List[Dict[str, Any]]] = None,
                        "las superficies paper en este ciclo; el "
                        "motivo se indica por condición. La corrección "
                        "es aportar el dato faltante, no suponerlo.")}}
+        return result
+    agents["A9"] = _run("A9", _a9,
+                        "Read-only watch over paper status/journal; "
+                        "cannot authorize, block or override anything. "
+                        "UNVERIFIABLE names the unreadable condition; "
+                        "it is never assumed compliant.")
 
     def _a1():
         from director import build_director_brief

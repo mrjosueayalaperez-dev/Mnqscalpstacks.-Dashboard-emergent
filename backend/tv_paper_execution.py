@@ -51,8 +51,16 @@ def evaluate_tv_paper_event(event: Dict[str, Any], *, armed: bool,
     if eid in seen_ids:
         return deny("DUPLICATE_EVENT")
     ts = event.get("ts")
-    if now_ts is not None and isinstance(ts, (int, float)) and now_ts - float(ts) > max_age_s:
-        return deny("STALE_EVENT")
+    if now_ts is not None:
+        # Fail closed: a missing/non-numeric ts used to bypass the
+        # stale check entirely (the Pine alert sent no ts at all).
+        if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+            return deny("TS_REQUIRED")
+        ts_s = float(ts) / 1000.0 if float(ts) > 1e11 else float(ts)
+        if now_ts - ts_s > max_age_s:
+            return deny("STALE_EVENT")
+        if ts_s - now_ts > max_age_s:
+            return deny("FUTURE_EVENT")
     if daily_pnl <= DAILY_MAX_LOSS_USD:
         return deny("DAILY_MAX_LOSS_REACHED")
     if action in ("BUY", "SELL"):
@@ -184,10 +192,22 @@ def handle_tv_paper_webhook(event: Dict[str, Any], env: Dict[str, Any],
     pos = (bs.get("paper") or {}).get("position") or {}
     daily_pnl = risk.get("daily_pnl")
     open_qty = pos.get("qty")
+    if (isinstance(daily_pnl, bool)
+            or not isinstance(daily_pnl, (int, float))
+            or isinstance(open_qty, bool)
+            or not isinstance(open_qty, int)):
+        # Unknown bridge state must not default to flat/$0 (fail-open
+        # past the -$600 and one-position gates).
+        return 200, {"decision": "REJECTED",
+                     "reason": "BRIDGE_STATE_UNKNOWN",
+                     "paper_only": True, "can_place_orders": False,
+                     "executed": False,
+                     "execution": "NOT_EXECUTED_REJECTED",
+                     "tv_paper_mirror": "manual_tap_from_phone_alert"}
     decision = evaluate_tv_paper_event(
         event, armed=_env_flag(env, ARMED_ENV),
-        daily_pnl=float(daily_pnl) if isinstance(daily_pnl, (int, float)) else 0.0,
-        open_qty=int(open_qty) if isinstance(open_qty, int) else 0,
+        daily_pnl=float(daily_pnl),
+        open_qty=int(open_qty),
         seen_ids=seen_ids, now_ts=now_ts)
     payload = dict(decision)
     payload["executed"] = False
