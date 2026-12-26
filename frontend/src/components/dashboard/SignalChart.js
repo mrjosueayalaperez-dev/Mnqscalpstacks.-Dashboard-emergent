@@ -162,7 +162,11 @@ export const SignalChart = ({ interval = "1m", indicators, symbol = "MNQ", role 
         if (stop) return;
         const pos = st?.paper?.position;
         setPosition(pos && pos.qty ? pos : null);
-        setSignal(Array.isArray(act) ? (act[0] || null) : null);
+        // Stale/conflicting/test actives are history, not levels:
+        // only a server-marked actionable signal may draw lines.
+        const _sig = Array.isArray(act) ? (act[0] || null) : null;
+        setSignal(_sig && _sig.actionable !== false && !_sig.stale
+          && !_sig.conflicting ? _sig : null);
       } catch { /* next poll retries */ }
     };
     load();

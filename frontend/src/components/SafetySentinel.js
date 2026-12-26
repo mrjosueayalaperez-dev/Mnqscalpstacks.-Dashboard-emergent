@@ -13,7 +13,7 @@ const API = `${BACKEND_URL}/api`;
 const formatPrice = (p) =>
   typeof p === "number" ? p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00";
 
-const DAILY_LIMIT = -100;
+const DAILY_LIMIT = -600; // founder Dec 17, 2026; legacy -$100 retired
 
 const SafetySentinel = () => {
   const [trades, setTrades] = useState([]);
@@ -29,7 +29,7 @@ const SafetySentinel = () => {
       setTrades(tradesRes.data);
       setStats(statsRes.data);
 
-      // Auto-lock at -$100
+      // Auto-lock at -$600 (authoritative daily max loss)
       if ((statsRes.data.session_total_pnl ?? 0) <= DAILY_LIMIT) {
         setLocked(true);
       }

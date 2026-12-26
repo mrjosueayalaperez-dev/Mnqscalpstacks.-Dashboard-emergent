@@ -45,9 +45,9 @@ When the 21 EMA is FLAT, the water is still. DO NOT SWIM. Wait for the current.`
     {
       id: "love",
       icon: Shield,
-      title: "The $100 Love (Capital Protection)",
+      title: "The $100 Love (LEGACY — superseded by $369 / -$600)",
       color: "#34C759",
-      content: `The $100 Love rule is NON-NEGOTIABLE. It is the ATM of discipline.
+      content: `LEGACY LESSON, NOT THE OPERATIVE RULE: Strategy B paper risk is $369 max planned per trade and -$600 daily max loss (founder Dec 17, 2026). The $100 rule below is history, kept for the discipline lesson only — it does not lock or size any current paper trade.
 
 You walk into the session with $100 max risk. When the Safety Sentinel hits -$100, the system LOCKS. No overrides. No revenge trades.
 
@@ -80,9 +80,7 @@ Pro tip: VWAP is strongest 9:30-11:30 ET. After lunch, it gets choppy. Know when
       color: "#FFCC00",
       content: `Once you've proven consistency with 1 contract, scaling follows a strict protocol:
 
-Stage 1: 1 contract, $100 daily limit. Prove 60%+ win rate over 20 sessions.
-Stage 2: 2 contracts, $200 daily limit. Maintain 55%+ win rate.
-Stage 3: 3+ contracts, $300+ daily limit. Only after 50+ profitable sessions.
+LEGACY scaling sketch — NOT operative. Current paper rule: 1 MNQ, $369 max planned risk/trade, -$600 daily max loss. No 2-3 contract stage is approved.
 
 NEVER skip stages. The $100 Shield scales WITH you. Double the contracts = double the shield.
 

@@ -45,16 +45,16 @@ const DualGate = ({ safeMode, onToggleSafe }) => {
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="p-1.5 bg-white/5 rounded-sm">
-              <span className="text-[0.5rem] text-zinc-500 block">SL</span>
+              <span className="text-[0.5rem] text-zinc-500 block">Legacy SIM SL</span>
               <span className="text-xs font-mono font-bold text-[#FF3B30]">40 tick</span>
             </div>
             <div className="p-1.5 bg-white/5 rounded-sm">
-              <span className="text-[0.5rem] text-zinc-500 block">TP</span>
+              <span className="text-[0.5rem] text-zinc-500 block">Legacy SIM TP</span>
               <span className="text-xs font-mono font-bold text-[#34C759]">60 tick</span>
             </div>
             <div className="p-1.5 bg-white/5 rounded-sm">
               <span className="text-[0.5rem] text-zinc-500 block">Limit</span>
-              <span className="text-xs font-mono font-bold text-[#FFCC00]">$100</span>
+              <span className="text-xs font-mono font-bold text-[#FFCC00]">$369 / -$600</span>
             </div>
           </div>
         </div>
