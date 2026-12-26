@@ -184,7 +184,8 @@ def _routine_rejection_count(db_path, blocked_reasons):
 
 
 def read_journal_rows(db_path: str, limit: int,
-                      kind: Optional[str] = None) -> Dict[str, Any]:
+                      kind: Optional[str] = None,
+                      before_seq: Optional[int] = None) -> Dict[str, Any]:
     """STRICTLY READ-ONLY journal read.
 
     Opens the bridge DB through a SQLite ``mode=ro`` URI connection
@@ -192,23 +193,48 @@ def read_journal_rows(db_path: str, limit: int,
     transition, or bump any counter — it never calls
     ``PaperBridge.status()`` / ``tick_time_exit()`` / any bridge
     method. A missing DB file or table reads as an empty journal.
+
+    Cursor pagination (Dec 26, 2026): ``before_seq`` returns only
+    rows with ``seq < before_seq``, newest first, so a caller can
+    walk the whole journal in bounded pages — pass the previous
+    page's ``next_before_seq`` until ``has_more`` is false. Without
+    it the newest page is returned exactly as before. ``total``
+    stays the all-time count for the ``kind`` filter (not
+    cursor-scoped), so existing consumers are unchanged; the
+    cursor fields are additive. At most ``limit + 1`` rows are
+    materialized (the extra row only proves ``has_more``), so the
+    Dec 24 bounded-read memory guarantee holds.
     """
     limit = max(1, min(int(limit), JOURNAL_MAX_LIMIT))
+    before = int(before_seq) if before_seq is not None else None
     entries: List[Dict[str, Any]] = []
     total = 0
+    has_more = False
     if db_path and Path(db_path).exists():
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
         try:
-            where = " WHERE kind = ?" if kind else ""
-            params = (kind,) if kind else ()
+            clauses: List[str] = []
+            params: List[Any] = []
+            if kind:
+                clauses.append("kind = ?")
+                params.append(kind)
+            total_where = (" WHERE " + " AND ".join(clauses)
+                           if clauses else "")
             total = conn.execute(
-                f"SELECT COUNT(*) AS n FROM bridge_journal{where}",
-                params).fetchone()["n"]
+                f"SELECT COUNT(*) AS n FROM bridge_journal{total_where}",
+                tuple(params)).fetchone()["n"]
+            if before is not None:
+                clauses.append("seq < ?")
+                params.append(before)
+            where = (" WHERE " + " AND ".join(clauses)
+                     if clauses else "")
             rows = conn.execute(
                 "SELECT seq, ts, signal_id, kind, entry FROM"
                 f" bridge_journal{where} ORDER BY seq DESC LIMIT ?",
-                params + (limit,)).fetchall()
+                tuple(params) + (limit + 1,)).fetchall()
+            has_more = len(rows) > limit
+            rows = rows[:limit]
             for r in rows:
                 raw = r["entry"]
                 try:
@@ -223,7 +249,7 @@ def read_journal_rows(db_path: str, limit: int,
                     "entry": _redact(parsed),
                 })
         except sqlite3.DatabaseError:
-            entries, total = [], 0
+            entries, total, has_more = [], 0, False
         finally:
             conn.close()
     return {
@@ -236,6 +262,10 @@ def read_journal_rows(db_path: str, limit: int,
             "total": int(total),
             "limit": limit,
             "kind": kind,
+            "before_seq": before,
+            "has_more": has_more,
+            "next_before_seq": (entries[-1]["seq"]
+                                if has_more and entries else None),
         },
     }
 
@@ -274,15 +304,20 @@ def build_paper_bridge_router() -> APIRouter:
     @router.get("/journal")
     def paper_bridge_journal(
             limit: int = Query(JOURNAL_DEFAULT_LIMIT),
-            kind: Optional[str] = Query(None)) -> Dict[str, Any]:
+            kind: Optional[str] = Query(None),
+            before_seq: Optional[int] = Query(None)) -> Dict[str, Any]:
         """Bridge journal rows, newest first. STRICTLY READ-ONLY:
         reads the journal DB directly through a read-only SQLite
         connection (see :func:`read_journal_rows`); it does not call
         ``status()`` and triggers no lazy expiry or other transition.
         ``limit`` defaults to 50 and is clamped to [1, 200]; ``kind``
-        is an optional exact-match filter."""
+        is an optional exact-match filter; ``before_seq`` is an
+        optional cursor returning only rows with ``seq < before_seq``
+        (pass the previous page's ``next_before_seq`` to walk older
+        rows until ``has_more`` is false)."""
         clamped = max(1, min(int(limit), JOURNAL_MAX_LIMIT))
-        return read_journal_rows(get_bridge().db_path, clamped, kind)
+        return read_journal_rows(get_bridge().db_path, clamped, kind,
+                                 before_seq=before_seq)
 
     @router.get("/pnl-sessions")
     def paper_bridge_pnl_sessions(
