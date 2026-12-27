@@ -42,6 +42,7 @@ import HyperscalpPanel from "@/components/dashboard/HyperscalpPanel";
 import IntelligenceChartPanel from "@/components/dashboard/IntelligenceChartPanel";
 import RegimeDirectorPanel from "@/components/dashboard/RegimeDirectorPanel";
 import MarketRegimePanel from "@/components/dashboard/MarketRegimePanel";
+import AIScientistPanel from "@/components/dashboard/AIScientistPanel";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -318,6 +319,13 @@ export default function Dashboard() {
               priority/suppressed, journal counts, observe-only. */}
           <div id="market-regime-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
             <MarketRegimePanel />
+          </div>
+
+          {/* AI SCIENTIST v0.1 (Dec 26, 2026): research-only, reuses
+              Phase VII Research Lab, Zelator FAIL/promotion BLOCKED
+              shown honestly, tradePermission=false, no orders. */}
+          <div id="ai-scientist-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
+            <AIScientistPanel />
           </div>
 
           <div id="orb-zone-section" className="col-span-1 md:col-span-4 lg:col-span-12 scroll-mt-14">
