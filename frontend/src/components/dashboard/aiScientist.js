@@ -6,6 +6,16 @@
 // Delayed/simulated/proxy labeled; missing/leakage/duplicate/excess-risk
 // rejected. No fabricated performance: promotion needs 60 sessions +
 // 200 observations/candidate (Zelator Phase 2.2), MNQ/ES separate.
+//
+// Repair Dec 26 (MNQ 1. independent acceptance, 7 failures): strict
+// evidence validation is now integrated into BOTH the experiment and
+// challenger paths (previously validateObservations was not called by
+// either). Duplicate, mixed-symbol, invalid-timestamp, overlapping and
+// unverified records are rejected; any rejection propagates
+// UNVERIFIABLE and suppresses performance/comparability. Promotion
+// eligibility requires 200 UNIQUE out-of-sample observations AND 60
+// qualifying sessions, single symbol. A8/A9 council status is only
+// verifiable with explicit timestamped evidence records from each.
 const lab = require('./researchLab');
 
 const SAFEGUARDS = { tradePermission: false, canPlaceOrders: false,
@@ -44,6 +54,9 @@ function registerHypothesis(h) {
   if (!h || !h.description) problems.push('description required');
   if (!h || !h.observation || !h.observation.source || !h.observation.time)
     problems.push('verified observation source+time required');
+  if (h && h.observation && h.observation.time &&
+      !Number.isFinite(Date.parse(h.observation.time)))
+    problems.push('observation timestamp invalid');
   if (h && typeof h.plannedRisk === 'number' && h.plannedRisk > 369)
     problems.push('planned risk exceeds $369 cap');
   if (h && h.symbol && !['MNQ', 'ES'].includes(h.symbol))
@@ -74,6 +87,92 @@ function validateObservations(observations = []) {
   return { valid, rejected, ...SAFEGUARDS };
 }
 
+const parseTs = v => (typeof v === 'string' && v.trim() ? Date.parse(v) : NaN);
+
+// STRICT evidence validation for experiment/challenger records.
+// Every record must carry: unique id, single expected symbol,
+// verified===true, source, session identifier (sessionId or
+// sessionDate), valid signalTime < entryTime < exitTime, finite PnL,
+// plannedRisk within $369. Duplicate ids AND duplicate content
+// fingerprints, mixed symbols, invalid timestamps, overlapping
+// holding periods and unverified records are all rejected. Any
+// rejection makes the whole evidence set UNVERIFIABLE — callers must
+// propagate that and suppress performance/comparability claims.
+function validateEvidenceRecords(records = [], { symbol = 'MNQ' } = {}) {
+  const rejected = [], seenIds = new Set(), seenPrints = new Set();
+  const candidates = [];
+  (Array.isArray(records) ? records : []).forEach((r, i) => {
+    const reject = reason => rejected.push({ index: i, id: r && r.id, reason });
+    if (!r || typeof r !== 'object') return reject('missing record');
+    if (!r.id) return reject('missing record id evidence');
+    if (seenIds.has(r.id)) return reject('duplicate record id');
+    seenIds.add(r.id);
+    if (!r.symbol) return reject('missing symbol evidence');
+    if (r.symbol !== symbol)
+      return reject('mixed-symbol record: ' + r.symbol + ' in ' + symbol + ' sample');
+    if (r.verified !== true) return reject('unverified record');
+    if (!r.source) return reject('missing source evidence');
+    const session = r.sessionId || r.sessionDate;
+    if (!session) return reject('missing session evidence');
+    const signal = parseTs(r.signalTime), entry = parseTs(r.entryTime),
+      exit = parseTs(r.exitTime);
+    if (![signal, entry, exit].every(Number.isFinite))
+      return reject('invalid timestamp');
+    if (!(signal < entry && entry < exit))
+      return reject('LOOKAHEAD: signal/entry/exit not strictly chronological');
+    if (r.featureTime || r.outcomeTime) {
+      const f = parseTs(r.featureTime), o = parseTs(r.outcomeTime);
+      if (!Number.isFinite(f) || !Number.isFinite(o) || f >= o)
+        return reject('FUTURE_DATA_LEAKAGE feature at/after outcome');
+    }
+    const pnl = typeof r.grossPnl === 'number' ? r.grossPnl : r.pnl;
+    if (!Number.isFinite(pnl)) return reject('missing finite pnl evidence');
+    if (typeof r.plannedRisk !== 'number' || !Number.isFinite(r.plannedRisk)
+        || r.plannedRisk < 0 || r.plannedRisk > 369)
+      return reject('planned risk missing or exceeds $369 cap');
+    const print = [r.symbol, entry, exit, pnl].join('|');
+    if (seenPrints.has(print)) return reject('duplicate record content');
+    seenPrints.add(print);
+    candidates.push({ ...r, _entry: entry, _exit: exit, _session: String(session) });
+  });
+  // Overlapping holding periods (one position at a time): sorted by
+  // entry, a record entering before the prior exit overlaps.
+  candidates.sort((a, b) => a._entry - b._entry || a._exit - b._exit);
+  const valid = [];
+  let lastExit = -Infinity;
+  candidates.forEach(r => {
+    if (r._entry < lastExit) {
+      rejected.push({ id: r.id, reason: 'overlapping record: entry before prior exit' });
+      return;
+    }
+    lastExit = r._exit;
+    valid.push(r);
+  });
+  const sessions = new Set(valid.map(r => r._session));
+  return { valid, rejected, uniqueObservations: valid.length,
+    qualifyingSessions: sessions.size, symbol,
+    status: rejected.length ? 'UNVERIFIABLE' : 'VERIFIED',
+    ...SAFEGUARDS };
+}
+
+// Promotion eligibility: 200 unique OOS + 60 qualifying sessions,
+// verified single-symbol evidence only. Eligibility is NOT promotion:
+// promotion stays BLOCKED pending A8/A9 + founder approval.
+function promotionEligibility(evidence) {
+  const eligible = !!evidence && evidence.status === 'VERIFIED'
+    && evidence.uniqueObservations >= PROMOTION.minObservationsPerCandidate
+    && evidence.qualifyingSessions >= PROMOTION.minSessions;
+  return { eligible, promotion: 'BLOCKED',
+    requiredOos: PROMOTION.minObservationsPerCandidate,
+    requiredSessions: PROMOTION.minSessions,
+    uniqueObservations: evidence ? evidence.uniqueObservations : 0,
+    qualifyingSessions: evidence ? evidence.qualifyingSessions : 0,
+    note: eligible
+      ? 'Eligible for A8/A9 review + founder decision — not promoted, not auto-applied'
+      : 'Not eligible: needs 200 unique OOS observations and 60 qualifying sessions',
+    ...SAFEGUARDS };
+}
+
 // Chronological split only — never shuffled. Optional purge gap (ms)
 // between train end and OOS start to prevent boundary leakage.
 function chronologicalSplit(records = [], { oosFraction = 0.3, purgeMs = 0 } = {}) {
@@ -96,34 +195,123 @@ function chronologicalSplit(records = [], { oosFraction = 0.3, purgeMs = 0 } = {
 function runExperiment({ hypothesis = null, records = [], assumptions = null, feed = null } = {}) {
   const reg = registerHypothesis(hypothesis);
   if (!reg.ok) return { status: 'REJECTED', problems: reg.problems,
-    performance: null, ...SAFEGUARDS };
-  const { train, oos, noOverlap } = chronologicalSplit(records);
+    performance: null, promotion: 'BLOCKED', ...SAFEGUARDS };
+  const symbol = hypothesis.symbol || 'MNQ';
+  // Strict evidence gate BEFORE any measurement; UNVERIFIABLE propagates.
+  const evidence = validateEvidenceRecords(records, { symbol });
+  if (!assumptions || typeof assumptions.feesPerTrade !== 'number'
+      || typeof assumptions.slippagePerTrade !== 'number')
+    return { status: 'UNVERIFIABLE', hypothesisId: hypothesis.id, symbol,
+      problems: ['feesPerTrade and slippagePerTrade assumptions required'],
+      evidenceStatus: 'UNVERIFIABLE', performance: null,
+      invalidRecords: evidence.rejected, promotion: 'BLOCKED',
+      dataLabel: lab.feedLabel(feed), ...SAFEGUARDS };
+  if (evidence.status === 'UNVERIFIABLE')
+    return { status: 'UNVERIFIABLE', hypothesisId: hypothesis.id, symbol,
+      evidenceStatus: 'UNVERIFIABLE', performance: null,
+      performanceNote: 'UNVERIFIABLE evidence — performance not claimed',
+      invalidRecords: evidence.rejected,
+      uniqueObservations: evidence.uniqueObservations,
+      qualifyingSessions: evidence.qualifyingSessions,
+      promotion: 'BLOCKED', dataLabel: lab.feedLabel(feed), ...SAFEGUARDS };
+  const { train, oos, noOverlap } = chronologicalSplit(evidence.valid);
   const trainResult = lab.backtest({ hypothesis, records: train, assumptions, feed });
   const oosResult = lab.backtest({ hypothesis, records: oos, assumptions, feed });
-  const insufficient = oosResult.validRecords < PROMOTION.minObservationsPerCandidate;
+  if (trainResult.status === 'UNVERIFIABLE' || oosResult.status === 'UNVERIFIABLE')
+    return { status: 'UNVERIFIABLE', hypothesisId: hypothesis.id, symbol,
+      evidenceStatus: 'UNVERIFIABLE', performance: null,
+      invalidRecords: [...(trainResult.invalidRecords || []), ...(oosResult.invalidRecords || [])],
+      promotion: 'BLOCKED', dataLabel: lab.feedLabel(feed), ...SAFEGUARDS };
+  const oosEvidence = { status: 'VERIFIED',
+    uniqueObservations: oos.length,
+    qualifyingSessions: new Set(oos.map(r => r._session)).size };
+  const eligibility = promotionEligibility(oosEvidence);
+  const insufficient = !eligibility.eligible;
   return { status: insufficient ? 'INSUFFICIENT_DATA' : 'MEASURED_RESEARCH_ONLY',
-    hypothesisId: hypothesis.id, symbol: hypothesis.symbol || 'MNQ',
+    hypothesisId: hypothesis.id, symbol,
+    evidenceStatus: 'VERIFIED',
     trainSample: trainResult.validRecords, oosSample: oosResult.validRecords,
-    requiredOos: PROMOTION.minObservationsPerCandidate, noOverlap,
+    uniqueOosObservations: oosEvidence.uniqueObservations,
+    qualifyingSessions: oosEvidence.qualifyingSessions,
+    requiredOos: PROMOTION.minObservationsPerCandidate,
+    requiredSessions: PROMOTION.minSessions, noOverlap,
+    promotionEligible: eligibility.eligible,
     dataLabel: lab.feedLabel(feed),
     // Suppress performance claims below promotion sample — honest, not hidden:
     performance: insufficient ? null : oosResult.performance,
     performanceNote: insufficient
-      ? 'INSUFFICIENT_DATA: performance not claimed below 200 OOS observations'
+      ? 'INSUFFICIENT_DATA: performance not claimed below 200 unique OOS observations and 60 qualifying sessions'
       : 'Historical supplied records only — not a profit promise',
     invalidRecords: [...(trainResult.invalidRecords || []), ...(oosResult.invalidRecords || [])],
     promotion: 'BLOCKED', ...SAFEGUARDS };
 }
 
 function challengerVsFrozenB({ strategyB = null, challenger = null } = {}) {
-  const cmp = lab.challengerComparison({ strategyB, challenger });
-  return { ...cmp, frozen: FROZEN_STRATEGY_B, promotion: 'BLOCKED',
+  const symbol = FROZEN_STRATEGY_B.symbol;
+  const bEvidence = validateEvidenceRecords(
+    strategyB && Array.isArray(strategyB.trades) ? strategyB.trades : [], { symbol });
+  const cEvidence = validateEvidenceRecords(
+    challenger && Array.isArray(challenger.trades) ? challenger.trades : [], { symbol });
+  const unverifiable = bEvidence.status === 'UNVERIFIABLE'
+    || cEvidence.status === 'UNVERIFIABLE'
+    || !strategyB || !challenger;
+  const bElig = promotionEligibility(bEvidence);
+  const cElig = promotionEligibility(cEvidence);
+  const comparable = !unverifiable && bElig.eligible && cElig.eligible;
+  const cmp = comparable
+    ? lab.challengerComparison({ strategyB, challenger })
+    : { capability: 'strategy-challenger', isolatedPaperOnly: true,
+        strategyB: { name: (strategyB && strategyB.name) || 'Strategy B',
+          sample: bEvidence.uniqueObservations,
+          qualifyingSessions: bEvidence.qualifyingSessions,
+          status: bEvidence.status },
+        challenger: { name: (challenger && challenger.name) || 'challenger',
+          sample: cEvidence.uniqueObservations,
+          qualifyingSessions: cEvidence.qualifyingSessions,
+          status: cEvidence.status },
+        comparable: false,
+        verdict: unverifiable
+          ? 'UNVERIFIABLE — rejected evidence on one or both sides; not comparable'
+          : 'NOT_COMPARABLE — needs 200 unique observations and 60 qualifying sessions on both sides',
+        operationalStrategyUnchanged: true };
+  return { ...cmp, comparable,
+    evidenceStatus: unverifiable ? 'UNVERIFIABLE' : 'VERIFIED',
+    invalidRecords: [...bEvidence.rejected, ...cEvidence.rejected],
+    promotionEligible: comparable,
+    frozen: FROZEN_STRATEGY_B, promotion: 'BLOCKED',
     ...SAFEGUARDS };
 }
 
+// A8/A9 verifiability: a claim is validated only with explicit,
+// timestamped evidence records from A8 (status VALIDATED) AND A9
+// (status COMPLIANT, watch-only). Self-asserted booleans
+// (a8Validated/a9Compliant) are NOT sufficient.
+function councilEvidenceRecord(rec, by, status) {
+  return !!rec && rec.by === by && rec.status === status
+    && typeof rec.evidence === 'string' && rec.evidence.length > 0
+    && Number.isFinite(parseTs(rec.timestamp));
+}
 function researchCouncilReview({ proposal = null, claims = [], challenges = [] } = {}) {
-  const council = lab.researchCouncil({ proposal, claims, challenges });
-  return { ...council, a8Validator: true, a9WatchOnly: true,
+  const enriched = claims.map(cl => {
+    if (!cl || typeof cl !== 'object') return cl;
+    const a8Ok = councilEvidenceRecord(cl.a8, 'A8', 'VALIDATED');
+    const a9Ok = councilEvidenceRecord(cl.a9, 'A9', 'COMPLIANT');
+    return { ...cl, a8Validated: a8Ok, a9Compliant: a9Ok,
+      _a8Verifiable: a8Ok, _a9Verifiable: a9Ok };
+  });
+  const council = lab.researchCouncil({ proposal, claims: enriched, challenges });
+  const a8Verifiable = enriched.length > 0
+    && enriched.every(cl => cl && cl._a8Verifiable);
+  const a9Verifiable = enriched.length > 0
+    && enriched.every(cl => cl && cl._a9Verifiable);
+  const presentable = council.recommendation
+    && council.recommendation.action === 'PRESENT_TO_FOUNDER'
+    && a8Verifiable && a9Verifiable;
+  return { ...council,
+    recommendation: presentable ? council.recommendation
+      : { action: 'CONTINUE_RESEARCH', autoApply: false,
+          note: 'A8 validation and A9 compliance must both be verifiable with timestamped evidence — no adoption proposed' },
+    a8Validator: true, a8Verifiable, a9WatchOnly: true, a9Verifiable,
     a9TradePermission: false, ...SAFEGUARDS };
 }
 
@@ -151,5 +339,6 @@ function scientistSection(lang) {
 }
 
 module.exports = { SAFEGUARDS, PROMOTION, PHASE2_EVIDENCE, FROZEN_STRATEGY_B,
-  COMPONENTS, registerHypothesis, validateObservations, chronologicalSplit,
+  COMPONENTS, registerHypothesis, validateObservations,
+  validateEvidenceRecords, promotionEligibility, chronologicalSplit,
   runExperiment, challengerVsFrozenB, researchCouncilReview, scientistSection };
