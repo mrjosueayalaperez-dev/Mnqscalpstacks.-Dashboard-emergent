@@ -9,10 +9,19 @@ Signal correlation (Dec 24): SignalCorrelationWorkflow + its activity
 register ONLY when TEMPORAL_CORRELATION_ENABLED=true (default off,
 shadow observe-only; docs/TEMPORAL-CORRELATION-WORKER-2026-12-24.md).
 With the flag off the worker registers exactly what it did before.
+
+Self-heartbeat (Dec 28): the worker starts a HeartbeatWorkflow through
+Temporal every TEMPORAL_HEARTBEAT_INTERVAL_SECONDS (default 6h, 0
+disables) so the Mongo heartbeat proof stays <24h fresh while the
+worker genuinely polls. Previously only the manual start_heartbeat
+CLI ran it, so proof went stale Dec 18 and e2e-proof could never
+read fresh again. The proof doc is still written by the heartbeat
+activity on the task queue — never by this process directly.
 """
 import asyncio
 import logging
 import socket
+from datetime import datetime, timezone
 
 from temporalio.worker import Worker
 
@@ -21,8 +30,9 @@ from temporal.activities import tv_ingest as tv_acts
 from temporal.activities.heartbeat import heartbeat_activity
 from temporal.config import TemporalConfigError, connect
 from temporal.correlation_core import correlation_enabled, correlation_registration, storage_status
-from temporal.workflows.heartbeat import HeartbeatWorkflow
+from temporal.heartbeat_loop import heartbeat_interval_seconds, run_heartbeat_loop
 from temporal.shadow import shadow_enabled, shadow_registration
+from temporal.workflows.heartbeat import HeartbeatWorkflow
 from temporal.workflows.tv_ingest import TvIngestWorkflow
 
 log = logging.getLogger("temporal.worker")
@@ -54,11 +64,25 @@ async def main() -> None:
     )
     log.info("worker started: namespace=%s task_queue=%s identity=%s — polling (paper only)",
              client.namespace, queue, worker.identity if hasattr(worker, "identity") else "mnq-paper-worker")
+
+    async def _start_heartbeat():
+        wf_id = "heartbeat-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        result = await client.execute_workflow(
+            HeartbeatWorkflow.run, "worker-self-heartbeat",
+            id=wf_id, task_queue=queue)
+        get_budget().record(wf_id)  # charge the estimate; duplicate ids no-op
+        log.info("self-heartbeat %s completed: %s", wf_id, result)
+        return result
+
+    heartbeat_task = asyncio.create_task(
+        run_heartbeat_loop(_start_heartbeat, heartbeat_interval_seconds()))
     try:
         await worker.run()
     except asyncio.CancelledError:
         log.info("worker shutdown requested; in-flight activities finish or retry on next start")
         raise
+    finally:
+        heartbeat_task.cancel()
 
 
 if __name__ == "__main__":
