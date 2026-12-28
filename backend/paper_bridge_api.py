@@ -44,6 +44,7 @@ from pnl_sessions import pnl_session_summary
 from trade_markers import build_trade_markers
 from signal_alerts import BLOCKED_REASONS, build_signal_alerts
 from tv_paper_execution import handle_tv_paper_webhook, tv_paper_status
+from tv_signal_execution import execute_tv_signal
 from signal_pipeline import default_store_path
 
 #: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
@@ -446,7 +447,15 @@ def build_paper_bridge_router() -> APIRouter:
             dict(os.environ), _tv_bridge_status(),
             seen_ids=frozenset(_tv_seen_ids), now_ts=time.time())
         if payload.get("decision") == "QUALIFIED_PAPER":
+            # Dec 28 founder order: qualified TV signal EXECUTES in
+            # the dashboard paper bridge (signal levels only, no TV
+            # price ingestion). All bridge gates still apply; the
+            # outcome replaces the gate-only placeholder honestly.
             _tv_seen_ids.add(str(payload.get("event_id") or ""))
+            result = execute_tv_signal(
+                get_bridge(),
+                event if isinstance(event, dict) else {}, payload)
+            payload.update(result)
             _tv_recent_alerts.append({
                 "event_id": payload.get("event_id"),
                 "action": payload.get("action"),
