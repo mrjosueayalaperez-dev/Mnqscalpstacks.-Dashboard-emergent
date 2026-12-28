@@ -91,14 +91,23 @@ def storage_status(env: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     (TEMPORAL_CORRELATION_DB_PATH, TEMPORAL_USAGE_STATE_PATH) whose
     parent directories exist, are writable, and sit under a mounted
     volume (restart-safe). TEMPORAL_CORRELATION_ALLOW_NONMOUNTED=true
-    is a local-test escape only; never set it in production.
+    is a local-test escape only. Dec 28 audit: the escape was honored
+    in production too, so one env var could silently defeat the
+    mounted-disk gate and lose correlation/usage state on restart.
+    It is now ignored on Render / production environments.
     """
     env = os.environ if env is None else env
     if not correlation_enabled(env):
         return {"enabled": False, "ready": False, "blockers": ["DISABLED"],
                 "paper_only": True, "can_place_orders": False}
-    allow_nonmounted = str(env.get(
+    escape_requested = str(env.get(
         "TEMPORAL_CORRELATION_ALLOW_NONMOUNTED", "false")).strip().lower() in TRUE
+    in_production = (
+        str(env.get("RENDER", "")).strip().lower() in TRUE
+        or bool(str(env.get("RENDER_SERVICE_ID", "")).strip())
+        or str(env.get("ENVIRONMENT", "")).strip().lower()
+        in ("prod", "production"))
+    allow_nonmounted = escape_requested and not in_production
     blockers: List[str] = []
     paths = {}
     for key, label in (("TEMPORAL_CORRELATION_DB_PATH", "DB"),
@@ -119,8 +128,11 @@ def storage_status(env: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
             blockers.append(f"{label}_PARENT_NOT_WRITABLE")
         if not allow_nonmounted and not _under_mount(raw):
             blockers.append(f"{label}_NOT_ON_MOUNTED_STORAGE")
+    if escape_requested and in_production:
+        blockers.append("NONMOUNTED_ESCAPE_IGNORED_IN_PRODUCTION")
     return {"enabled": True, "ready": not blockers, "blockers": blockers,
             "paths": paths, "allow_nonmounted": allow_nonmounted,
+            "escape_ignored_in_production": escape_requested and in_production,
             "paper_only": True, "can_place_orders": False}
 
 
