@@ -1504,6 +1504,19 @@ async def signals_tradingview(request: Request):
     if action in ("BUY", "SELL", "CLOSE"):
         await _log_signal_event(False, 410, "TradingView BUY/SELL/CLOSE auto-execution disabled: display-only reference, human-read only (founder Dec 22, 2026)", action, source)
         raise HTTPException(status_code=410, detail="TradingView alert auto-execution disabled: display-only reference, human-read only")
+    # Dec 28, 2026 audit: a HOLD/unknown action carrying a canonical
+    # `pipeline` event must not route around the #119 410 above into
+    # bridge execution. TradingView execution, when founder-armed,
+    # lives only on the authenticated /api/paper-bridge/tv-paper
+    # route (#150/#178); this legacy route stays display-only.
+    try:
+        _raw_obj = json.loads(raw)
+    except ValueError:
+        _raw_obj = None
+    if isinstance(_raw_obj, dict) and isinstance(
+            _raw_obj.get("pipeline"), dict):
+        await _log_signal_event(False, 410, "TradingView pipeline auto-execution disabled on legacy route: display-only reference, human-read only (founder Dec 22, 2026; audit Dec 28)", action, source)
+        raise HTTPException(status_code=410, detail="TradingView alert auto-execution disabled: display-only reference, human-read only")
     # Phase 2 pipeline ingest (Nov 28, 2026; env-flagged, default OFF —
     # with the flag off, or when the payload carries no canonical
     # `pipeline` event, this route behaves exactly as before). A
