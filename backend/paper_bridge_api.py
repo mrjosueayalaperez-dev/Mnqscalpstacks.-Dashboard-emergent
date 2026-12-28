@@ -413,9 +413,10 @@ def build_paper_bridge_router() -> APIRouter:
     # Paper route to the dashboard). Default OFF; armed only by the
     # founder's own Render env flag (separate arm tap), secret
     # fail-closed. TV Paper has no inbound order API: a qualified
-    # event returns the EN/ES phone alert Josue mirrors manually;
-    # dashboard Strategy B execution stays in this bridge under its
-    # own paused/risk-approval gates. TV prices never execute.
+    # event executes in the dashboard paper bridge at the signal's
+    # own levels under its paused/risk-approval gates (#178); no TV
+    # price tape is ingested and no TradingView Paper fill occurs —
+    # TV Paper remains a manual mirror from the phone alert.
     _tv_seen_ids = set()
     _tv_recent_alerts = []
 
@@ -462,6 +463,13 @@ def build_paper_bridge_router() -> APIRouter:
                 "entry": payload.get("entry"), "stop": payload.get("stop"),
                 "tp1": payload.get("tp1"),
                 "phone_alert": payload.get("phone_alert"),
+                # Signal delivery is not a fill: record the actual
+                # execution outcome beside the alert so recent_alerts
+                # never implies a dashboard or TV Paper execution.
+                "executed": payload.get("executed", False),
+                "execution": payload.get("execution"),
+                "reason": payload.get("reason"),
+                "tv_paper_fill": False,
                 "paper_only": True, "can_place_orders": False})
             del _tv_recent_alerts[:-20]
         return JSONResponse(status_code=code, content=payload)
