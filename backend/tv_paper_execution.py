@@ -11,7 +11,7 @@ never touches live/Apex/Tradovate. can_place_orders stays False until a
 separate founder arm tap wires it to the paper bridge.
 """
 from __future__ import annotations
-import hashlib, hmac
+import hashlib, hmac, math, time
 from typing import Any, Dict, Optional
 
 MAX_RISK_USD = 369.0
@@ -21,9 +21,18 @@ ALLOWED_ACTIONS = frozenset({"BUY", "SELL", "CLOSE"})
 ALLOWED_SYMBOLS = frozenset({"MNQ", "MNQ1!", "CME_MINI:MNQ1!"})
 
 def verify_secret(provided: Optional[str], expected: Optional[str]) -> bool:
+    # Fail closed on any non-string; compare as UTF-8 bytes so a
+    # non-ASCII secret cannot raise TypeError (500) in compare_digest.
+    if not isinstance(provided, str) or not isinstance(expected, str):
+        return False
     if not expected or not provided:
         return False
-    return hmac.compare_digest(str(provided), str(expected))
+    return hmac.compare_digest(provided.encode("utf-8"),
+                               expected.encode("utf-8"))
+
+def _finite_number(v: Any) -> bool:
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and math.isfinite(float(v)))
 
 def planned_risk_usd(entry: float, stop: float, qty: int = 1) -> float:
     return abs(entry - stop) * MNQ_POINT_VALUE * qty
@@ -43,7 +52,10 @@ def evaluate_tv_paper_event(event: Dict[str, Any], *, armed: bool,
         return deny("ACTION_NOT_ALLOWED")
     if str(event.get("symbol") or "") not in ALLOWED_SYMBOLS:
         return deny("SYMBOL_NOT_MNQ")
-    if int(event.get("qty") or 1) != 1:
+    qty = event.get("qty", 1)
+    # Strict: 1.9 must not truncate to 1, "1"/[1]/True are not qty 1.
+    if isinstance(qty, bool) or not isinstance(qty, (int, float)) \
+            or not math.isfinite(float(qty)) or float(qty) != 1.0:
         return deny("QTY_MUST_BE_1_MNQ")
     eid = str(event.get("event_id") or "")
     if not eid:
@@ -54,7 +66,9 @@ def evaluate_tv_paper_event(event: Dict[str, Any], *, armed: bool,
     if now_ts is not None:
         # Fail closed: a missing/non-numeric ts used to bypass the
         # stale check entirely (the Pine alert sent no ts at all).
-        if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        # NaN is a float but every comparison with it is False, so a
+        # bare type check waved ts=NaN past stale AND future checks.
+        if not _finite_number(ts):
             return deny("TS_REQUIRED")
         ts_s = float(ts) / 1000.0 if float(ts) > 1e11 else float(ts)
         if now_ts - ts_s > max_age_s:
@@ -67,7 +81,7 @@ def evaluate_tv_paper_event(event: Dict[str, Any], *, armed: bool,
         if open_qty != 0:
             return deny("POSITION_ALREADY_OPEN")
         entry, stop, tp = event.get("entry"), event.get("stop"), event.get("tp1")
-        if not all(isinstance(v, (int, float)) for v in (entry, stop, tp)):
+        if not all(_finite_number(v) for v in (entry, stop, tp)):
             return deny("ENTRY_STOP_TP1_REQUIRED")
         if planned_risk_usd(float(entry), float(stop)) > MAX_RISK_USD:
             return deny("RISK_CAP_369_EXCEEDED")
@@ -90,10 +104,12 @@ def phone_alert_payload(decision: Dict[str, Any], *, discord_configured: bool) -
     a = decision.get("action") or "CLOSE"
     en = (f"PAPER {a} 1 MNQ entry {decision.get('entry')} stop {decision.get('stop')} "
           f"TP1 {decision.get('tp1')} risk ${decision.get('planned_risk_usd')} / $369. "
-          f"Mirror in TradingView Paper manually. Not live.")
+          f"Dashboard signal only, not a TradingView Paper fill; "
+          f"mirror in TradingView Paper manually. Not live.")
     es = (f"PAPER {a} 1 MNQ entrada {decision.get('entry')} stop {decision.get('stop')} "
           f"TP1 {decision.get('tp1')} riesgo ${decision.get('planned_risk_usd')} / $369. "
-          f"Replica manual en TradingView Paper. No es live.")
+          f"Solo senal del dashboard, no es un fill de TradingView "
+          f"Paper; replica manual en TradingView Paper. No es live.")
     return {"en": en, "es": es, "discord_configured": bool(discord_configured),
             "discord_note": ("Discord ON" if discord_configured else
                 "Discord OFF: founder sets DISCORD_WEBHOOK_URL on Render himself, never in chat"),
@@ -118,7 +134,8 @@ def _env_flag(env: Dict[str, Any], name: str) -> bool:
 
 def _secret_configured(env: Dict[str, Any]) -> bool:
     v = str(env.get(SECRET_ENV) or "").strip()
-    return bool(v) and "REPLACE" not in v and "PLACEHOLDER" not in v.upper()
+    return bool(v) and "REPLACE" not in v.upper() \
+        and "PLACEHOLDER" not in v.upper()
 
 
 def _discord_configured(env: Dict[str, Any]) -> bool:
@@ -161,10 +178,12 @@ def tv_paper_status(env: Dict[str, Any],
         "venue": "dashboard_paper_bridge",
         "tv_paper_mirror": "manual_tap_from_phone_alert",
         "tv_inbound_api": False,
-        "execution_note": ("TradingView Paper has no inbound order API; "
-                           "dashboard Strategy B executes in the paper "
-                           "bridge under its own gates, TV Paper is a "
-                           "manual mirror from the phone alert"),
+        "execution_note": ("TradingView Paper has no inbound order API "
+                           "and no TV Paper fill occurs here; a qualified "
+                           "event is a dashboard paper-bridge decision "
+                           "under its own gates (execution only when "
+                           "separately wired and founder-armed), and TV "
+                           "Paper is a manual mirror from the phone alert"),
         "recent_alerts": list(recent_alerts or [])[-20:],
         "can_place_orders": False,
         "canPlaceOrders": False,
@@ -192,8 +211,7 @@ def handle_tv_paper_webhook(event: Dict[str, Any], env: Dict[str, Any],
     pos = (bs.get("paper") or {}).get("position") or {}
     daily_pnl = risk.get("daily_pnl")
     open_qty = pos.get("qty")
-    if (isinstance(daily_pnl, bool)
-            or not isinstance(daily_pnl, (int, float))
+    if (not _finite_number(daily_pnl)
             or isinstance(open_qty, bool)
             or not isinstance(open_qty, int)):
         # Unknown bridge state must not default to flat/$0 (fail-open
@@ -204,11 +222,14 @@ def handle_tv_paper_webhook(event: Dict[str, Any], env: Dict[str, Any],
                      "executed": False,
                      "execution": "NOT_EXECUTED_REJECTED",
                      "tv_paper_mirror": "manual_tap_from_phone_alert"}
+    # Fail closed: a caller omitting now_ts must not disable the
+    # stale/future timestamp checks.
     decision = evaluate_tv_paper_event(
         event, armed=_env_flag(env, ARMED_ENV),
         daily_pnl=float(daily_pnl),
         open_qty=int(open_qty),
-        seen_ids=seen_ids, now_ts=now_ts)
+        seen_ids=seen_ids,
+        now_ts=time.time() if now_ts is None else now_ts)
     payload = dict(decision)
     payload["executed"] = False
     payload["execution"] = (
