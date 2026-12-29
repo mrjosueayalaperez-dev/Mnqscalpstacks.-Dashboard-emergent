@@ -1,5 +1,5 @@
 """TV Paper route wiring tests (Dec 24, 2026). Pure helpers only."""
-import os, sys
+import os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from tv_paper_execution import handle_tv_paper_webhook, tv_paper_status
 
@@ -12,7 +12,7 @@ ENV_ON = dict(ENV_OFF, TV_PAPER_EXECUTION_ARMED="true")
 def ev(**kw):
     e = {"secret": "s3cret-test", "action": "BUY", "symbol": "MNQ1!",
          "qty": 1, "event_id": "evt-1", "entry": 28200.0,
-         "stop": 28150.0, "tp1": 28250.0}
+         "stop": 28150.0, "tp1": 28250.0, "ts": time.time()}
     e.update(kw); return e
 
 def test_status_default_off_honest():
