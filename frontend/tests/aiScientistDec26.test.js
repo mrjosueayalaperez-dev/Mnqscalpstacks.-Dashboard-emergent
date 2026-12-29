@@ -51,6 +51,20 @@ test("observations: duplicates, leakage, invalid ts, excess risk rejected", () =
   assert.equal(out.rejected.length, 5);
   assert.ok(out.rejected.some(r => /LEAKAGE/.test(r.reason)));
 });
+test("observations: invalid feature/outcome + NaN risk rejected (Dec 28)", () => {
+  const out = S.validateObservations([
+    { id: "f1", source: "j", time: "2026-12-22T15:00:00Z",
+      featureTime: "not-a-date", outcomeTime: "2026-12-22T15:30:00Z" },
+    { id: "f2", source: "j", time: "2026-12-22T15:00:00Z",
+      featureTime: "2026-12-22T15:00:00Z" },
+    { id: "f3", source: "j", time: "2026-12-22T15:00:00Z", plannedRisk: NaN },
+    { id: "f4", source: "j", time: "2026-12-22T15:00:00Z", plannedRisk: -5 },
+  ]);
+  assert.equal(out.valid.length, 0);
+  assert.equal(out.rejected.length, 4);
+  assert.equal(S.registerHypothesis({ ...hyp, plannedRisk: NaN }).ok, false);
+});
+
 test("chronological split never shuffles, no train/OOS overlap", () => {
   const records = [rec("24", 10), rec("20", 10), rec("22", 10), rec("21", 10),
     rec("23", 10), rec("19", 10), rec("18", 10), rec("17", 10), rec("16", 10), rec("15", 10)];

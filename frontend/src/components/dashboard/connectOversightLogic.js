@@ -96,8 +96,17 @@ function discrepancies(payload, lang) {
   const out = [];
   const es = lang === "es";
   const ctx = payload && payload.agentContext;
+  // Mirror A1 Director attention statuses (backend director.py) plus
+  // A8 DISCREPANCY / A9 UNSAFE-STATE / VIOLATION: previously only
+  // ATTENTION/DISCREPANCY surfaced, so live A8 UNVERIFIABLE and
+  // A9 UNSAFE-STATE (stale tape) were missing from this list even
+  // while A1 reported ATTENTION for them. Observe-only: listing a
+  // status grants/blocks nothing.
+  const ATTENTION = ["ATTENTION", "DISCREPANCY", "UNVERIFIABLE",
+    "UNSAFE-STATE", "VIOLATION", "ERROR", "DEGRADED", "NO_DATA",
+    "NOT_BUILT", "FORMAT_ONLY", "INSUFFICIENT"];
   ((ctx && ctx.agents) || []).forEach((a) => {
-    if (["ATTENTION", "DISCREPANCY"].includes(String(a.status).toUpperCase())) {
+    if (ATTENTION.includes(String(a.status).toUpperCase())) {
       out.push(`${a.agent_id}: ${a.status} (${a.record_count} ${es ? "registros" : "records"}) [UNVERIFIABLE]`);
     }
   });

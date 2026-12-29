@@ -61,6 +61,19 @@ test("discrepancies surface attention, unsigned, e2e, risk", () => {
   assert.match(discrepancies({}, "es").join("\n"), /NO DISPONIBLE/);
 });
 
+test("discrepancies surface A8 UNVERIFIABLE + A9 UNSAFE-STATE (Dec 28 live)", () => {
+  const live = { ...payload, agentContext: { agents: [
+    { agent_id: "A1", status: "ATTENTION", record_count: 1 },
+    { agent_id: "A8", status: "UNVERIFIABLE", record_count: 640 },
+    { agent_id: "A9", status: "UNSAFE-STATE", record_count: 3 },
+    { agent_id: "A6", status: "OK_DELAYED", record_count: 1 },
+  ]}};
+  const d = discrepancies(live, "en").join("\n");
+  assert.match(d, /A8: UNVERIFIABLE/);
+  assert.match(d, /A9: UNSAFE-STATE/);
+  assert.doesNotMatch(d, /A6: OK_DELAYED/);
+});
+
 test("health + progress honest, failure-isolated", () => {
   assert.ok(healthRows(payload, "en").some((h) => h.label === "DELAYED"));
   assert.ok(healthRows({}, "en").every((h) => h.value));

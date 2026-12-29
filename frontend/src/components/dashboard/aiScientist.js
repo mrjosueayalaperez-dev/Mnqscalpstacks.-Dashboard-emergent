@@ -57,7 +57,9 @@ function registerHypothesis(h) {
   if (h && h.observation && h.observation.time &&
       !Number.isFinite(Date.parse(h.observation.time)))
     problems.push('observation timestamp invalid');
-  if (h && typeof h.plannedRisk === 'number' && h.plannedRisk > 369)
+  if (h && h.plannedRisk !== undefined &&
+      (typeof h.plannedRisk !== 'number' || !Number.isFinite(h.plannedRisk)
+       || h.plannedRisk < 0 || h.plannedRisk > 369))
     problems.push('planned risk exceeds $369 cap');
   if (h && h.symbol && !['MNQ', 'ES'].includes(h.symbol))
     problems.push('symbol must be MNQ or ES (separate samples)');
@@ -77,10 +79,14 @@ function validateObservations(observations = []) {
     seen.add(o.id);
     const t = Date.parse(o.time);
     if (!Number.isFinite(t)) return reject('invalid timestamp');
-    if (o.featureTime && o.outcomeTime &&
-        Date.parse(o.featureTime) >= Date.parse(o.outcomeTime))
-      return reject('FUTURE_DATA_LEAKAGE feature at/after outcome');
-    if (typeof o.plannedRisk === 'number' && o.plannedRisk > 369)
+    if (o.featureTime || o.outcomeTime) {
+      const f = Date.parse(o.featureTime), out = Date.parse(o.outcomeTime);
+      if (!Number.isFinite(f) || !Number.isFinite(out) || f >= out)
+        return reject('FUTURE_DATA_LEAKAGE feature at/after outcome');
+    }
+    if (o.plannedRisk !== undefined &&
+        (typeof o.plannedRisk !== 'number' || !Number.isFinite(o.plannedRisk)
+         || o.plannedRisk < 0 || o.plannedRisk > 369))
       return reject('planned risk exceeds $369 cap');
     valid.push(o);
   });
