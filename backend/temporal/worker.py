@@ -30,7 +30,11 @@ from temporal.activities import tv_ingest as tv_acts
 from temporal.activities.heartbeat import heartbeat_activity
 from temporal.config import TemporalConfigError, connect
 from temporal.correlation_core import correlation_enabled, correlation_registration, storage_status
-from temporal.heartbeat_loop import heartbeat_interval_seconds, run_heartbeat_loop
+from temporal.heartbeat_loop import (
+    heartbeat_budget_refusal,
+    heartbeat_interval_seconds,
+    run_heartbeat_loop,
+)
 from temporal.shadow import shadow_enabled, shadow_registration
 from temporal.workflows.heartbeat import HeartbeatWorkflow
 from temporal.workflows.tv_ingest import TvIngestWorkflow
@@ -67,10 +71,19 @@ async def main() -> None:
 
     async def _start_heartbeat():
         wf_id = "heartbeat-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        budget = get_budget()
+        refusal = heartbeat_budget_refusal(budget, wf_id)
+        if refusal:
+            # Budget exhausted: skip, never spend past the cap. Proof stays
+            # stale (honest signal); next interval retries.
+            log.warning("self-heartbeat %s skipped: usage budget "
+                        "exhausted (%s); proof not refreshed", wf_id, refusal)
+            return {"ok": False, "skipped": "USAGE_BUDGET_EXHAUSTED",
+                    "detail": refusal}
         result = await client.execute_workflow(
             HeartbeatWorkflow.run, "worker-self-heartbeat",
             id=wf_id, task_queue=queue)
-        get_budget().record(wf_id)  # charge the estimate; duplicate ids no-op
+        budget.record(wf_id)  # charge the estimate; duplicate ids no-op
         log.info("self-heartbeat %s completed: %s", wf_id, result)
         return result
 

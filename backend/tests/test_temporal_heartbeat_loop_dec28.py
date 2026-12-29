@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from temporal.heartbeat_loop import (  # noqa: E402
     DEFAULT_INTERVAL_SECONDS,
     MIN_INTERVAL_SECONDS,
+    heartbeat_budget_refusal,
     heartbeat_interval_seconds,
     run_heartbeat_loop,
 )
@@ -71,6 +72,30 @@ def test_loop_disabled_never_starts():
 
     runs = asyncio.run(run_heartbeat_loop(starter, 0, max_runs=3))
     assert runs == 0 and calls == []
+
+
+def test_budget_check_before_start():
+    class FakeBudget:
+        def __init__(self, refusal, seen_ids=()):
+            self._refusal, self._seen = refusal, set(seen_ids)
+            self.checks = 0
+
+        def check(self):
+            self.checks += 1
+            return self._refusal
+
+        def seen(self, workflow_id):
+            return workflow_id in self._seen
+
+    # Budget available -> may start.
+    b = FakeBudget(None)
+    assert heartbeat_budget_refusal(b, "heartbeat-1") is None and b.checks == 1
+    # Exhausted + unseen id -> refused before any workflow starts.
+    b = FakeBudget("monthly cap reached")
+    assert heartbeat_budget_refusal(b, "heartbeat-2") == "monthly cap reached"
+    # Exhausted but already charged -> never refused by its own charge.
+    b = FakeBudget("monthly cap reached", seen_ids={"heartbeat-3"})
+    assert heartbeat_budget_refusal(b, "heartbeat-3") is None
 
 
 if __name__ == "__main__":

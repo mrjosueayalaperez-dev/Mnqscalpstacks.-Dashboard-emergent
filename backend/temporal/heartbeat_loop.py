@@ -18,8 +18,11 @@ cannot fabricate freshness for a dead worker.
 Paper only. No orders, no broker. Interval is founder-tunable via
 TEMPORAL_HEARTBEAT_INTERVAL_SECONDS (0 disables; values under the
 5-minute floor are clamped so a typo cannot burn Temporal actions).
-Each heartbeat is one small workflow (~4/day at the default), charged
-to the usage-budget estimate by the caller.
+Each heartbeat is one small workflow (~4/day at the default). The caller
+checks the usage budget BEFORE starting it (heartbeat_budget_refusal,
+same check-then-record pattern as ingest/correlation clients) and charges
+the estimate after; an exhausted budget skips the heartbeat and the proof
+stays stale -- the honest signal -- instead of spending past the cap.
 """
 import asyncio
 import logging
@@ -51,6 +54,19 @@ def heartbeat_interval_seconds(env: Optional[Mapping[str, str]] = None) -> int:
     if value <= 0:
         return 0
     return max(value, MIN_INTERVAL_SECONDS)
+
+
+def heartbeat_budget_refusal(budget, workflow_id: str) -> Optional[str]:
+    """None if a heartbeat workflow may start, else the refusal reason.
+
+    Mirrors ingest_client/correlation_client: budget.check() first, and a
+    workflow id already charged (seen) is never refused, so a retry of an
+    already-recorded heartbeat cannot be blocked by its own charge.
+    """
+    refusal = budget.check()
+    if refusal and not budget.seen(workflow_id):
+        return refusal
+    return None
 
 
 async def run_heartbeat_loop(
