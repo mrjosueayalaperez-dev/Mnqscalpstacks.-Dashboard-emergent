@@ -44,6 +44,7 @@ from pnl_sessions import pnl_session_summary
 from trade_markers import build_trade_markers
 from signal_alerts import BLOCKED_REASONS, build_signal_alerts
 from tv_paper_execution import handle_tv_paper_webhook, tv_paper_status
+from tv_signal_execution import execute_tv_signal
 from signal_pipeline import default_store_path
 
 #: Journal read defaults / hard cap (Stage B, Dec 3, 2026).
@@ -412,9 +413,10 @@ def build_paper_bridge_router() -> APIRouter:
     # Paper route to the dashboard). Default OFF; armed only by the
     # founder's own Render env flag (separate arm tap), secret
     # fail-closed. TV Paper has no inbound order API: a qualified
-    # event returns the EN/ES phone alert Josue mirrors manually;
-    # dashboard Strategy B execution stays in this bridge under its
-    # own paused/risk-approval gates. TV prices never execute.
+    # event executes in the dashboard paper bridge at the signal's
+    # own levels under its paused/risk-approval gates (#178); no TV
+    # price tape is ingested and no TradingView Paper fill occurs —
+    # TV Paper remains a manual mirror from the phone alert.
     _tv_seen_ids = set()
     _tv_recent_alerts = []
 
@@ -446,13 +448,28 @@ def build_paper_bridge_router() -> APIRouter:
             dict(os.environ), _tv_bridge_status(),
             seen_ids=frozenset(_tv_seen_ids), now_ts=time.time())
         if payload.get("decision") == "QUALIFIED_PAPER":
+            # Dec 28 founder order: qualified TV signal EXECUTES in
+            # the dashboard paper bridge (signal levels only, no TV
+            # price ingestion). All bridge gates still apply; the
+            # outcome replaces the gate-only placeholder honestly.
             _tv_seen_ids.add(str(payload.get("event_id") or ""))
+            result = execute_tv_signal(
+                get_bridge(),
+                event if isinstance(event, dict) else {}, payload)
+            payload.update(result)
             _tv_recent_alerts.append({
                 "event_id": payload.get("event_id"),
                 "action": payload.get("action"),
                 "entry": payload.get("entry"), "stop": payload.get("stop"),
                 "tp1": payload.get("tp1"),
                 "phone_alert": payload.get("phone_alert"),
+                # Signal delivery is not a fill: record the actual
+                # execution outcome beside the alert so recent_alerts
+                # never implies a dashboard or TV Paper execution.
+                "executed": payload.get("executed", False),
+                "execution": payload.get("execution"),
+                "reason": payload.get("reason"),
+                "tv_paper_fill": False,
                 "paper_only": True, "can_place_orders": False})
             del _tv_recent_alerts[:-20]
         return JSONResponse(status_code=code, content=payload)
